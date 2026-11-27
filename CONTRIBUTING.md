@@ -94,4 +94,25 @@ config exists) — match the surrounding style rather than assume one:
 
 Bump the version in `pyproject.toml`, merge to `main`, then run the "Stable
 release" `workflow_dispatch` workflow with the matching `X.Y.Z`. It tags
-`vX.Y.Z`, creates the GitHub Release, and moves the `latest` tag.
+`vX.Y.Z`, creates the GitHub Release, and moves the `latest` tag. A second
+job, `publish-pypi`, then builds that same commit and uploads it to PyPI as
+[`gnomon-cli`](https://pypi.org/project/gnomon-cli/), so `uvx gnomon-cli`
+runs the release. The package installs three commands: `gnomon-cli` and
+`gnomon` (the same generic client) and `xl-ai-insights`.
+
+Rerunning a release is safe: the tag and GitHub Release steps accept what
+already exists at the same commit, and the upload skips files PyPI already
+has. PyPI never accepts a version twice, so a bad upload needs a new version.
+
+The upload uses PyPI trusted publishing, with no stored token. It needs this
+one-time setup before the first release:
+
+1. On PyPI, add a pending trusted publisher for the project `gnomon-cli`:
+   owner `xmartlabs`, repository `gnomon`, workflow `release.yml`,
+   environment `pypi`.
+2. In the GitHub repository settings, create an environment named `pypi`.
+   Restrict it to the `main` branch, and optionally require a reviewer
+   before each upload.
+
+The `gnomon` name on PyPI belongs to an unrelated project with no files,
+archived since 2012; a PEP 541 request could transfer it later.

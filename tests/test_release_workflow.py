@@ -117,6 +117,52 @@ class TestReleaseWorkflowContract(unittest.TestCase):
         self.assertIn('GITHUB_SHA', self.text)
 
 
+def _job_block(workflow_text, job_name):
+    """Return the text of one job under `jobs:`, up to the next job."""
+    lines = workflow_text.splitlines()
+    start = lines.index(f"  {job_name}:")
+    block = [lines[start]]
+    for line in lines[start + 1:]:
+        if line.startswith("  ") and not line.startswith("    ") and line.strip():
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+class TestPublishToPyPI(unittest.TestCase):
+    def setUp(self):
+        self.text = WORKFLOW.read_text(encoding="utf-8")
+        self.release = _job_block(self.text, "release")
+        self.publish = _job_block(self.text, "publish-pypi")
+
+    def test_publishes_only_after_the_release_job_succeeds(self):
+        self.assertIn("needs: release", self.publish)
+        self.assertIn("github.ref == 'refs/heads/main'", self.publish)
+
+    def test_only_the_publish_job_can_mint_an_oidc_token(self):
+        # Trusted publishing needs id-token: write. The release job runs the
+        # test suite, so it must not hold a token PyPI would accept.
+        self.assertIn("id-token: write", self.publish)
+        self.assertIn("environment: pypi", self.publish)
+        self.assertNotIn("id-token", self.release)
+        top_level = self.text.split("\njobs:", 1)[0]
+        self.assertNotIn("id-token", top_level)
+
+    def test_builds_the_dispatched_commit_and_checks_the_version(self):
+        self.assertIn("ref: ${{ github.sha }}", self.publish)
+        self.assertIn("uv build", self.publish)
+        self.assertIn("REQUESTED_VERSION: ${{ inputs.version }}", self.publish)
+        self.assertIn('dist/gnomon_cli-${REQUESTED_VERSION}-py3-none-any.whl', self.publish)
+
+    def test_publish_is_retry_safe_and_uses_trusted_publishing(self):
+        # A rerun after a partial upload must skip files PyPI already has.
+        self.assertIn("uv publish", self.publish)
+        self.assertIn("--trusted-publishing always", self.publish)
+        self.assertIn("--check-url https://pypi.org/simple/", self.publish)
+        self.assertNotIn("PYPI_TOKEN", self.text)
+        self.assertNotIn("password", self.publish.lower())
+
+
 class TestReleaseWorkflowFinalVerification(unittest.TestCase):
     def setUp(self):
         text = WORKFLOW.read_text(encoding="utf-8")

@@ -172,3 +172,44 @@ jobs:
           test "$LATEST_REF_SHA" = "$(git rev-parse "latest^{tag}")"
           test "$(git rev-list -n 1 "$TAG")" = "$GITHUB_SHA"
           test "$(git rev-list -n 1 latest)" = "$GITHUB_SHA"
+
+  # PyPI, as gnomon-cli. A separate job so only these steps can mint the OIDC
+  # token trusted publishing exchanges for an upload credential; the release
+  # job runs the whole test suite and must not hold it. Runs only once the
+  # tag and GitHub Release exist for the same commit.
+  publish-pypi:
+    needs: release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the dispatched main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: astral-sh/setup-uv@v10
+
+      - name: Build the distribution
+        shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          uv build
+          # The wheel name carries the version, so this proves pyproject.toml
+          # built the version the release job just tagged.
+          test -f "dist/gnomon_cli-${REQUESTED_VERSION}-py3-none-any.whl"
+          test -f "dist/gnomon_cli-${REQUESTED_VERSION}.tar.gz"
+
+      - name: Publish to PyPI
+        shell: bash
+        run: |
+          set -euo pipefail
+          # --check-url skips files PyPI already has, so a rerun after a
+          # partial upload finishes instead of failing on the duplicates.
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/
