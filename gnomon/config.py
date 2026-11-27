@@ -212,10 +212,25 @@ def _pretty_model(m):
     return " ".join(t for t in (name, ver, extra) if t)
 
 
+# Published to PyPI as gnomon-cli. Installs made from git before the rename still
+# carry the old xl-ai-insights distribution name, so both are checked, new first.
+_DISTRIBUTION_NAMES = ("gnomon-cli", "xl-ai-insights")
+
+
+def installed_version():
+    """Return the installed package version, or None when it is not installed."""
+    import importlib.metadata
+    for name in _DISTRIBUTION_NAMES:
+        try:
+            return importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return None
+
+
 def _client_version():
-    """Return the installed xl-ai-insights package version, or a fallback constant."""
+    """Return the installed package version, or a fallback constant."""
     try:
-        import importlib.metadata
-        return importlib.metadata.version("xl-ai-insights")
+        return installed_version() or "0.1.0"
     except Exception:
         return "0.1.0"

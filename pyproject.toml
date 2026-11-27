@@ -3,9 +3,9 @@ requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "xl-ai-insights"
+name = "gnomon-cli"
 version = "0.4.0"
-description = "Analyze your local paxel builder profile with mirdash and get AI-powered tips"
+description = "Score how you work with AI coding agents, locally or on a team dashboard"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -16,6 +16,8 @@ dependencies = []
 [project.scripts]
 xl-ai-insights = "gnomon.cli.insights:main"
 gnomon = "gnomon.cli.gnomon_cli:main"
+# Same CLI under the distribution name, so `uvx gnomon-cli` works with no --from.
+gnomon-cli = "gnomon.cli.gnomon_cli:main"
 
 [tool.setuptools]
 packages = ["gnomon", "gnomon.cli", "gnomon.upload", "gnomon.sources", "gnomon.analysis", "gnomon.scoring", "gnomon.output", "gnomon.output.profile", "gnomon.output.profile.sections"]

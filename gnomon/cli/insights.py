@@ -1,7 +1,7 @@
 """CLI entry point for xl-ai-insights (auth + upload wrapper around local analysis)."""
 
 import datetime
-import importlib.metadata
+import importlib.metadata  # noqa: F401 -- tests patch _insights.importlib.metadata.version
 import json
 import os
 import re
@@ -23,6 +23,7 @@ from gnomon.cli.upload_pipeline import (
 )
 from gnomon.cli.gnomon_cli import _without_url_options
 from gnomon.cli.period import resolve_period
+from gnomon.config import installed_version
 from gnomon.upload.mirdash import (
     _resolve_mirdash_base, _resolve_output_dir, _absolutize_dir_flags,
     _DEFAULT_MIRDASH_BASE,
@@ -98,7 +99,7 @@ def _parse_stable_release_tag(release_text):
 
 def _check_latest_cli_release(timeout=1.5):
     try:
-        current = importlib.metadata.version("xl-ai-insights")
+        current = installed_version()
     except Exception as exc:
         return _release_result("unknown", reason=f"current-version:{exc.__class__.__name__}")
 
