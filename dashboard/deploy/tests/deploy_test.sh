@@ -281,10 +281,12 @@ assert_contains "$out" "could not even start" "the nested rollback guard fires"
 # --- curl is a real prerequisite ---------------------------------------------
 # Deleting the stub proves nothing — the system curl is still on PATH. This runs
 # against a curated PATH holding only what preflight reaches before the curl
-# check, so curl is genuinely absent.
+# check, so curl is genuinely absent. dirname is on that list: deploy.sh runs it
+# first. Without it, bash 5.2 tolerated the resulting `cd ""` and still reached
+# the curl check, but bash 5.3 (Ubuntu 26.04) rejects it and stops earlier.
 new_box
 mkdir -p "$box/nocurl"
-for b in env bash id mkdir; do ln -s "$(command -v "$b")" "$box/nocurl/$b"; done
+for b in env bash id mkdir dirname; do ln -s "$(command -v "$b")" "$box/nocurl/$b"; done
 cp "$box/bin/docker" "$box/nocurl/docker"
 out="$(cd "$box" && PATH="$box/nocurl" DOCKER_LOG="$box/docker.log" ./deploy.sh abc123 2>&1)"
 rc=$?
