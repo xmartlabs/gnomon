@@ -8,6 +8,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 from tests._clock import legacy_all_history
+from tests._retention import isolate_retention_preflight as setUpModule  # noqa: F401
 
 import gnomon.cli.insights as insights
 import gnomon.cli.local as local

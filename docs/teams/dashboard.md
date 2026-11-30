@@ -18,23 +18,48 @@ To deploy to your own Linux VM with a GitHub Actions workflow, follow [Deploying
 
 ## Point the CLI at your dashboard
 
-Each teammate runs a [sharing run](sharing.md) against your server:
+Each teammate runs a [sharing run](sharing.md) against your server. The `gnomon` command is the generic client: it has no default server, no mirdash branding and no release check, so it fits a self-hosted dashboard best:
+
+```bash
+uvx --from git+https://github.com/xmartlabs/gnomon@latest \
+  gnomon --dashboard-url=http://localhost:3000
+```
+
+`xl-ai-insights` works too, and keeps its mirdash default when no URL is set:
 
 ```bash
 uvx --from git+https://github.com/xmartlabs/gnomon@latest \
   xl-ai-insights --mirdash-base=http://localhost:3000
 ```
 
-They sign in with the shared `TEAM_TOKEN` plus their name and email. The CLI chooses its server in this order, and the first match wins:
+They sign in with the shared `TEAM_TOKEN` plus their name and email. Both commands choose the server with the same rules, in this order; the first match wins, and every flag beats every environment variable:
 
 | Method | How |
 |--------|-----|
-| Flag | `--mirdash-base=https://your-server.example.com` |
-| Environment variable | `GNOMON_MIRDASH_BASE=https://your-server.example.com` |
-| Config file | `~/.config/gnomon/config.json` containing `{"mirdash_base": "https://your-server.example.com"}` |
-| Default | `https://mirdash.xmartlabs.com` |
+| Flag | `--dashboard-url=https://your-server.example.com` |
+| Flag (legacy) | `--mirdash-base=https://your-server.example.com` |
+| Environment variable | `GNOMON_DASHBOARD_URL=https://your-server.example.com` |
+| Environment variable (legacy) | `GNOMON_MIRDASH_BASE=https://your-server.example.com` |
+| Config file | `~/.config/gnomon/config.json` containing `{"dashboard_url": "https://your-server.example.com"}` |
+| Config file (legacy) | `~/.config/gnomon/config.json` containing `{"mirdash_base": "https://your-server.example.com"}` |
+| Default | `https://mirdash.xmartlabs.com` for `xl-ai-insights`; none for `gnomon` |
 
-The config file lives outside the repository, so it is never committed. Without any of these, the CLI keeps using the default server, so a self-hosted dashboard is entirely opt-in.
+Because the rules are shared, an exported `GNOMON_DASHBOARD_URL` or a `dashboard_url` config entry also sends `xl-ai-insights` uploads to that server. Pass `--mirdash-base` to send a single run elsewhere.
+
+The config file lives outside the repository, so it is never committed. Without any of these, `xl-ai-insights` keeps using the default server, so a self-hosted dashboard is entirely opt-in. Without a URL, `gnomon` still runs the local analysis and then exits with `dashboard URL required to upload; use --local or --dashboard-url=URL`; `gnomon --local` behaves like `xl-ai-insights --local`.
+
+### From Python
+
+The same pipeline is available as an API for scripts:
+
+```python
+from gnomon.gnomon import Gnomon, GnomonRunError
+
+summary = Gnomon(sources=["claude"]).analyze()  # local only, returns summary.json
+Gnomon(dashboard_url="http://localhost:3000").run(mode="backfill", months=3)
+```
+
+`run()` returns `None` when the pipeline exits 0, which includes runs that shared nothing, such as a cancelled login. Any other exit raises `GnomonRunError`.
 
 Only `summary.json` is uploaded; prompts and file contents never leave each machine. See [Privacy](../project/privacy.md#what-is-uploaded).
 

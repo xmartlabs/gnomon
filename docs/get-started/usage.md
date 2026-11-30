@@ -86,6 +86,7 @@ These apply when you run `xl-ai-insights` without `--local`, which uploads your 
 | `--force` | Re-upload every month, up to the last 12, ignoring what the server already has |
 | `--dry-run` | Show what would be uploaded, and why, without uploading |
 | `--mirdash-base=URL` | Upload to another server, such as your [self-hosted dashboard](../teams/dashboard.md#point-the-cli-at-your-dashboard) |
+| `--dashboard-url=URL` | Same as `--mirdash-base`, and wins when both are given |
 | `--allow-stale-cli` | Continue after a confirmed out-of-date CLI warning |
 | `--console` | Show progress in the terminal instead of the browser |
 | `--quiet` | Print only errors and the final report URL |

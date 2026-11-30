@@ -9,6 +9,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import gnomon.cli.insights as _insights
+from tests._retention import isolate_retention_preflight as setUpModule  # noqa: F401
+from gnomon.cli import upload_pipeline as _upload_pipeline
 import gnomon.upload.mirdash as _mirdash
 from gnomon.upload.mirdash import (
     _format_summary, _run_paxel, _absolutize_dir_flags,
@@ -246,7 +248,7 @@ class TestOutputDirArgParsing(unittest.TestCase):
             patch.object(_insights, "_check_latest_cli_release", return_value={"status": "current"}),
             # main() offers the retention config once it clears the freshness gate;
             # stub it so no test prompts on stdin or writes ~/.claude/settings.json.
-            patch.object(_insights, "offer_retention_config"),
+            patch.object(_upload_pipeline, "offer_retention_config"),
             patch.object(_insights, "_main_web") as mock_main_web,
             patch.object(
                 _insights.sys,
@@ -264,6 +266,45 @@ class TestOutputDirArgParsing(unittest.TestCase):
         self.assertEqual(output_dir, ".")
 
 
+class TestDashboardUrlArgParsing(unittest.TestCase):
+    """Every URL form the shared resolver reads is consumed, never forwarded."""
+
+    def _upload_call(self, argv):
+        with (
+            patch.object(_insights, "_check_latest_cli_release", return_value={"status": "current"}),
+            patch.object(_upload_pipeline, "offer_retention_config"),
+            patch.object(_insights, "_main_web") as mock_main_web,
+        ):
+            _insights.main(argv)
+        args = mock_main_web.call_args[0]
+        return args[1], args[4]
+
+    def test_url_options_are_consumed_by_wrapper_not_forwarded_to_paxel(self):
+        cases = (
+            ["--dashboard-url=https://x.example", "claude"],
+            ["--dashboard-url", "https://x.example", "claude"],
+            ["--mirdash-base=https://x.example", "claude"],
+            ["--mirdash-base", "https://x.example", "claude"],
+        )
+        for argv in cases:
+            with self.subTest(argv=argv):
+                base, paxel_forward = self._upload_call(argv)
+                self.assertEqual(base, "https://x.example")
+                self.assertEqual(paxel_forward, ["claude"])
+
+    def test_bare_url_option_does_not_swallow_a_following_flag(self):
+        _, paxel_forward = self._upload_call(["claude", "--mirdash-base", "--include-low-volume"])
+        self.assertEqual(paxel_forward, ["claude", "--include-low-volume"])
+
+    def test_local_mode_drops_url_options(self):
+        with (
+            patch.object(_upload_pipeline, "offer_retention_config"),
+            patch("gnomon.cli.local.main") as local_main,
+        ):
+            _insights.main(["--local", "--dashboard-url", "https://x.example", "claude"])
+        self.assertEqual(local_main.call_args.kwargs["argv"], ["claude", "--summary"])
+
+
 class TestOutputDirPropagation(unittest.TestCase):
     def _summary(self, sessions=1):
         return {
@@ -279,9 +320,9 @@ class TestOutputDirPropagation(unittest.TestCase):
         if uploaded is None:
             uploaded = []
         with (
-            patch.object(_insights, "_capture_cli_token",
+            patch.object(_upload_pipeline, "_capture_cli_token",
                          return_value=(["tok"] * max(token_count, 1), uploaded)),
-            patch.object(_insights, "webbrowser") as mock_wb,
+            patch.object(_upload_pipeline, "webbrowser") as mock_wb,
             patch.object(_insights.os.path, "isfile", return_value=True),
             patch.object(_mirdash, "_run_paxel", side_effect=run_paxel_side_effect) as mock_run,
             patch.object(_mirdash, "_upload_summary", return_value="/r/1"),
@@ -370,13 +411,13 @@ class TestConsoleFailureAndSummary(unittest.TestCase):
         else:
             upload_kwargs["return_value"] = "/r/1"
         with (
-            patch.object(_insights, "_capture_cli_token",
+            patch.object(_upload_pipeline, "_capture_cli_token",
                          return_value=(["tok"] * max(token_count, 1), uploaded)),
-            patch.object(_insights, "webbrowser") as mock_wb,
+            patch.object(_upload_pipeline, "webbrowser") as mock_wb,
             patch.object(_insights.os.path, "isfile", return_value=True),
             patch.object(_mirdash, "_run_paxel", side_effect=run_paxel_side_effect),
             patch.object(_mirdash, "_upload_summary", **upload_kwargs),
-            patch("gnomon.cli.insights.datetime") as mock_dt,
+            patch("gnomon.cli.upload_pipeline.datetime") as mock_dt,
             contextlib.redirect_stdout(buf),
         ):
             mock_wb.open.return_value = True
@@ -510,7 +551,7 @@ class TestCliReleaseFreshness(unittest.TestCase):
         stdout = io.StringIO()
         with (
             patch.object(_insights, "_check_latest_cli_release", return_value=self.MISMATCH_OLDER),
-            patch.object(_insights, "offer_retention_config"),  # never prompt/write in tests
+            patch.object(_upload_pipeline, "offer_retention_config"),  # never prompt/write in tests
             patch.object(_insights, "_main_web") as mock_main_web,
             patch.object(_insights.sys, "argv", ["xl-ai-insights", "--allow-stale-cli", "claude"]),
             contextlib.redirect_stdout(stdout),
@@ -525,7 +566,7 @@ class TestCliReleaseFreshness(unittest.TestCase):
         stdout = io.StringIO()
         with (
             patch.object(_insights, "_check_latest_cli_release", return_value=self.CURRENT),
-            patch.object(_insights, "offer_retention_config"),  # never prompt/write in tests
+            patch.object(_upload_pipeline, "offer_retention_config"),  # never prompt/write in tests
             patch.object(_insights, "_main_web") as mock_main_web,
             patch.object(_insights.sys, "argv", ["xl-ai-insights", "codex"]),
             contextlib.redirect_stdout(stdout),
@@ -539,7 +580,7 @@ class TestCliReleaseFreshness(unittest.TestCase):
         stdout = io.StringIO()
         with (
             patch.object(_insights, "_check_latest_cli_release", return_value=self.UNKNOWN),
-            patch.object(_insights, "offer_retention_config"),  # never prompt/write in tests
+            patch.object(_upload_pipeline, "offer_retention_config"),  # never prompt/write in tests
             patch.object(_insights, "_main_web") as mock_main_web,
             patch.object(_insights.sys, "argv", ["xl-ai-insights", "gemini"]),
             contextlib.redirect_stdout(stdout),
@@ -552,7 +593,7 @@ class TestCliReleaseFreshness(unittest.TestCase):
     def test_custom_mirdash_base_skips_public_release_check(self):
         with (
             patch.object(_insights, "_check_latest_cli_release") as mock_check,
-            patch.object(_insights, "offer_retention_config"),  # never prompt/write in tests
+            patch.object(_upload_pipeline, "offer_retention_config"),  # never prompt/write in tests
             patch.object(_insights, "_main_web") as mock_main_web,
             patch.object(
                 _insights.sys,
@@ -584,7 +625,7 @@ class TestCliReleaseFreshness(unittest.TestCase):
             patch.object(_insights, "_check_latest_cli_release") as mock_check,
             # never prompt/write in tests: --local offers the retention config too, and
             # the offer's only guard is a real tty, which `unittest discover` preserves
-            patch.object(_insights, "offer_retention_config"),
+            patch.object(_upload_pipeline, "offer_retention_config"),
             patch("gnomon.cli.local.main") as mock_local_main,
             patch.object(_insights.sys, "argv", ["xl-ai-insights", "--local", "--allow-stale-cli", "claude"]),
         ):
