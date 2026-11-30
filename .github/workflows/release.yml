@@ -173,27 +173,26 @@ jobs:
           test "$(git rev-list -n 1 "$TAG")" = "$GITHUB_SHA"
           test "$(git rev-list -n 1 latest)" = "$GITHUB_SHA"
 
-  # PyPI, as gnomon-cli. A separate job so only these steps can mint the OIDC
-  # token trusted publishing exchanges for an upload credential; the release
-  # job runs the whole test suite and must not hold it. Runs only once the
-  # tag and GitHub Release exist for the same commit.
-  publish-pypi:
+  # PyPI, as gnomon-cli, in two jobs (the PyPA trusted-publishing pattern).
+  # build-dist runs the build backend with no credentials. publish-pypi is the
+  # only job that can mint the OIDC token PyPI exchanges for an upload
+  # credential, and it runs no repository code: it only downloads the built
+  # files and uploads them. Every action in both jobs is pinned to a commit,
+  # because a moved tag there would change what PyPI serves.
+  build-dist:
     needs: release
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: pypi
     permissions:
       contents: read
-      id-token: write
     steps:
       - name: Check out the dispatched main commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
 
-      # setup-uv publishes no floating major tags (v8 onward), so pin a release.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Build the distribution
         shell: bash
@@ -201,21 +200,41 @@ jobs:
           REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          # Pins file timestamps in the wheel, so a rerun builds the same bytes.
+          # Pins file timestamps, so the wheel's bytes depend on the commit only.
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           uv build
-          # The wheel name carries the version, so this proves pyproject.toml
+          # The file names carry the version, so this proves pyproject.toml
           # built the version the release job just tagged.
           test -f "dist/gnomon_cli-${REQUESTED_VERSION}-py3-none-any.whl"
           test -f "dist/gnomon_cli-${REQUESTED_VERSION}.tar.gz"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-pypi:
+    needs: build-dist
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Publish to PyPI
         shell: bash
         run: |
           set -euo pipefail
-          # --check-url skips only byte-identical files. The wheel is
-          # reproducible, the sdist is not (setuptools stamps build time into
-          # it), so upload the wheel first: a rerun after a partial upload
-          # skips the wheel and sends the missing sdist.
-          uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*.whl
-          uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*.tar.gz
+          # If an upload stops halfway, use "Re-run failed jobs": it reuses the
+          # build-dist artifact, so these are the same bytes and --check-url
+          # skips the files PyPI already has instead of failing on them.
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*

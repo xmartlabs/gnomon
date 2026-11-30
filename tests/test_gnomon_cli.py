@@ -17,6 +17,18 @@ class TestGnomonCli(unittest.TestCase):
         self.assertEqual(raised.exception.code, 0)
         self.assertIn("gnomon", output.getvalue())
 
+    def test_help_lists_every_flag_gnomon_accepts(self):
+        from gnomon.cli import gnomon_cli
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(SystemExit):
+            gnomon_cli.main(["--help"])
+        for flag in ("--local", "--since=DATE", "--until=DATE", "--last=SPAN",
+                     "--include-low-volume", "--dashboard-url=URL", "--backfill[=N]",
+                     "--force", "--dry-run", "--window=N", "--output-dir=PATH"):
+            with self.subTest(flag=flag):
+                self.assertIn(flag, output.getvalue())
+
     def test_local_mode_delegates_to_local_main(self):
         from gnomon.cli import gnomon_cli
 
