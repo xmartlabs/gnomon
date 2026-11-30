@@ -162,6 +162,27 @@ class TestPublishToPyPI(unittest.TestCase):
         self.assertNotIn("PYPI_TOKEN", self.text)
         self.assertNotIn("password", self.publish.lower())
 
+    def test_setup_uv_is_pinned_to_a_published_ref(self):
+        # setup-uv stopped publishing floating major tags after v7: `@v10`
+        # does not resolve and the job would fail at "Set up job".
+        refs = [line.split("@", 1)[1] for line in self.publish.splitlines()
+                if "uses: astral-sh/setup-uv@" in line]
+        self.assertEqual(len(refs), 1)
+        self.assertRegex(refs[0], r"^(v\d+\.\d+\.\d+|[0-9a-f]{40})$")
+
+    def test_rerun_after_a_partial_upload_can_finish(self):
+        # check-url only skips byte-identical files. The wheel is reproducible
+        # once SOURCE_DATE_EPOCH is pinned, the sdist is not, so the wheel goes
+        # first: a rerun skips it and uploads the missing sdist.
+        build = _workflow_run_block(self.publish, "Build the distribution")
+        self.assertIn('SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"', build)
+        self.assertLess(build.index("SOURCE_DATE_EPOCH"), build.index("uv build"))
+        publish = _workflow_run_block(self.publish, "Publish to PyPI")
+        wheel = publish.index("dist/*.whl")
+        sdist = publish.index("dist/*.tar.gz")
+        self.assertLess(wheel, sdist)
+        self.assertEqual(publish.count("--check-url https://pypi.org/simple/"), 2)
+
 
 class TestReleaseWorkflowFinalVerification(unittest.TestCase):
     def setUp(self):

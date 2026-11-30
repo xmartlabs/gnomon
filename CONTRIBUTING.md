@@ -100,9 +100,13 @@ job, `publish-pypi`, then builds that same commit and uploads it to PyPI as
 runs the release. The package installs three commands: `gnomon-cli` and
 `gnomon` (the same generic client) and `xl-ai-insights`.
 
-Rerunning a release is safe: the tag and GitHub Release steps accept what
-already exists at the same commit, and the upload skips files PyPI already
-has. PyPI never accepts a version twice, so a bad upload needs a new version.
+Rerunning a release after a failure is safe: the tag and GitHub Release steps
+accept what already exists at the same commit, and the upload sends the wheel
+first and skips it when PyPI already has the identical file, so a run that
+stopped after the wheel finishes by uploading the sdist. Rerunning a release
+that already uploaded both files fails at the sdist step without changing
+anything on PyPI. PyPI never accepts a version twice, so a bad upload needs a
+new version.
 
 The upload uses PyPI trusted publishing, with no stored token. It needs this
 one-time setup before the first release:

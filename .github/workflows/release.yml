@@ -192,7 +192,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - uses: astral-sh/setup-uv@v10
+      # setup-uv publishes no floating major tags (v8 onward), so pin a release.
+      - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Build the distribution
         shell: bash
@@ -200,6 +201,8 @@ jobs:
           REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          # Pins file timestamps in the wheel, so a rerun builds the same bytes.
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           uv build
           # The wheel name carries the version, so this proves pyproject.toml
           # built the version the release job just tagged.
@@ -210,6 +213,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # --check-url skips files PyPI already has, so a rerun after a
-          # partial upload finishes instead of failing on the duplicates.
-          uv publish --trusted-publishing always --check-url https://pypi.org/simple/
+          # --check-url skips only byte-identical files. The wheel is
+          # reproducible, the sdist is not (setuptools stamps build time into
+          # it), so upload the wheel first: a rerun after a partial upload
+          # skips the wheel and sends the missing sdist.
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*.whl
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/*.tar.gz
