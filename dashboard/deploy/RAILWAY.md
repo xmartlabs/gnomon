@@ -90,6 +90,25 @@ Deploy from an account that has never deployed it, then:
 4. Redeploy the service. The browser stays signed in, because the session
    key lives on the volume, and the upload is still there.
 
+## Running the public demo
+
+The demo is its own Railway project, deployed from this repository with
+`DEMO_MODE=1`. Make the project public so anyone can see its builds and logs;
+variables stay private, and the demo has no secret to hide anyway.
+
+1. Create a project from the GitHub repository and set **Root Directory** to
+   `dashboard`, as in the template.
+2. Add one variable, `DEMO_MODE=1`. Leave out `TEAM_TOKEN`, `DASHBOARD_KEY`
+   and the volume: the deploy log shows `Demo mode: serving a fictional team
+   from demo.db` and no warnings. Without a volume the fictional team is
+   rebuilt on every deploy, which is what you want.
+3. Open **Settings → Networking → Generate Domain** on port 3000.
+4. In the project's settings, set its visibility to public.
+5. In the template's settings, pick this project as its demo.
+
+To check it, open the public URL: the team page shows without signing in,
+under the demo banner, and `/cli-auth` says uploads are closed.
+
 ## When a deploy goes wrong
 
 - **The build log says `Railpack` and `Detected Python`.** Railway is building

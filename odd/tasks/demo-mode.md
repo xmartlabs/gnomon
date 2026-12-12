@@ -19,7 +19,7 @@ Source: the user's requests (L1-L3) and the proposal they accepted with "Si usan
 | T1 | Fictional team moves into `src/lib` (shared by `pnpm seed` and demo mode, months relative to a given month); demo DB path and auto-seed in `getDb` | S1, S2 | inline (no Writer trigger: units depend on each other) | none | done | RED: `@/lib/demo-team` missing; GREEN 7/7 `tests/demo-team.test.ts`, suite 453/453, tsc ok. Differential: `pnpm seed` output byte-identical to origin/main (11 uploads) |
 | T2 | Open, read-only pages in demo mode: `proxy.ts`, `requireViewer`, `/login`, banner in the dashboard layout | S3, S5 | inline | item 2 (auth) | done | RED 4/7 in `tests/demo-mode.test.ts` (proxy redirected, requireViewer redirected, /login rendered, no banner); GREEN 7/7, suite 460/460, tsc ok. Unset-mode cases pinned in the same file |
 | T3 | Close every write in demo mode: ingest, CLI sign-in route and page, team-token reveal, key sign-in | S4 | inline | item 2 (auth) | done | RED 6/6 new cases in `tests/demo-mode.test.ts`; GREEN, suite 466/466, tsc ok. Ingest refuses before verifying the token |
-| T4 | Entrypoint accepts `DEMO_MODE=1` without `TEAM_TOKEN`; docs (`dashboard.md`, `.env.example`, `RAILWAY.md` demo project) | S6 | inline | item 5 (container start) | pending | |
+| T4 | Entrypoint accepts `DEMO_MODE=1` without `TEAM_TOKEN`; docs (`dashboard.md`, `.env.example`, `RAILWAY.md` demo project) | S6 | inline | item 5 (container start) | done | RED 3/5 new entrypoint cases failed (`FATAL: TEAM_TOKEN`); GREEN 46/46, shellcheck ok, vitest 466/466, tsc ok, mkdocs --strict ok. `.env.example` not edited: reading it was denied by permissions |
 
 ## Log
 
@@ -29,3 +29,4 @@ Source: the user's requests (L1-L3) and the proposal they accepted with "Si usan
 - **L4 (evidence):** Railway public projects show services and deployment logs to anyone; environment variables stay private (docs.railway.com/projects). The app logs no secrets or emails, only IPs. Google sign-in adds nothing to a public demo: outsiders are refused by domain.
 - **L5 (decision):** demo mode answers every page as the manager view rather than adding a third viewer kind, so no page needs a demo branch; writes are closed at each route, not only hidden in the UI.
 - **L6 (state):** Engram unavailable this session (MCP failed to connect); mirror `odd/demo-mode/tasks` pending.
+- **L7 (2026-12-12):** T4 done. Demo mode exits the entrypoint early with a `Demo mode:` line, so it also skips the volume warning (demo.db is rebuilt on each start). Partial OIDC still refuses to start. Engram mirror still pending. Next: native review of T2-T4 (item 2), then ask before push/PR.

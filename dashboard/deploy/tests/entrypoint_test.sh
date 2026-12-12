@@ -197,4 +197,23 @@ check "refuses an allowlist with no domain" "$out" "invalid: OIDC_ALLOWED_DOMAIN
 out="$(oidc_run OIDC_ISSUER=" " OIDC_CLIENT_ID=" " OIDC_CLIENT_SECRET=" " OIDC_ALLOWED_DOMAINS=" " PUBLIC_URL=" ")"
 check "all-blank OIDC is off, so TEAM_TOKEN is required again" "$out" "FATAL: TEAM_TOKEN" match
 
+# DEMO_MODE=1 serves a fictional team from demo.db with every write closed, so
+# it needs no TEAM_TOKEN, no DASHBOARD_KEY and no volume (demo.db is rebuilt).
+# Mirrors src/lib/demo.ts: the value is trimmed and must be exactly 1.
+demo_run() { # <env assignments...> -> combined output; nothing inherited from the caller
+  env -u TEAM_TOKEN -u DASHBOARD_KEY -u DEMO_MODE -u OIDC_ISSUER -u OIDC_CLIENT_ID \
+    -u OIDC_CLIENT_SECRET -u OIDC_ALLOWED_DOMAINS -u PUBLIC_URL \
+    PATH="$work/bin:$PATH" GNOMON_MOUNTINFO="$work/unmounted" "$@" \
+    sh "$entrypoint" 2>&1 || true
+}
+out="$(demo_run DEMO_MODE=1)"
+quiet "starts in demo mode with nothing else set, without warnings" "$out"
+check "says it is serving the demo" "$out" "Demo mode" match
+out="$(demo_run "DEMO_MODE= 1 ")"
+quiet "trims DEMO_MODE, as the app does" "$out"
+out="$(demo_run DEMO_MODE=true)"
+check "any other DEMO_MODE value is not demo mode" "$out" "FATAL: TEAM_TOKEN" match
+out="$(demo_run DEMO_MODE=1 OIDC_CLIENT_ID=client-1)"
+check "still refuses a partial OIDC setup in demo mode" "$out" "FATAL: OIDC is partially configured" match
+
 exit "$fail"

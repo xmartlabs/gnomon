@@ -57,6 +57,14 @@ if [ -n "$oidc_set" ]; then
   fi
 fi
 
+# DEMO_MODE=1 serves a fictional team from demo.db with every write closed, so
+# no secret guards anything and demo.db is rebuilt on each start: skip the
+# TEAM_TOKEN, DASHBOARD_KEY and volume checks. Mirrors src/lib/demo.ts.
+if [ "$(trim "${DEMO_MODE:-}")" = "1" ]; then
+  echo "Demo mode: serving a fictional team from demo.db; the pages are open to anyone and uploads are closed."
+  exec node server.js
+fi
+
 # Without OIDC, TEAM_TOKEN is the only thing standing between the internet and
 # uploads. With OIDC the provider proves who uploads, and TEAM_TOKEN is optional.
 if [ -z "$oidc_set" ] && [ -z "${TEAM_TOKEN:-}" ]; then

@@ -120,6 +120,17 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 | `LLM_API_KEY` | No | An Anthropic API key. Turns on the AI coach: short written suggestions on each profile and for the team. Without it the coach is hidden, and a coach failure never breaks a page |
 | `LLM_MODEL` | No | The coach's model. Defaults to `claude-haiku-4-5` |
 | `MAX_INGEST_BYTES` | No | Largest accepted upload, in bytes. Defaults to 900 KiB, the same limit the CLI applies before sending |
+| `DEMO_MODE` | No | Set to `1` to serve a fictional team instead of yours, read-only and open to anyone. Needs no other setting. See [Run a public demo](#run-a-public-demo) |
+
+## Run a public demo
+
+To show the dashboard to people outside your team, run a second copy with `DEMO_MODE=1` and nothing else. No `TEAM_TOKEN`, no `DASHBOARD_KEY`, no volume.
+
+It serves a team of made-up people whose months follow the calendar, so the demo never looks stale. Every page opens without signing in, under a banner that says the numbers are made up. Uploads, the CLI sign-in and the team token reveal are closed, so nobody can add data to it.
+
+The fictional team lives in `demo.db`, a separate file next to the real database. If you set `DEMO_MODE=1` on your real dashboard by mistake, your team's data is hidden, not shown and not deleted: unset it and the data is back.
+
+To try it locally, run `DEMO_MODE=1 pnpm dev` in `dashboard/`.
 
 ## What the dashboard shows
 
