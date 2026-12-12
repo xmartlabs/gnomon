@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
 import { backToCli, backToCliForm, cliTokens } from "@/lib/cli-callback";
 import { OIDC_FLOW_COOKIE, OIDC_FLOW_MAX_AGE_S, OIDC_FLOW_PATH, startSignIn } from "@/lib/oidc";
-import { emailDomainAllowed, isPlainEmail, oidcState } from "@/lib/oidc-config";
+import { isCompanyAddress, isPlainEmail, oidcState } from "@/lib/oidc-config";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
 import { cliAuthErrorMessage } from "@/lib/session";
 
@@ -112,9 +112,9 @@ export async function POST(req: Request): Promise<Response> {
   if (!name || !/.+@.+\..+/.test(email)) return refuse("identity", 400);
   if (oidc.mode === "on") {
     if (!isPlainEmail(email)) return refuse("identity", 400);
-    // A company address signs in with the provider, or anyone holding the
-    // token could upload as that teammate.
-    if (emailDomainAllowed(email, oidc.settings.allowedDomains)) {
+    // A company address, or one on a company subdomain, signs in with the
+    // provider, or anyone holding the token could upload as that teammate.
+    if (isCompanyAddress(email, oidc.settings.allowedDomains)) {
       if (wantsJson) {
         return NextResponse.json(
           {

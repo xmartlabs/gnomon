@@ -262,7 +262,7 @@ describe("CLI sign-in with OIDC on", () => {
       expect((await verifyToken(body.tokens[0]))?.email).toBe("ada@gmail.com");
     });
 
-    it.each(["grace@example.com", "Grace@EXAMPLE.com"])(
+    it.each(["grace@example.com", "Grace@EXAMPLE.com", "grace@eng.example.com"])(
       "refuses the token sign-in for %s, an allowed domain: that account signs in with the provider",
       async (email) => {
         const res = await tokenForm({ name: "Mallory", email });

@@ -138,6 +138,17 @@ export function isPlainEmail(email: string): boolean {
 }
 
 /**
+ * Whether a typed email belongs to the company: an allowed domain or any
+ * subdomain of one. Wider than emailDomainAllowed on purpose. Sign-in keeps the
+ * exact match, but the token sign-in refuses these addresses too, since
+ * "ana@eng.example.com" would pass for a teammate on the team page.
+ */
+export function isCompanyAddress(email: string, allowedDomains: string[]): boolean {
+  const domain = email.trim().slice(email.trim().lastIndexOf("@") + 1).toLowerCase();
+  return allowedDomains.some((d) => domain === d || domain.endsWith(`.${d}`));
+}
+
+/**
  * Exact match on the domain: no subdomains, no suffixes. Only plain ASCII
  * addresses with a single @: lowercasing folds some other characters onto
  * ASCII (U+212A KELVIN SIGN becomes "k"), which could land a lookalike

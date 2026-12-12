@@ -139,7 +139,7 @@ By default, turning on company sign-in means only people with an account on the 
 
 The CLI sign-in page then shows two ways in. People with an account press **Sign in with …** as before. Below it, under **No … account?**, the others enter the team token with their name and an email, and press **Authorize with the team token**. The headless sign-in (`--team-token`, `--name` and `--email`) works for them too.
 
-The token sign-in only takes emails **outside** `OIDC_ALLOWED_DOMAINS`. A company address, such as `ana@example.com`, is sent back to the provider's button, so nobody holding the token can upload as a teammate. Emails that only look like a company address, with a lookalike character or a trailing dot, are refused as well.
+The token sign-in only takes emails **outside** `OIDC_ALLOWED_DOMAINS`. A company address, such as `ana@example.com`, or one on a company subdomain, such as `ana@eng.example.com`, is sent back to the provider's button, so nobody holding the token can upload as a teammate. Emails that only look like a company address, with a lookalike character or a trailing dot, are refused as well.
 
 What these people get is the same as on a dashboard without company sign-in: they upload under the email they typed, and they read their results in the CLI and its `profile.html`. They can't sign in to the dashboard, because the provider doesn't know them. Their uploads show on the team page like everyone else's.
 
