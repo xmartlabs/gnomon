@@ -54,7 +54,7 @@ def score(payload):
 def signals(r):
     out = {}
     for p in r["pillars"]:
-        for a in p["axes"]:
+        for a in p.get("axes", []):
             for k, v in (a.get("signals") or {}).items():
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
                     out[(a["name"], k)] = v
@@ -78,7 +78,8 @@ def sensitivity(payload, names, n, rng):
             d = {}
             for t, v in orig.items():
                 f = 2 ** rng.uniform(-1, 1)
-                setattr(aq, t, max(1, round(v * f)) if isinstance(v, int) else v * f)
+                x = max(1, round(v * f)) if isinstance(v, int) else v * f
+                setattr(aq, t, min(x, 1.0) if t == "HARNESS_BELOW_TEAM_CREDIT" else x)
                 d[t] = f
             draws.append(d)
             ys.append(score(payload)[0])
@@ -87,7 +88,7 @@ def sensitivity(payload, names, n, rng):
             setattr(aq, t, v)
     tv = statistics.pvariance(ys)
     if not tv:
-        return {t: 0.0 for t in names}
+        return None
     res = {}
     for t in names:
         bins = [[] for _ in range(8)]
@@ -122,6 +123,8 @@ def main():
     ap.add_argument("--mc", type=int, default=600)
     ap.add_argument("--boot", type=int, default=200)
     args = ap.parse_args()
+    if args.mc < 50 or args.boot < 40:
+        ap.error("--mc must be at least 50 and --boot at least 40")
     rng = random.Random(7)
     names = [t for t in list(TARGET_SIGNAL) + EXTRA_TARGETS if hasattr(aq, t)]
 
@@ -131,11 +134,14 @@ def main():
             with open(f) as fh:
                 payload = json.load(fh)
             raw, r = score(payload)
-        except Exception:
+        except (OSError, ValueError) as e:  # ReplayError and bad JSON are ValueErrors
+            print(f"skipped {os.path.basename(f)}: {e}", file=sys.stderr)
             refused += 1
             continue
         people.append({"payload": payload, "raw": raw, "aq": r["aq_0_100"], "sig": signals(r)})
-    print(f"payloads replayed: {len(people)}  refused by replay: {refused}")
+    without = sum(not p["sig"] for p in people)
+    print(f"payloads replayed: {len(people)}  refused: {refused}  "
+          f"multi-source (approximate AQ, no per-axis signals, left out of table 1): {without}")
     if not people:
         sys.exit(1)
 
@@ -157,14 +163,19 @@ def main():
     top3 = {t: 0 for t in names}
     for p in people:
         s = sensitivity(p["payload"], names, args.mc, rng)
+        if s is None:  # no target moves this AQ; counting it would only dilute the means
+            continue
         for t in names:
             shares[t].append(s[t])
         for t in sorted(s, key=lambda k: -s[k])[:3]:
             top3[t] += 1
     print("| target | mean share of AQ variance | in a person's top 3 |")
     print("|---|---|---|")
-    for t in sorted(names, key=lambda k: -statistics.mean(shares[k])):
-        print(f"| `{t}` | {100 * statistics.mean(shares[t]):.1f}% | {top3[t]}/{len(people)} |")
+    moved = len(shares[names[0]])
+    for t in sorted(names, key=lambda k: -statistics.mean(shares[k] or [0])):
+        print(f"| `{t}` | {100 * statistics.mean(shares[t] or [0]):.1f}% | {top3[t]}/{moved} |")
+    if moved < len(people):
+        print(f"\n{len(people) - moved} payload(s) left out: no target moved their AQ.")
     print(f"\nNoise floor: a target with no effect still shows about {100 * 7 / args.mc:.1f}% "
           f"(8 bins over {args.mc} draws). Read anything near it as zero; raise --mc to lower it.")
 
