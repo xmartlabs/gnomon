@@ -52,7 +52,8 @@ def session_rows(since, until, root, out):
         for (_src, sid), facts in self.session_ordered_tools.items():
             d = acc.derive_session_ordered_facts(facts, self._tool_result_is_error)
             rows[sid] = (bool(d["eligible"]), bool(d.get("reviewed")), bool(d.get("ran_test")))
-        captured["rows"] = rows
+        # local.main scores the window first, then one accumulator per trend month.
+        captured.setdefault("rows", rows)
         return res
 
     acc.Accumulator.to_corpus_stats = wrapped

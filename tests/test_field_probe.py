@@ -100,6 +100,25 @@ class EndToEnd(unittest.TestCase):
             self.assertNotIn(name, text)
 
 
+class Window(unittest.TestCase):
+    def test_only_sessions_inside_a_partial_month_are_scored(self):
+        root = tempfile.mkdtemp(prefix="probe-window-")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        t = _Transcripts(root)
+        t.session("inside", "feat/a", 0, _writes("a.py", "b.py"))
+        t.session("outside", "feat/b", 1, _writes("c.py", "d.py"))
+        path = os.path.join(t.dir, "outside.jsonl")
+        with open(path) as fh:
+            text = fh.read().replace("2026-06-10", "2026-06-20")
+        with open(path, "w") as fh:
+            fh.write(text)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            result = probe.main(["--since=2026-06-05", "--until=2026-06-12", f"--claude-dir={root}",
+                                 f"--out={os.path.join(root, 'r.json')}"])
+        self.assertEqual(result["sessions_scored"], 1)
+        self.assertEqual(result["review_link"]["unreviewed_change_sessions"], 1)
+
+
 class Scan(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="probe-scan-")
