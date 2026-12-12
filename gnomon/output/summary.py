@@ -394,7 +394,7 @@ def build_summary(stats):
             "active_hours": vel["active_hours"],
             "actions_per_prompt": b["actions_per_prompt"],
             **({"git_coverage_warning": (
-                "Tool-authored churn is high but no git repos were resolved — "
+                "Tool-authored churn is high but no git repos were resolved. "
                 "run locally with access to your project directories and .git folders."
             )} if vel.get("tool_churn_edit_write", 0) > 0 and vel.get("git_repos_seen", 0) == 0 else {}),
         },

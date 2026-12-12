@@ -127,7 +127,7 @@ def _moves_empty(ctx):
     volume = ctx.stats.get("volume") or {}
     sessions = volume.get("total_sessions", 0)
     prompts = volume.get("total_prompts", 0)
-    return ("No signature moves fired this month — none of the 8 patterns passed its gate on "
+    return ("No signature moves fired this month. None of the 8 patterns passed its gate on "
             f"{sessions} sessions and {prompts} prompts. They show up once a habit repeats "
             "often enough to count.")
 
@@ -135,7 +135,7 @@ def _moves_empty(ctx):
 def _render_moves(ctx):
     if not ctx.moves:
         return ('<div class="diagnosis-empty">'
-                '<span class="gn-label">— No moves this month</span>'
+                '<span class="gn-label">No moves this month</span>'
                 f'<p class="gn-empty">{_text(_moves_empty(ctx))}</p></div>')
     items = []
     for move in ctx.moves[:3]:
@@ -153,8 +153,8 @@ def _render_moves(ctx):
 def _render_edges(ctx):
     if not ctx.edges:
         return ('<div class="diagnosis-empty">'
-                '<span class="gn-label">— Nothing flagged this month</span>'
-                '<p class="gn-empty">Nothing flagged to work on this month — no AQ axis or '
+                '<span class="gn-label">Nothing flagged this month</span>'
+                '<p class="gn-empty">Nothing flagged to work on this month. No AQ axis or '
                 'gstack dimension fell below its threshold.</p></div>')
     items = []
     for edge in ctx.edges[:3]:

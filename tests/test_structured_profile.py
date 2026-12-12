@@ -186,20 +186,20 @@ class TestGoldenHtmlOutput(unittest.TestCase):
             (
                 "Review",
                 "You review more than you write",
-                "<b>80</b> code-review passes — one of your most-used skills."
-                " You don't trust a diff until a second set of eyes has seen it.",
+                "<b>80</b> code-review passes, one of your most-used skills."
+                " You wait for a second set of eyes before trusting a diff.",
             ),
             (
                 "Plan",
                 "You write the plan before the code",
-                "You opened <b>8</b> of 10 sessions with a plan — you scaffold the"
-                " decision before the implementation, gstack-style.",
+                "You opened <b>8</b> of 10 sessions with a plan, deciding before you"
+                " build, the way gstack does.",
             ),
             (
                 "Think",
                 "You think before you touch the diff",
-                "<b>80</b> reasoning blocks (~8/session) before edits land —"
-                " you deliberate hard, then commit.",
+                "<b>80</b> reasoning blocks (~8/session) before edits land."
+                " You reason it out, then commit.",
             ),
         ]
         self.assertEqual(moves, expected)
@@ -226,8 +226,8 @@ class TestGoldenHtmlOutput(unittest.TestCase):
             (
                 "Stop the grind",
                 "When a file fights back, root-cause it",
-                "<b>50×</b> on one file and <b>15</b> files past 15 edits, next to ~<b>7.0</b>"
-                " errors per 100 tool calls — that pairing reads as retry-thrash more than"
+                "<b>50×</b> on one file and <b>15</b> files past 15 edits, alongside ~<b>7.0</b>"
+                " errors per 100 tool calls. That pattern suggests retry-thrash more than"
                 " deliberate iteration. When a file resists past ~15 tries, find the root cause"
                 " before the next edit. (gstack names this <code>/investigate</code>.)",
             ),
@@ -235,14 +235,14 @@ class TestGoldenHtmlOutput(unittest.TestCase):
                 "Route the work",
                 "Match the model to the task",
                 "<b>Savvy · Model mix</b> is your thinnest AQ signal. <b>1</b> model(s), with"
-                " only <b>0%</b> of turns routed off your default. Send mechanical work —"
-                " renames, bulk edits, summaries — to a faster model and save the heavyweight"
-                " for design and review.",
+                " only <b>0%</b> of turns routed off your default. Send mechanical work"
+                " such as renames, bulk edits, and summaries to a faster model. Reserve the"
+                " heavyweight for design and review.",
             ),
             (
                 "Multiply yourself",
                 "Run agents in parallel, not in series",
-                "<b>Breadth · Orchestration</b> is your thinnest AQ signal. <b>3</b> distinct"
+                "<b>Breadth · Orchestration</b> is your thinnest AQ signal. <b>3</b>"
                 " subagent types with a median fan-out of <b>1</b>. When a task splits into"
                 " independent pieces, hand them to parallel subagents in one orchestrating"
                 " session instead of grinding through them serially.",

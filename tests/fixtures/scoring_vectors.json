@@ -30,7 +30,7 @@
           "tier": "Advanced"
         },
         "archetype": {
-          "quote": "You operate at the top \u2014 broad machinery, well used. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+          "quote": "You operate at the top and use a broad set of tools well. Your thinnest pillar is breadth. That's the clearest area to work on next.",
           "title": "Advanced"
         },
         "canonical_aq": "profile.aq",
@@ -51,14 +51,14 @@
         },
         "growth_edges": [
           {
-            "advice": "You're even across the build sprint, so the next gear isn't a weak spot to patch \u2014 it's depth. Add a short retro after each session and let the learnings compound session over session. (gstack names this /retro \u2014 the Reflect stage.)",
+            "advice": "Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. Add a short retro after each session and apply what you learn next time. (gstack names this /retro, the Reflect stage.)",
             "axis": null,
             "commands": [
               "/retro"
             ],
             "eyebrow": "Go deeper",
             "severity": "low",
-            "title": "You're balanced \u2014 your edge is depth"
+            "title": "Balanced scores: go for depth"
           }
         ],
         "model_usage": [],
@@ -258,27 +258,27 @@
         },
         "signature_moves": [
           {
-            "evidence": "80 code-review passes \u2014 one of your most-used skills. You don't trust a diff until a second set of eyes has seen it.",
+            "evidence": "80 code-review passes, one of your most-used skills. You wait for a second set of eyes before trusting a diff.",
             "tag": "Review",
             "title": "You review more than you write"
           },
           {
-            "evidence": "230 delegated & backgrounded agent runs. You parallelize and grind rather than babysit one chat.",
+            "evidence": "230 delegated & backgrounded agent runs. You split work across agents instead of keeping everything in one chat.",
             "tag": "Build",
             "title": "You run a team, not a tool"
           },
           {
-            "evidence": "600 reasoning blocks (~15/session) before edits land \u2014 you deliberate hard, then commit.",
+            "evidence": "600 reasoning blocks (~15/session) before edits land. You reason it out, then commit.",
             "tag": "Think",
             "title": "You think before you touch the diff"
           },
           {
-            "evidence": "The agent stopped to ask you on just 2% of 300 prompts \u2014 you point it and let it run, rather than getting pulled into a back-and-forth.",
+            "evidence": "The agent asked you questions on 2% of 300 prompts. You point it at the work and let it run.",
             "tag": "User Sovereignty",
             "title": "You direct, you don't deliberate"
           },
           {
-            "evidence": "You opened 16 of 40 sessions with a plan \u2014 you scaffold the decision before the implementation, gstack-style.",
+            "evidence": "You opened 16 of 40 sessions with a plan, deciding before you build, the way gstack does.",
             "tag": "Plan",
             "title": "You write the plan before the code"
           }
@@ -496,19 +496,19 @@
             }
           },
           "archetype": {
-            "quote": "You operate at the top \u2014 broad machinery, well used. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+            "quote": "You operate at the top and use a broad set of tools well. Your thinnest pillar is breadth. That's the clearest area to work on next.",
             "title": "Advanced"
           },
           "growth_edges": [
             {
-              "advice": "You're even across the build sprint, so the next gear isn't a weak spot to patch \u2014 it's depth. Add a short retro after each session and let the learnings compound session over session. (gstack names this /retro \u2014 the Reflect stage.)",
+              "advice": "Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. Add a short retro after each session and apply what you learn next time. (gstack names this /retro, the Reflect stage.)",
               "axis": null,
               "commands": [
                 "/retro"
               ],
               "eyebrow": "Go deeper",
               "severity": "low",
-              "title": "You're balanced \u2014 your edge is depth"
+              "title": "Balanced scores: go for depth"
             }
           ],
           "model_usage": [],
@@ -708,27 +708,27 @@
           },
           "signature_moves": [
             {
-              "evidence": "80 code-review passes \u2014 one of your most-used skills. You don't trust a diff until a second set of eyes has seen it.",
+              "evidence": "80 code-review passes, one of your most-used skills. You wait for a second set of eyes before trusting a diff.",
               "tag": "Review",
               "title": "You review more than you write"
             },
             {
-              "evidence": "230 delegated & backgrounded agent runs with the shell as your top tool. You parallelize and grind rather than babysit one chat.",
+              "evidence": "230 delegated & backgrounded agent runs with the shell as your top tool. You split work across agents instead of keeping everything in one chat.",
               "tag": "Build",
               "title": "You run a team, not a tool"
             },
             {
-              "evidence": "600 reasoning blocks (~15/session) before edits land \u2014 you deliberate hard, then commit.",
+              "evidence": "600 reasoning blocks (~15/session) before edits land. You reason it out, then commit.",
               "tag": "Think",
               "title": "You think before you touch the diff"
             },
             {
-              "evidence": "The agent stopped to ask you on just 2% of 300 prompts \u2014 you point it and let it run, rather than getting pulled into a back-and-forth.",
+              "evidence": "The agent asked you questions on 2% of 300 prompts. You point it at the work and let it run.",
               "tag": "User Sovereignty",
               "title": "You direct, you don't deliberate"
             },
             {
-              "evidence": "You opened 16 of 40 sessions with a plan \u2014 you scaffold the decision before the implementation, gstack-style.",
+              "evidence": "You opened 16 of 40 sessions with a plan, deciding before you build, the way gstack does.",
               "tag": "Plan",
               "title": "You write the plan before the code"
             }
@@ -927,7 +927,7 @@
           "tier": "Apprentice"
         },
         "archetype": {
-          "quote": "Still developing \u2014 the habits aren't compounding yet. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+          "quote": "Still developing. Your habits aren't compounding yet. Your thinnest pillar is breadth. That's the clearest area to work on next.",
           "title": "Apprentice"
         },
         "canonical_aq": "profile.aq",
@@ -948,7 +948,7 @@
         },
         "growth_edges": [
           {
-            "advice": "40\u00d7 on one file and 5 files past 15 edits, next to ~5.0 errors per 100 tool calls \u2014 that pairing reads as retry-thrash more than deliberate iteration. When a file resists past ~15 tries, find the root cause before the next edit. (gstack names this /investigate.)",
+            "advice": "40\u00d7 on one file and 5 files past 15 edits, alongside ~5.0 errors per 100 tool calls. That pattern suggests retry-thrash more than deliberate iteration. When a file resists past ~15 tries, find the root cause before the next edit. (gstack names this /investigate.)",
             "axis": null,
             "commands": [
               "/investigate"
@@ -958,7 +958,7 @@
             "title": "When a file fights back, root-cause it"
           },
           {
-            "advice": "Planning is 3.6. Sketch the plan and reframe the ask before writing code \u2014 it's the cheapest place to catch a wrong turn. (gstack front-loads this with /office-hours + /autoplan.)",
+            "advice": "Planning is 3.6. Sketch the plan and reframe the ask before writing code. It's the cheapest place to catch a wrong turn. (gstack front-loads this with /office-hours + /autoplan.)",
             "axis": null,
             "commands": [
               "/office-hours",
@@ -969,7 +969,7 @@
             "title": "Spend more time in Think + Plan"
           },
           {
-            "advice": "Engineering is 3.9. Add one deliberate review-and-test pass on every branch before you ship \u2014 that's where craft compounds. (gstack's back half: /review, /qa, /investigate, /retro.)",
+            "advice": "Engineering is 3.9. Add one deliberate review-and-test pass on every branch before you ship. This helps you build on each fix. (gstack's back half: /review, /qa, /investigate, /retro.)",
             "axis": null,
             "commands": [
               "/review",
@@ -1381,12 +1381,12 @@
             }
           },
           "archetype": {
-            "quote": "Still developing \u2014 the habits aren't compounding yet. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+            "quote": "Still developing. Your habits aren't compounding yet. Your thinnest pillar is breadth. That's the clearest area to work on next.",
             "title": "Apprentice"
           },
           "growth_edges": [
             {
-              "advice": "40\u00d7 on one file and 5 files past 15 edits, next to ~5.0 errors per 100 tool calls \u2014 that pairing reads as retry-thrash more than deliberate iteration. When a file resists past ~15 tries, find the root cause before the next edit. (gstack names this /investigate.)",
+              "advice": "40\u00d7 on one file and 5 files past 15 edits, alongside ~5.0 errors per 100 tool calls. That pattern suggests retry-thrash more than deliberate iteration. When a file resists past ~15 tries, find the root cause before the next edit. (gstack names this /investigate.)",
               "axis": null,
               "commands": [
                 "/investigate"
@@ -1396,7 +1396,7 @@
               "title": "When a file fights back, root-cause it"
             },
             {
-              "advice": "Breadth \u00b7 Orchestration is your thinnest AQ signal. 0 distinct subagent types with a median fan-out of 0. When a task splits into independent pieces, hand them to parallel subagents in one orchestrating session instead of grinding through them serially.",
+              "advice": "Breadth \u00b7 Orchestration is your thinnest AQ signal. 0 subagent types with a median fan-out of 0. When a task splits into independent pieces, hand them to parallel subagents in one orchestrating session instead of grinding through them serially.",
               "axis": "Orchestration",
               "commands": [],
               "eyebrow": "Multiply yourself",
@@ -1404,7 +1404,7 @@
               "title": "Run agents in parallel, not in series"
             },
             {
-              "advice": "Breadth \u00b7 Tool command (MCP + CLI) is your thinnest AQ signal. 2 MCP servers and 8 CLIs in evidence. Connect the things you touch every day \u2014 issue tracker, browser, cloud \u2014 as MCP servers or CLIs, so the agent reaches them directly instead of through you.",
+              "advice": "Breadth \u00b7 Tool command (MCP + CLI) is your thinnest AQ signal. 2 MCP servers and 8 CLIs in evidence. Connect your issue tracker, browser, and cloud tools as MCP servers or CLIs so the agent can reach them directly.",
               "axis": "Tool command (MCP + CLI)",
               "commands": [],
               "eyebrow": "Widen the toolbelt",
@@ -1730,7 +1730,7 @@
           "tier": "Advanced"
         },
         "archetype": {
-          "quote": "You operate at the top \u2014 broad machinery, well used. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+          "quote": "You operate at the top and use a broad set of tools well. Your thinnest pillar is breadth. That's the clearest area to work on next.",
           "title": "Advanced"
         },
         "canonical_aq": "profile.aq",
@@ -1752,14 +1752,14 @@
         },
         "growth_edges": [
           {
-            "advice": "You're even across the build sprint, so the next gear isn't a weak spot to patch \u2014 it's depth. Add a short retro after each session and let the learnings compound session over session. (gstack names this /retro \u2014 the Reflect stage.)",
+            "advice": "Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. Add a short retro after each session and apply what you learn next time. (gstack names this /retro, the Reflect stage.)",
             "axis": null,
             "commands": [
               "/retro"
             ],
             "eyebrow": "Go deeper",
             "severity": "low",
-            "title": "You're balanced \u2014 your edge is depth"
+            "title": "Balanced scores: go for depth"
           }
         ],
         "model_usage": [],
@@ -1959,27 +1959,27 @@
         },
         "signature_moves": [
           {
-            "evidence": "80 code-review passes \u2014 one of your most-used skills. You don't trust a diff until a second set of eyes has seen it.",
+            "evidence": "80 code-review passes, one of your most-used skills. You wait for a second set of eyes before trusting a diff.",
             "tag": "Review",
             "title": "You review more than you write"
           },
           {
-            "evidence": "232 delegated & backgrounded agent runs. You parallelize and grind rather than babysit one chat.",
+            "evidence": "232 delegated & backgrounded agent runs. You split work across agents instead of keeping everything in one chat.",
             "tag": "Build",
             "title": "You run a team, not a tool"
           },
           {
-            "evidence": "The agent stopped to ask you on just 2% of 380 prompts \u2014 you point it and let it run, rather than getting pulled into a back-and-forth.",
+            "evidence": "The agent asked you questions on 2% of 380 prompts. You point it at the work and let it run.",
             "tag": "User Sovereignty",
             "title": "You direct, you don't deliberate"
           },
           {
-            "evidence": "A 0.66 explore-to-build ratio \u2014 you read and search far more than you type \u2014 yet you'll hammer one file 40\u00d7 rather than re-architect. Blueprint, then bulldozer.",
+            "evidence": "Your explore-to-build ratio is 0.66. You read and search far more than you type, yet you edit one file up to 40\u00d7 rather than re-architect.",
             "tag": "Think \u2192 Build",
             "title": "Plan wide, then grind narrow"
           },
           {
-            "evidence": "600 reasoning blocks (~12/session) before edits land \u2014 you deliberate hard, then commit.",
+            "evidence": "600 reasoning blocks (~12/session) before edits land. You reason it out, then commit.",
             "tag": "Think",
             "title": "You think before you touch the diff"
           }
@@ -2197,19 +2197,19 @@
             }
           },
           "archetype": {
-            "quote": "You operate at the top \u2014 broad machinery, well used. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+            "quote": "You operate at the top and use a broad set of tools well. Your thinnest pillar is breadth. That's the clearest area to work on next.",
             "title": "Advanced"
           },
           "growth_edges": [
             {
-              "advice": "You're even across the build sprint, so the next gear isn't a weak spot to patch \u2014 it's depth. Add a short retro after each session and let the learnings compound session over session. (gstack names this /retro \u2014 the Reflect stage.)",
+              "advice": "Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. Add a short retro after each session and apply what you learn next time. (gstack names this /retro, the Reflect stage.)",
               "axis": null,
               "commands": [
                 "/retro"
               ],
               "eyebrow": "Go deeper",
               "severity": "low",
-              "title": "You're balanced \u2014 your edge is depth"
+              "title": "Balanced scores: go for depth"
             }
           ],
           "model_usage": [],
@@ -2409,27 +2409,27 @@
           },
           "signature_moves": [
             {
-              "evidence": "80 code-review passes \u2014 one of your most-used skills. You don't trust a diff until a second set of eyes has seen it.",
+              "evidence": "80 code-review passes, one of your most-used skills. You wait for a second set of eyes before trusting a diff.",
               "tag": "Review",
               "title": "You review more than you write"
             },
             {
-              "evidence": "230 delegated & backgrounded agent runs with the shell as your top tool. You parallelize and grind rather than babysit one chat.",
+              "evidence": "230 delegated & backgrounded agent runs with the shell as your top tool. You split work across agents instead of keeping everything in one chat.",
               "tag": "Build",
               "title": "You run a team, not a tool"
             },
             {
-              "evidence": "600 reasoning blocks (~15/session) before edits land \u2014 you deliberate hard, then commit.",
+              "evidence": "600 reasoning blocks (~15/session) before edits land. You reason it out, then commit.",
               "tag": "Think",
               "title": "You think before you touch the diff"
             },
             {
-              "evidence": "The agent stopped to ask you on just 2% of 300 prompts \u2014 you point it and let it run, rather than getting pulled into a back-and-forth.",
+              "evidence": "The agent asked you questions on 2% of 300 prompts. You point it at the work and let it run.",
               "tag": "User Sovereignty",
               "title": "You direct, you don't deliberate"
             },
             {
-              "evidence": "You opened 16 of 40 sessions with a plan \u2014 you scaffold the decision before the implementation, gstack-style.",
+              "evidence": "You opened 16 of 40 sessions with a plan, deciding before you build, the way gstack does.",
               "tag": "Plan",
               "title": "You write the plan before the code"
             }
@@ -2636,12 +2636,12 @@
             }
           },
           "archetype": {
-            "quote": "Still developing \u2014 the habits aren't compounding yet. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+            "quote": "Still developing. Your habits aren't compounding yet. Your thinnest pillar is breadth. That's the clearest area to work on next.",
             "title": "Apprentice"
           },
           "growth_edges": [
             {
-              "advice": "40\u00d7 on one file and 5 files past 15 edits, next to ~5.0 errors per 100 tool calls \u2014 that pairing reads as retry-thrash more than deliberate iteration. When a file resists past ~15 tries, find the root cause before the next edit. (gstack names this /investigate.)",
+              "advice": "40\u00d7 on one file and 5 files past 15 edits, alongside ~5.0 errors per 100 tool calls. That pattern suggests retry-thrash more than deliberate iteration. When a file resists past ~15 tries, find the root cause before the next edit. (gstack names this /investigate.)",
               "axis": null,
               "commands": [
                 "/investigate"
@@ -2651,7 +2651,7 @@
               "title": "When a file fights back, root-cause it"
             },
             {
-              "advice": "Breadth \u00b7 Orchestration is your thinnest AQ signal. 0 distinct subagent types with a median fan-out of 0. When a task splits into independent pieces, hand them to parallel subagents in one orchestrating session instead of grinding through them serially.",
+              "advice": "Breadth \u00b7 Orchestration is your thinnest AQ signal. 0 subagent types with a median fan-out of 0. When a task splits into independent pieces, hand them to parallel subagents in one orchestrating session instead of grinding through them serially.",
               "axis": "Orchestration",
               "commands": [],
               "eyebrow": "Multiply yourself",
@@ -2659,7 +2659,7 @@
               "title": "Run agents in parallel, not in series"
             },
             {
-              "advice": "Breadth \u00b7 Tool command (MCP + CLI) is your thinnest AQ signal. 2 MCP servers and 8 CLIs in evidence. Connect the things you touch every day \u2014 issue tracker, browser, cloud \u2014 as MCP servers or CLIs, so the agent reaches them directly instead of through you.",
+              "advice": "Breadth \u00b7 Tool command (MCP + CLI) is your thinnest AQ signal. 2 MCP servers and 8 CLIs in evidence. Connect your issue tracker, browser, and cloud tools as MCP servers or CLIs so the agent can reach them directly.",
               "axis": "Tool command (MCP + CLI)",
               "commands": [],
               "eyebrow": "Widen the toolbelt",
@@ -3135,7 +3135,7 @@
           "tier": "Proficient"
         },
         "archetype": {
-          "quote": "Proficient and consistent, but not yet at the top tier. Your thinnest pillar is craft \u2014 that's where the next gain is.",
+          "quote": "Proficient and consistent, but not yet at the top tier. Your thinnest pillar is craft. That's the clearest area to work on next.",
           "title": "Proficient"
         },
         "canonical_aq": "profile.aq",
@@ -3156,14 +3156,14 @@
         },
         "growth_edges": [
           {
-            "advice": "You're even across the build sprint, so the next gear isn't a weak spot to patch \u2014 it's depth. Add a short retro after each session and let the learnings compound session over session. (gstack names this /retro \u2014 the Reflect stage.)",
+            "advice": "Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. Add a short retro after each session and apply what you learn next time. (gstack names this /retro, the Reflect stage.)",
             "axis": null,
             "commands": [
               "/retro"
             ],
             "eyebrow": "Go deeper",
             "severity": "low",
-            "title": "You're balanced \u2014 your edge is depth"
+            "title": "Balanced scores: go for depth"
           }
         ],
         "model_usage": [],
@@ -3363,27 +3363,27 @@
         },
         "signature_moves": [
           {
-            "evidence": "80 code-review passes \u2014 one of your most-used skills. You don't trust a diff until a second set of eyes has seen it.",
+            "evidence": "80 code-review passes, one of your most-used skills. You wait for a second set of eyes before trusting a diff.",
             "tag": "Review",
             "title": "You review more than you write"
           },
           {
-            "evidence": "230 delegated & backgrounded agent runs. You parallelize and grind rather than babysit one chat.",
+            "evidence": "230 delegated & backgrounded agent runs. You split work across agents instead of keeping everything in one chat.",
             "tag": "Build",
             "title": "You run a team, not a tool"
           },
           {
-            "evidence": "600 reasoning blocks (~15/session) before edits land \u2014 you deliberate hard, then commit.",
+            "evidence": "600 reasoning blocks (~15/session) before edits land. You reason it out, then commit.",
             "tag": "Think",
             "title": "You think before you touch the diff"
           },
           {
-            "evidence": "The agent stopped to ask you on just 2% of 300 prompts \u2014 you point it and let it run, rather than getting pulled into a back-and-forth.",
+            "evidence": "The agent asked you questions on 2% of 300 prompts. You point it at the work and let it run.",
             "tag": "User Sovereignty",
             "title": "You direct, you don't deliberate"
           },
           {
-            "evidence": "You opened 16 of 40 sessions with a plan \u2014 you scaffold the decision before the implementation, gstack-style.",
+            "evidence": "You opened 16 of 40 sessions with a plan, deciding before you build, the way gstack does.",
             "tag": "Plan",
             "title": "You write the plan before the code"
           }
@@ -3601,19 +3601,19 @@
             }
           },
           "archetype": {
-            "quote": "Proficient and consistent, but not yet at the top tier. Your thinnest pillar is craft \u2014 that's where the next gain is.",
+            "quote": "Proficient and consistent, but not yet at the top tier. Your thinnest pillar is craft. That's the clearest area to work on next.",
             "title": "Proficient"
           },
           "growth_edges": [
             {
-              "advice": "You're even across the build sprint, so the next gear isn't a weak spot to patch \u2014 it's depth. Add a short retro after each session and let the learnings compound session over session. (gstack names this /retro \u2014 the Reflect stage.)",
+              "advice": "Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. Add a short retro after each session and apply what you learn next time. (gstack names this /retro, the Reflect stage.)",
               "axis": null,
               "commands": [
                 "/retro"
               ],
               "eyebrow": "Go deeper",
               "severity": "low",
-              "title": "You're balanced \u2014 your edge is depth"
+              "title": "Balanced scores: go for depth"
             }
           ],
           "model_usage": [],
@@ -3813,27 +3813,27 @@
           },
           "signature_moves": [
             {
-              "evidence": "80 code-review passes \u2014 one of your most-used skills. You don't trust a diff until a second set of eyes has seen it.",
+              "evidence": "80 code-review passes, one of your most-used skills. You wait for a second set of eyes before trusting a diff.",
               "tag": "Review",
               "title": "You review more than you write"
             },
             {
-              "evidence": "230 delegated & backgrounded agent runs with the shell as your top tool. You parallelize and grind rather than babysit one chat.",
+              "evidence": "230 delegated & backgrounded agent runs with the shell as your top tool. You split work across agents instead of keeping everything in one chat.",
               "tag": "Build",
               "title": "You run a team, not a tool"
             },
             {
-              "evidence": "600 reasoning blocks (~15/session) before edits land \u2014 you deliberate hard, then commit.",
+              "evidence": "600 reasoning blocks (~15/session) before edits land. You reason it out, then commit.",
               "tag": "Think",
               "title": "You think before you touch the diff"
             },
             {
-              "evidence": "The agent stopped to ask you on just 2% of 300 prompts \u2014 you point it and let it run, rather than getting pulled into a back-and-forth.",
+              "evidence": "The agent asked you questions on 2% of 300 prompts. You point it at the work and let it run.",
               "tag": "User Sovereignty",
               "title": "You direct, you don't deliberate"
             },
             {
-              "evidence": "You opened 16 of 40 sessions with a plan \u2014 you scaffold the decision before the implementation, gstack-style.",
+              "evidence": "You opened 16 of 40 sessions with a plan, deciding before you build, the way gstack does.",
               "tag": "Plan",
               "title": "You write the plan before the code"
             }
@@ -4017,7 +4017,7 @@
           "tier": "Novice"
         },
         "archetype": {
-          "quote": "Just getting started. Broad gaps to close before the rest pays off. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+          "quote": "Getting started. Broad gaps remain before the rest pays off. Your thinnest pillar is breadth. That's the clearest area to work on next.",
           "title": "Novice"
         },
         "canonical_aq": "profile.aq",
@@ -4038,7 +4038,7 @@
         },
         "growth_edges": [
           {
-            "advice": "Planning is 0.0. Sketch the plan and reframe the ask before writing code \u2014 it's the cheapest place to catch a wrong turn. (gstack front-loads this with /office-hours + /autoplan.)",
+            "advice": "Planning is 0.0. Sketch the plan and reframe the ask before writing code. It's the cheapest place to catch a wrong turn. (gstack front-loads this with /office-hours + /autoplan.)",
             "axis": null,
             "commands": [
               "/office-hours",
@@ -4049,7 +4049,7 @@
             "title": "Spend more time in Think + Plan"
           },
           {
-            "advice": "Engineering is 0.0. Add one deliberate review-and-test pass on every branch before you ship \u2014 that's where craft compounds. (gstack's back half: /review, /qa, /investigate, /retro.)",
+            "advice": "Engineering is 0.0. Add one deliberate review-and-test pass on every branch before you ship. This helps you build on each fix. (gstack's back half: /review, /qa, /investigate, /retro.)",
             "axis": null,
             "commands": [
               "/review",
@@ -4451,12 +4451,12 @@
             }
           },
           "archetype": {
-            "quote": "Just getting started. Broad gaps to close before the rest pays off. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+            "quote": "Getting started. Broad gaps remain before the rest pays off. Your thinnest pillar is breadth. That's the clearest area to work on next.",
             "title": "Novice"
           },
           "growth_edges": [
             {
-              "advice": "Planning is 0.0. Sketch the plan and reframe the ask before writing code \u2014 it's the cheapest place to catch a wrong turn. (gstack front-loads this with /office-hours + /autoplan.)",
+              "advice": "Planning is 0.0. Sketch the plan and reframe the ask before writing code. It's the cheapest place to catch a wrong turn. (gstack front-loads this with /office-hours + /autoplan.)",
               "axis": null,
               "commands": [
                 "/office-hours",
@@ -4467,7 +4467,7 @@
               "title": "Spend more time in Think + Plan"
             },
             {
-              "advice": "Engineering is 0.0. Add one deliberate review-and-test pass on every branch before you ship \u2014 that's where craft compounds. (gstack's back half: /review, /qa, /investigate, /retro.)",
+              "advice": "Engineering is 0.0. Add one deliberate review-and-test pass on every branch before you ship. This helps you build on each fix. (gstack's back half: /review, /qa, /investigate, /retro.)",
               "axis": null,
               "commands": [
                 "/review",
@@ -4480,7 +4480,7 @@
               "title": "Run a quality pass before you ship"
             },
             {
-              "advice": "Breadth \u00b7 Orchestration is your thinnest AQ signal. 0 distinct subagent types with a median fan-out of 0. When a task splits into independent pieces, hand them to parallel subagents in one orchestrating session instead of grinding through them serially.",
+              "advice": "Breadth \u00b7 Orchestration is your thinnest AQ signal. 0 subagent types with a median fan-out of 0. When a task splits into independent pieces, hand them to parallel subagents in one orchestrating session instead of grinding through them serially.",
               "axis": "Orchestration",
               "commands": [],
               "eyebrow": "Multiply yourself",
@@ -4963,7 +4963,7 @@
           "tier": "Advanced"
         },
         "archetype": {
-          "quote": "You operate at the top \u2014 broad machinery, well used. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+          "quote": "You operate at the top and use a broad set of tools well. Your thinnest pillar is breadth. That's the clearest area to work on next.",
           "title": "Advanced"
         },
         "canonical_aq": "profile.aq",
@@ -4984,14 +4984,14 @@
         },
         "growth_edges": [
           {
-            "advice": "You're even across the build sprint, so the next gear isn't a weak spot to patch \u2014 it's depth. Add a short retro after each session and let the learnings compound session over session. (gstack names this /retro \u2014 the Reflect stage.)",
+            "advice": "Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. Add a short retro after each session and apply what you learn next time. (gstack names this /retro, the Reflect stage.)",
             "axis": null,
             "commands": [
               "/retro"
             ],
             "eyebrow": "Go deeper",
             "severity": "low",
-            "title": "You're balanced \u2014 your edge is depth"
+            "title": "Balanced scores: go for depth"
           }
         ],
         "model_usage": [],
@@ -5191,27 +5191,27 @@
         },
         "signature_moves": [
           {
-            "evidence": "80 code-review passes \u2014 one of your most-used skills. You don't trust a diff until a second set of eyes has seen it.",
+            "evidence": "80 code-review passes, one of your most-used skills. You wait for a second set of eyes before trusting a diff.",
             "tag": "Review",
             "title": "You review more than you write"
           },
           {
-            "evidence": "230 delegated & backgrounded agent runs. You parallelize and grind rather than babysit one chat.",
+            "evidence": "230 delegated & backgrounded agent runs. You split work across agents instead of keeping everything in one chat.",
             "tag": "Build",
             "title": "You run a team, not a tool"
           },
           {
-            "evidence": "600 reasoning blocks (~20/session) before edits land \u2014 you deliberate hard, then commit.",
+            "evidence": "600 reasoning blocks (~20/session) before edits land. You reason it out, then commit.",
             "tag": "Think",
             "title": "You think before you touch the diff"
           },
           {
-            "evidence": "You opened 16 of 30 sessions with a plan \u2014 you scaffold the decision before the implementation, gstack-style.",
+            "evidence": "You opened 16 of 30 sessions with a plan, deciding before you build, the way gstack does.",
             "tag": "Plan",
             "title": "You write the plan before the code"
           },
           {
-            "evidence": "The agent stopped to ask you on just 2% of 300 prompts \u2014 you point it and let it run, rather than getting pulled into a back-and-forth.",
+            "evidence": "The agent asked you questions on 2% of 300 prompts. You point it at the work and let it run.",
             "tag": "User Sovereignty",
             "title": "You direct, you don't deliberate"
           }
@@ -5749,19 +5749,19 @@
             }
           },
           "archetype": {
-            "quote": "You operate at the top \u2014 broad machinery, well used. Your thinnest pillar is breadth \u2014 that's where the next gain is.",
+            "quote": "You operate at the top and use a broad set of tools well. Your thinnest pillar is breadth. That's the clearest area to work on next.",
             "title": "Advanced"
           },
           "growth_edges": [
             {
-              "advice": "You're even across the build sprint, so the next gear isn't a weak spot to patch \u2014 it's depth. Add a short retro after each session and let the learnings compound session over session. (gstack names this /retro \u2014 the Reflect stage.)",
+              "advice": "Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. Add a short retro after each session and apply what you learn next time. (gstack names this /retro, the Reflect stage.)",
               "axis": null,
               "commands": [
                 "/retro"
               ],
               "eyebrow": "Go deeper",
               "severity": "low",
-              "title": "You're balanced \u2014 your edge is depth"
+              "title": "Balanced scores: go for depth"
             }
           ],
           "model_usage": [],
@@ -5961,27 +5961,27 @@
           },
           "signature_moves": [
             {
-              "evidence": "80 code-review passes \u2014 one of your most-used skills. You don't trust a diff until a second set of eyes has seen it.",
+              "evidence": "80 code-review passes, one of your most-used skills. You wait for a second set of eyes before trusting a diff.",
               "tag": "Review",
               "title": "You review more than you write"
             },
             {
-              "evidence": "230 delegated & backgrounded agent runs with the shell as your top tool. You parallelize and grind rather than babysit one chat.",
+              "evidence": "230 delegated & backgrounded agent runs with the shell as your top tool. You split work across agents instead of keeping everything in one chat.",
               "tag": "Build",
               "title": "You run a team, not a tool"
             },
             {
-              "evidence": "600 reasoning blocks (~20/session) before edits land \u2014 you deliberate hard, then commit.",
+              "evidence": "600 reasoning blocks (~20/session) before edits land. You reason it out, then commit.",
               "tag": "Think",
               "title": "You think before you touch the diff"
             },
             {
-              "evidence": "You opened 16 of 30 sessions with a plan \u2014 you scaffold the decision before the implementation, gstack-style.",
+              "evidence": "You opened 16 of 30 sessions with a plan, deciding before you build, the way gstack does.",
               "tag": "Plan",
               "title": "You write the plan before the code"
             },
             {
-              "evidence": "The agent stopped to ask you on just 2% of 300 prompts \u2014 you point it and let it run, rather than getting pulled into a back-and-forth.",
+              "evidence": "The agent asked you questions on 2% of 300 prompts. You point it at the work and let it run.",
               "tag": "User Sovereignty",
               "title": "You direct, you don't deliberate"
             }

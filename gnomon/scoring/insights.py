@@ -74,29 +74,28 @@ def _signature_moves_pool(stats):
     if rev >= 50 and rev >= sess * 0.5:
         raw.append((_clamp(rev / (sess * 2)), "Review",
             "You review more than you write",
-            f'<b>{rev:,}</b> code-review passes — one of your most-used skills. '
-            f'You don\'t trust a diff until a second set of eyes has seen it.'))
+            f'<b>{rev:,}</b> code-review passes, one of your most-used skills. '
+            f'You wait for a second set of eyes before trusting a diff.'))
 
     if b["planning_ratio_explore_to_doing"] >= 0.55 and (b.get("iteration_depth_max") or 0) >= 40:
         raw.append((_clamp((b["iteration_depth_max"] or 0) / 100.0), "Think → Build",
             "Plan wide, then grind narrow",
-            f'A <b>{b["planning_ratio_explore_to_doing"]:.2f}</b> explore-to-build ratio — you read and '
-            f'search far more than you type — yet you\'ll hammer one file <b>{b["iteration_depth_max"]}×</b> '
-            f'rather than re-architect. Blueprint, then bulldozer.'))
+            f'Your explore-to-build ratio is <b>{b["planning_ratio_explore_to_doing"]:.2f}</b>. You read and '
+            f'search far more than you type, yet you edit one file up to <b>{b["iteration_depth_max"]}×</b> '
+            f'rather than re-architect.'))
 
     if deleg >= 100 and deleg >= prompts * 0.3:
         shell = " with the shell as your top tool" if top_tool == "Bash" else ""
         raw.append((_clamp(deleg / (prompts * 0.8)), "Build",
             "You run a team, not a tool",
             f'<b>{deleg:,}</b> delegated &amp; backgrounded agent runs{shell}. '
-            f'You parallelize and grind rather than babysit one chat.'))
+            f'You split work across agents instead of keeping everything in one chat.'))
 
     tb = v["thinking_blocks"]
     if tb / sess >= 8:
         raw.append((_clamp((tb / sess) / 30.0), "Think",
             "You think before you touch the diff",
-            f'<b>{tb:,}</b> reasoning blocks (~{tb // sess}/session) before edits land — '
-            f'you deliberate hard, then commit.'))
+            f'<b>{tb:,}</b> reasoning blocks (~{tb // sess}/session) before edits land. You reason it out, then commit.'))
 
     # plan_sessions already folds in both signals per session (plan-mode/todo tools AND
     # planning skills), so use it directly — don't re-add sk() or we'd double-count.
@@ -104,21 +103,20 @@ def _signature_moves_pool(stats):
     if plan >= 3 and plan >= sess * 0.35:
         raw.append((_clamp(plan / float(sess)), "Plan",
             "You write the plan before the code",
-            f'You opened <b>{plan:,}</b> of {sess:,} sessions with a plan — you scaffold '
-            f'the decision before the implementation, gstack-style.'))
+            f'You opened <b>{plan:,}</b> of {sess:,} sessions with a plan, deciding before you build, '
+            f'the way gstack does.'))
 
     qrate = b["questions_asked"] / prompts
     if qrate < 0.03 and prompts > 200:
         raw.append((0.45, "User Sovereignty",
             "You direct, you don't deliberate",
-            f'The agent stopped to ask you on just <b>{qrate*100:.0f}%</b> of {prompts:,} prompts — '
-            f'you point it and let it run, rather than getting pulled into a back-and-forth.'))
+            f'The agent asked you questions on <b>{qrate*100:.0f}%</b> of {prompts:,} prompts. You point it at the work and let it run.'))
 
     if vel["shell_authored_lines_est"] >= 20000 and top_tool == "Bash":
         raw.append((_clamp(vel["shell_authored_lines_est"] / 80000.0), "Build",
             "You live in the shell",
             f'~<b>{vel["shell_authored_lines_est"]:,}</b> lines authored through Bash heredocs and '
-            f'redirects — real work most profilers never even see.'))
+            f'redirects.'))
 
     knowledge_calls = t.get("mcp_knowledge_calls", 0)
     knowledge_servers = t.get("mcp_knowledge_servers", 0)
@@ -128,8 +126,8 @@ def _signature_moves_pool(stats):
         raw.append((_clamp(knowledge_calls / 500.0), "Research",
             "You research before you write",
             f'<b>{knowledge_calls:,}</b> knowledge-tool calls across '
-            f'<b>{knowledge_servers}</b> servers{servers_paren} &mdash; '
-            f'you ground your edits in indexed context, not guesswork.'))
+            f'<b>{knowledge_servers}</b> servers{servers_paren}. '
+            f'You ground your edits in indexed context instead of guessing.'))
 
     raw.sort(key=lambda x: -x[0])
     return [{"tag": tag, "title": title, "evidence_html": ev}
@@ -183,7 +181,7 @@ def _growth_edges_pool(stats, scores):
     if rev >= 50 and tdd < max(rev * 0.1, 5):
         raw.append((1.5, "Add a reflex",
             "Pair your review reflex with a test reflex",
-            f'We spotted <b>{rev:,}</b> code-reviews but only <b>{tdd}</b> test runs — counting named test '
+            f'We found <b>{rev:,}</b> code reviews but only <b>{tdd}</b> test runs, counting named test '
             f'skills <i>and</i> shell runners like <code>pytest</code> / <code>go test</code> / '
             f'<code>npm test</code>. If you test some other way we can\'t see, skip this. If tests really '
             f'are thin, make the double-check a <i>regression test</i>: one for every bug you fix. '
@@ -197,7 +195,7 @@ def _growth_edges_pool(stats, scores):
         raw.append((2.0, "Stop the grind",
             "When a file fights back, root-cause it",
             f'<b>{b.get("iteration_depth_max") or 0}×</b> on one file and <b>{b.get("files_hammered_over_15x") or 0}</b> files '
-            f'past 15 edits, next to ~<b>{err}</b> errors per 100 tool calls — that pairing reads as '
+            f'past 15 edits, alongside ~<b>{err}</b> errors per 100 tool calls. That pattern suggests '
             f'retry-thrash more than deliberate iteration. When a file resists past ~15 tries, find the root '
             f'cause before the next edit. (gstack names this <code>/investigate</code>.)',
             None, _EDGE_DIMENSION["Stop the grind"]))
@@ -206,7 +204,7 @@ def _growth_edges_pool(stats, scores):
         raw.append((scores.get("Planning", 10), "Plan first",
             "Spend more time in Think + Plan",
             f'Planning is <b>{scores.get("Planning")}</b>. Sketch the plan and reframe the ask <i>before</i> '
-            f'writing code — it\'s the cheapest place to catch a wrong turn. '
+            f'writing code. It\'s the cheapest place to catch a wrong turn. '
             f'(gstack front-loads this with <code>/office-hours</code> + <code>/autoplan</code>.)',
             None, "Planning"))
 
@@ -215,7 +213,7 @@ def _growth_edges_pool(stats, scores):
         raw.append((scores.get("Engineering", 10) + 0.1, "Boil the lake",
             "Run a quality pass before you ship",
             f'Engineering is <b>{scores.get("Engineering")}</b>. Add one deliberate review-and-test pass on '
-            f'every branch before you ship — that\'s where craft compounds. '
+            f'every branch before you ship. This helps you build on each fix. '
             f'(gstack\'s back half: <code>/review</code>, <code>/qa</code>, <code>/investigate</code>, <code>/retro</code>.)',
             None, "Engineering"))
 
@@ -232,26 +230,26 @@ def _growth_edges_pool(stats, scores):
             freq_note = (f' Frequency: <b>{round(raw_frequency * 100)}%</b> of orchestratable sessions delegated.'
                          if raw_frequency is not None else '')
             return ("Multiply yourself", "Run agents in parallel, not in series",
-                lead + f'<b>{sig.get("subagent_types", 0)}</b> distinct subagent types with a median '
+                lead + f'<b>{sig.get("subagent_types", 0)}</b> subagent types with a median '
                 f'fan-out of <b>{sig.get("fanout_median") or 0}</b>.{freq_note} When a task splits into '
                 f'independent pieces, hand them to parallel subagents in one orchestrating session '
                 f'instead of grinding through them serially.')
         if axis.startswith("Tool command"):
             return ("Widen the toolbelt", "Wire your daily services into the agent",
                 lead + f'<b>{sig.get("mcp_servers", 0)}</b> MCP servers and <b>{sig.get("clis", 0)}</b> '
-                f'CLIs in evidence. Connect the things you touch every day — issue tracker, browser, '
-                f'cloud — as MCP servers or CLIs, so the agent reaches them directly instead of through you.')
+                f'CLIs in evidence. Connect your issue tracker, browser, and cloud tools as MCP servers '
+                f'or CLIs so the agent can reach them directly.')
         if axis == "Model mix":
             return ("Route the work", "Match the model to the task",
                 lead + f'<b>{sig.get("distinct_models", 0)}</b> model(s), with only '
                 f'<b>{round(sig.get("offload_share", 0) * 100)}%</b> of turns routed off your default. '
-                f'Send mechanical work — renames, bulk edits, summaries — to a faster model and save '
-                f'the heavyweight for design and review.')
+                f'Send mechanical work such as renames, bulk edits, and summaries to a faster model. '
+                f'Reserve the heavyweight for design and review.')
         if axis == "Token economy":
             return ("Spend tokens like money", "Keep the context lean",
                 lead + f'<b>{round(sig.get("cli_share", 0) * 100)}%</b> of tool traffic goes through '
-                f'CLIs (vs MCP). Prefer CLIs for bulk operations and load MCP schemas on demand — '
-                f'a leaner context buys longer, sharper runs.')
+                f'CLIs (vs MCP). Prefer CLIs for bulk operations and load MCP schemas on demand. '
+                f'A leaner context gives you longer, sharper runs.')
         return None
 
     for p in (stats.get("agentic") or {}).get("pillars", []):
@@ -273,14 +271,14 @@ def _growth_edges_pool(stats, scores):
             # shows otherwise. Point at the softest axis honestly instead.
             raw.append((8.5, "Closest to an edge", f'Your softest axis is {worst}',
                 f'Nothing jumped out as a single clear next-step, but <b>{worst}</b> at <b>{wv}</b> is your '
-                f'lowest axis — the cheapest place to gain. See how {worst} is scored above and lean there.',
+                f'lowest axis. See how {worst} is scored above and focus there.',
                 None, worst))
         else:
             raw.append((9.0, "Go deeper",
-                "You're balanced — your edge is depth",
-                'You\'re even across the build sprint, so the next gear isn\'t a weak spot to patch — it\'s depth. '
-                'Add a short retro after each session and let the learnings compound session over session. '
-                '(gstack names this <code>/retro</code> — the Reflect stage.)',
+                "Balanced scores: go for depth",
+                'Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. '
+            'Add a short retro after each session and apply what you learn next time. '
+            '(gstack names this <code>/retro</code>, the Reflect stage.)',
                 None, None))
 
     raw.sort(key=lambda x: x[0])

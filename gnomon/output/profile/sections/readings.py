@@ -119,10 +119,10 @@ def _mcp_html(aq):
     mcp_pct = (mcp_calls * 100.0 / total) if total else 0.0
     ratio = "all-CLI (no MCP)" if mcp_calls == 0 else _ratio(reading.get("ratio")) + ":1"
     if mcp_calls > cli_calls:
-        note = ("Ratio <b>{ratio}</b> — MCP carries more of your tool traffic this month."
+        note = ("Ratio <b>{ratio}</b>. MCP carries more of your tool traffic this month."
                 .format(ratio=_text(ratio)))
     else:
-        note = ("Ratio <b>{ratio}</b> CLI-first. CLI is token-cheap and scriptable — you reach "
+        note = ("Ratio <b>{ratio}</b>, CLI-first. CLI is token-cheap and scriptable. You reach "
                 "for it on repeatable work and reserve MCP for what CLI can't do (browser, "
                 "design canvas, device control)."
                 .format(ratio=_text(ratio)))
