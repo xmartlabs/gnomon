@@ -17,9 +17,12 @@ import argparse, collections, copy, os, random, sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 try:
     from tests._synthetic_month import month, score  # noqa: E402
+    from gnomon.taxonomy import KNOWN_CLIS  # noqa: E402
 except ImportError:
     sys.exit("cheap_gain_search.py runs from a gnomon checkout: it needs tests/_synthetic_month.py "
              "three directories above it.")
+
+_FRESH_CLIS = sorted(c for c in KNOWN_CLIS if c not in ("grep", "make", "jq"))
 
 # (step, argument). None means a fresh name per use, so a distinct-count term sees new values.
 CHEAP = [("review",), ("review", "review-pr"), ("plan_mode",), ("skill", "writing-plans"),
@@ -31,7 +34,12 @@ CHEAP = [("review",), ("review", "review-pr"), ("plan_mode",), ("skill", "writin
 def _step(gene, n):
     name, *arg = gene
     if arg and arg[0] is None:
-        arg = [1000 + n] if name in ("memory", "claude_md") else [f"{name}-{n}"]
+        if name in ("memory", "claude_md"):
+            arg = [1000 + n]
+        elif name == "cli":  # gnomon only counts CLIs on its allowlist
+            arg = [_FRESH_CLIS[(n - 1) % len(_FRESH_CLIS)]]
+        else:
+            arg = [f"{name}-{n}"]
     return tuple([name] + arg) if arg else name
 
 
