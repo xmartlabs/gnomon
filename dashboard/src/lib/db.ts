@@ -1,6 +1,8 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { currentMonthKey, demoMode } from "@/lib/demo";
+import { demoUploads } from "@/lib/demo-team";
 import { dataDir } from "@/lib/paths";
 
 export type Db = Database.Database;
@@ -32,25 +34,58 @@ export function initSchema(db: Db): void {
 }
 
 let _db: Db | null = null;
+/** The month demo.db was last written for, so getDb() checks it without a query. */
+let _demoMonth: string | null = null;
 
 function dbFile(): string {
   const custom = process.env.GNOMON_DB_PATH;
-  if (!custom) return path.join(dataDir(), "gnomon.db");
-  fs.mkdirSync(path.dirname(custom), { recursive: true });
-  return custom;
+  if (custom) fs.mkdirSync(path.dirname(custom), { recursive: true });
+  const file = custom || path.join(dataDir(), "gnomon.db");
+  // Demo mode keeps its fictional team beside the real database, never in it.
+  return demoMode() ? path.join(path.dirname(file), "demo.db") : file;
 }
 
 export function getDb(): Db {
-  if (_db) return _db;
-  const db = new Database(dbFile());
-  initSchema(db);
-  _db = db; // only cache after schema init succeeds, so a failure retries next call
+  if (!_db) {
+    const db = new Database(dbFile());
+    initSchema(db);
+    _db = db; // only cache after schema init succeeds, so a failure retries next call
+  }
+  if (demoMode()) {
+    const month = currentMonthKey();
+    if (_demoMonth !== month) ensureDemoTeam(_db, month);
+  }
   return _db;
+}
+
+/**
+ * Demo mode: the fictional team, ending at `monthKey`. Rewritten whole when the
+ * month changes, so the demo always shows the last three months. demo.db holds
+ * nothing else, which is what makes wiping it safe.
+ */
+export function ensureDemoTeam(db: Db, monthKey: string): void {
+  const seeded = db.prepare(`SELECT value FROM settings WHERE key = 'demo-month'`).get() as
+    | { value: string }
+    | undefined;
+  if (seeded?.value === monthKey) {
+    _demoMonth = monthKey;
+    return;
+  }
+  db.transaction(() => {
+    db.exec(`DELETE FROM uploads; DELETE FROM people; DELETE FROM settings;`);
+    for (const row of demoUploads(monthKey)) {
+      const person = upsertPerson(db, row.email, row.name);
+      upsertUpload(db, { personId: person.id, monthKey: row.monthKey, windowMonths: 6, summaryJson: row.summaryJson });
+    }
+    db.prepare(`INSERT INTO settings (key, value) VALUES ('demo-month', ?)`).run(monthKey);
+  })();
+  _demoMonth = monthKey;
 }
 
 /** Test-only: drop the singleton so the next getDb() honors a new GNOMON_DB_PATH. */
 export function _resetDbForTests(): void {
   _db = null;
+  _demoMonth = null;
 }
 
 export function upsertPerson(db: Db, email: string, name: string) {
