@@ -34,15 +34,19 @@ In Railway, open **Templates → New Template** and add one service:
    | `RAILWAY_RUN_UID` | Runs the container as root so it can write to the volume, which Railway mounts as root. Leave it at 0. |
    | `LLM_API_KEY` | Optional. An Anthropic API key that turns on the AI coach. Leave it empty to run without the coach. |
 
-   Leave the OIDC variables (`OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+   Leave the sign-in variables (`OIDC_ISSUER`, `OIDC_CLIENT_ID`,
    `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS`, `PUBLIC_URL`,
-   `OIDC_MANAGER_EMAILS`) out of the
-   template. Each team registers its own client with its own provider, after
-   the deploy has a domain to send people back to, and adds them to its
-   service as described in
-   [Signing in with your company account](../../docs/teams/dashboard.md#signing-in-with-your-company-account).
-   `PUBLIC_URL` is then the service's Railway domain, e.g.
-   `https://gnomon-production.up.railway.app`.
+   `OIDC_PROVIDER_NAME`, `OIDC_MANAGER_EMAILS`) out of the template, even as
+   empty optional entries. They can't be filled in at deploy time: each team
+   registers its own client with its own provider, and the provider needs the
+   service's domain first. Shown on the deploy page, they invite filling in
+   only some of them, and any of the first five set without the other four
+   makes the container refuse to start
+   (`FATAL: OIDC is partially configured`). For the same reason, never prefill
+   `PUBLIC_URL` with `https://${{RAILWAY_PUBLIC_DOMAIN}}`: every deploy that
+   doesn't set up sign-in would fail. Teams add the variables after the deploy,
+   following
+   [Set up sign-in with your company account](../../docs/teams/company-sign-in.md).
 
    Leave `TRUST_PROXY` unset. All traffic reaches the container through
    Railway's proxy, and with `TRUST_PROXY=1` the sign-in throttle would key on

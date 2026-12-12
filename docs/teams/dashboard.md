@@ -12,6 +12,7 @@
 2. When the deploy finishes, open the service's **Settings → Networking** for its public URL, such as `https://gnomon-production.up.railway.app`.
 3. Copy `TEAM_TOKEN` from the service's **Variables** tab and share it with your team privately, together with the URL. Keep `DASHBOARD_KEY` for whoever reads the team's metrics: it is the only secret that opens the dashboard.
 4. Each teammate [points the CLI](#point-the-cli-at-your-dashboard) at that URL.
+5. Optional: [set up sign-in with your company account](company-sign-in.md), such as Google Workspace, so each person signs in with it and sees their own metrics.
 
 Railway's free plan is enough for a team: its 0.5 GB volume holds one upload per person per month, each at most 900 KiB, and usually much smaller. Two limits matter. When the plan's $5 monthly credit runs out, the dashboard stops until the next billing cycle; the data stays on the volume. And Railway deletes volumes created during the free trial 30 days after the trial's credits expire, so move the account to the Free or Hobby plan before then. See [Railway's plans](https://docs.railway.com/pricing/plans).
 
@@ -170,39 +171,9 @@ Turn on OpenID Connect (OIDC) and your identity provider (Google Workspace, Okta
 - **Managers can sign in with their own account.** List their emails in `OIDC_MANAGER_EMAILS` and, signed in with the provider, they see everyone, as the `DASHBOARD_KEY` holder does. The list is checked on every page load, so removing an email takes the team view away right away. `DASHBOARD_KEY` keeps working and stays optional: keep it for a dashboard without OIDC, or as a way in when the provider is down.
 - **`TEAM_TOKEN` becomes optional.** Set, the CLI asks for it and the provider sign-in, so only people you gave it to can upload, and only the manager can reveal it. Unset, the provider alone decides, and no page mentions a team token.
 
-To turn it on:
+To set it up, follow [Set up sign-in with your company account](company-sign-in.md). It works for any OIDC provider, with Google Workspace on Railway as the worked example. In short: register a web application with your provider whose redirect URI is `PUBLIC_URL/api/oidc/callback`, set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS` and `PUBLIC_URL`, and restart the container. All five are needed: with only some of them set, the container refuses to start and names the missing ones, rather than quietly falling back to the typed-email sign-in.
 
-1. Register a web application (a confidential client) with your provider. Its redirect URI is `PUBLIC_URL/api/oidc/callback`, for example `https://gnomon.example.com/api/oidc/callback`.
-2. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS` and `PUBLIC_URL`, and optionally `OIDC_PROVIDER_NAME` and `OIDC_MANAGER_EMAILS`.
-3. Restart the container.
-
-All five are needed. With only some of them set the container refuses to start and names the missing ones, rather than quietly falling back to the typed-email sign-in.
-
-`OIDC_ALLOWED_DOMAINS` is what keeps out personal accounts: someone who picks their own Gmail account by mistake is refused. The provider must also mark the email as verified. Google, Okta, Keycloak and Auth0 do; on Microsoft Entra, add the `email_verified` optional claim to the app registration, or every sign-in is refused.
-
-### Example: Google Workspace
-
-1. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials), set the OAuth consent screen to **Internal**, so only accounts in your Workspace can sign in.
-2. Create an **OAuth client ID** of type **Web application**, and add `PUBLIC_URL/api/oidc/callback` under **Authorized redirect URIs**. A change there can take a few minutes to apply.
-3. Set:
-
-   ```bash
-   OIDC_ISSUER=https://accounts.google.com
-   OIDC_CLIENT_ID=<the client ID>
-   OIDC_CLIENT_SECRET=<the client secret>
-   OIDC_ALLOWED_DOMAINS=example.com
-   OIDC_PROVIDER_NAME=Google
-   OIDC_MANAGER_EMAILS=you@example.com
-   PUBLIC_URL=https://gnomon.example.com
-   ```
-
-One client can hold several redirect URIs, so a client you already use elsewhere works once this one is added.
-
-### Trying it on your machine
-
-Add `http://localhost:3000/api/oidc/callback` to the client's redirect URIs, put the settings above in `dashboard/.env.local` with `PUBLIC_URL=http://localhost:3000` and a `DASHBOARD_KEY`, and run `pnpm dev` from `dashboard/`. Open the dashboard at `http://localhost:3000`, not `127.0.0.1`: the sign-in cookie belongs to the host in `PUBLIC_URL`. Upload as yourself with `uvx gnomon-cli --dashboard-url=http://localhost:3000`.
-
-If a sign-in fails, the server log names the provider's answer: `invalid_client` means the client ID or secret is wrong, `redirect_uri_mismatch` (shown by the provider) means the redirect URI is not registered yet.
+`OIDC_ALLOWED_DOMAINS` is what keeps out personal accounts: someone who picks their own Gmail account by mistake is refused. The provider must also mark the email as verified.
 
 ### Sessions and outages
 
