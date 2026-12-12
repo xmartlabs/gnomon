@@ -134,7 +134,7 @@ A month selector offers the three most recent months with uploads. Every team fi
 - **Tier distribution.** How many people are at each of the six AQ levels, from Novice to Elite. Levels with nobody in them are still shown.
 - **People table.** One row per person from their latest upload: AQ, level, change from the previous upload, an AQ sparkline, their strongest pillar, tokens and cost. The strongest pillar is the one with the highest 0-100 score. A pillar's weight is only its share of AQ, so it doesn't factor into the pick.
 
-Cost is an estimate, not a bill. Tokens are priced per model from approximate list prices in [`dashboard/src/lib/pricing.ts`](https://github.com/xmartlabs/gnomon/blob/main/dashboard/src/lib/pricing.ts): input, output, cache reads and cache writes each have their own price per million tokens. The price is picked by matching the model name (`opus`, `sonnet`, `haiku`, `gpt`, `gemini`), and an unknown model gets the mid-tier price. Edit that file to match what your team actually pays.
+Cost is an estimate, not a bill. Tokens are priced per model from approximate list prices in [`dashboard/src/lib/pricing.ts`](https://github.com/xmartlabs/gnomon/blob/main/dashboard/src/lib/pricing.ts): input, output, cache reads and cache writes each have their own price per million tokens. The price is picked by matching the model name (`opus`, `sonnet`, `haiku`, `gpt`, `gemini`), and an unknown model gets the mid-tier price. Edit that file to match your team's prices.
 
 ### Person page
 

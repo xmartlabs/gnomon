@@ -7,7 +7,7 @@
 <h1 align="center">gnomon</h1>
 <p align="center"><i>A local builder-profiler for AI-assisted coding.</i></p>
 <p align="center">
-  <sub><i>gnomon (γνώμων): the part of a sundial that casts the shadow — "the one that knows/judges." It measures by what you cast.</i></sub>
+  <sub><i>gnomon (γνώμων): the part of a sundial that casts the shadow, "the one that knows/judges." It measures by what you cast.</i></sub>
 </p>
 
 <p align="center">
@@ -85,14 +85,14 @@ suites and how the scoring contract is versioned.
 
 ## License and credits
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 Fork of [paxel-local](https://github.com/Photobombastic/paxel-local) (by Max
 Schilling, original `LICENSE` retained), with two additions:
 
-1. **Agentic Quotient (AQ)** — a 4-pillar score for how well you operate
+1. **Agentic Quotient (AQ)**: a 4-pillar score for how well you operate
    agents (separate from the gstack build scorecard).
-2. **Codex parser fix** — drops injected wrappers (`environment_context`,
+2. **Codex parser fix**: drops injected wrappers (`environment_context`,
    `AGENTS.md`, the `whats 2+2?` boot probe) and empty seed-sessions that were
    inflating counts.
 

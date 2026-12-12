@@ -27,7 +27,7 @@ Version 21 removes Grounding from the Craft score; its ratio remains descriptive
 
 The payload carries two time scales, and they are different on purpose.
 
-- **Scoring window.** The AQ is computed once over a trailing `--window=N` calendar-month window (default 1). There is no recency blend. The payload declares the span the run actually covered as `context.window_months`, derived from the run's dates rather than from the flag: a flagless local run declares 1, and an upload run with no bounds declares `null`.
+- **Scoring window.** The AQ is computed once over a trailing `--window=N` calendar-month window (default 1). There is no recency blend. The payload declares the span covered as `context.window_months`, derived from the run's dates rather than the flag: a flagless local run declares 1, and an upload run with no bounds declares `null`.
 - **Evidence window.** `noticed_stats_monthly` is separate six-month evidence: per-calendar-month counts that each upload re-states, so a later run corrects earlier months instead of freezing them. It is not the AQ scoring window and nothing in it is scored. Six months matches the 180-day Claude Code retention gnomon offers to set.
 
 | Field | Scope |
@@ -120,7 +120,7 @@ Source: `gnomon/upload/mirdash.py`, `gnomon/cli/local.py`, `tests/test_payload_b
 
 These sources shaped the direction of the planning and context targets:
 
-- Anthropic's guidance to prefer the simplest agent architecture that works, to add multi-agent complexity only when the task's value and parallelism justify it, and to retrieve context just in time.
+- Anthropic's guidance to prefer the simplest agent architecture that works, add multi-agent complexity only when the task's value and parallelism justify it, and retrieve context just in time.
 - OpenAI's Codex guidance to plan larger changes, and to move work to a lower-tier model only after evaluation shows it keeps the required quality.
 - DORA and SPACE research, which warns against treating activity, lines of code or token volume as productivity.
 
@@ -134,7 +134,7 @@ They support conditional planning, relevant evidence before writing, evaluated r
 | Context Intelligence | Target evidence gathering before the first write in 60% of eligible changes | Grounding should inform the change, not follow it. |
 | Model routing | Reward completed, substantive work routed to a lower-tier model when the link is observable | It teaches model choice without guessing from incomplete telemetry. |
 | Rate denominators | Score rate terms per tool call, not per session | A one-shot two-minute session is not the same unit of work as a multi-hour one. |
-| One combined score | Publish one AQ, scored from the merged corpus | Distinct counts are unions: seven MCP servers across three tools really is seven. |
+| One combined score | Publish one AQ, scored from the merged corpus | Distinct counts are unions: seven MCP servers across three tools count as seven. |
 | Recency | Score the requested window once, with no recency blend | A point should mean the span it labels. |
 
 **Ordered planning readiness.** A change session is eligible when it has at least one code write and also touches two distinct code files, passes 80 net changed lines, or makes ten substantive tool calls. Pure doc, config, lockfile, and test-only sessions are excluded; a mixed code and test session stays eligible through its code files. Readiness is proven, before the first code write, by a substantive plan-file write, a planning skill paired with a plan file, or at least three distinct plan/task steps. A bare plan-mode toggle or a two-step todo with no plan file and no skill does not count. A plan from one session can credit a later eligible session in the same working directory within 72 hours, consume-once: one plan credits exactly one execution. Below 5 eligible sessions the term is dropped and the rest renormalized.

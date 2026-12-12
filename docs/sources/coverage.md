@@ -18,4 +18,4 @@ The table below comes from what each tool writes to disk, as declared in `SOURCE
 
 When you use several tools in one month, gnomon merges their sessions and scores them once, so an axis counts as long as any of your tools can measure it.
 
-Some limits depend on your data, not on the tool, for example an axis that needs at least 5 eligible sessions. Those are explained on each axis's page. [Steering leverage](../metrics/efficiency/steering-leverage.md) is left out of the table because it is not scored yet for any tool.
+Some limits depend on your data, not on the tool. For example, an axis may need at least 5 eligible sessions. Each axis's page explains these limits. [Steering leverage](../metrics/efficiency/steering-leverage.md) is left out of the table because it is not scored yet for any tool.
