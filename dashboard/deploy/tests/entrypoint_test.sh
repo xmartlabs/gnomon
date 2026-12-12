@@ -138,7 +138,7 @@ quiet "stays quiet with a distinct DASHBOARD_KEY" "$out"
 # refuses to start, so a typo cannot quietly reopen the typed-email sign-in.
 oidc_run() { # <env assignments...> -> combined output; nothing inherited from the caller
   env -u TEAM_TOKEN -u OIDC_ISSUER -u OIDC_CLIENT_ID -u OIDC_CLIENT_SECRET \
-    -u OIDC_ALLOWED_DOMAINS -u PUBLIC_URL \
+    -u OIDC_ALLOWED_DOMAINS -u PUBLIC_URL -u OIDC_ALLOW_TEAM_TOKEN \
     PATH="$work/bin:$PATH" DASHBOARD_KEY=dummy-dashboard GNOMON_MOUNTINFO="$work/mounted" "$@" \
     sh "$entrypoint" 2>&1 || true
 }
@@ -155,6 +155,14 @@ quiet "starts without TEAM_TOKEN when OIDC is fully configured" "$out"
 
 out="$(oidc_run TEAM_TOKEN=dummy "${full_oidc[@]}")"
 quiet "starts with TEAM_TOKEN and OIDC both set" "$out"
+
+# OIDC_ALLOW_TEAM_TOKEN keeps the token sign-in for people without an account,
+# which needs a token to check: without one it only warns.
+out="$(oidc_run OIDC_ALLOW_TEAM_TOKEN=1 "${full_oidc[@]}")"
+check "warns when OIDC_ALLOW_TEAM_TOKEN is set without TEAM_TOKEN" "$out" "WARNING: OIDC_ALLOW_TEAM_TOKEN" match
+check "still starts the server with OIDC_ALLOW_TEAM_TOKEN and no TEAM_TOKEN" "$out" "node started" match
+out="$(oidc_run TEAM_TOKEN=dummy OIDC_ALLOW_TEAM_TOKEN=1 "${full_oidc[@]}")"
+quiet "starts quietly with OIDC_ALLOW_TEAM_TOKEN and TEAM_TOKEN both set" "$out"
 
 out="$(oidc_run TEAM_TOKEN=dummy OIDC_CLIENT_ID=client-1 OIDC_CLIENT_SECRET=very-secret-value)"
 check "refuses to start with OIDC partially configured" "$out" "FATAL: OIDC is partially configured" match

@@ -1,4 +1,4 @@
-import { isLoopbackRedirect, teamTokenConfigured } from "@/lib/auth";
+import { isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
 import { oidcState } from "@/lib/oidc-config";
 import { cliAuthErrorMessage } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
@@ -21,6 +21,9 @@ export default async function CliAuthPage({
   const oidc = oidcState();
   // With OIDC on, TEAM_TOKEN is optional; unset, the page never mentions it.
   const askToken = oidc.mode === "off" || teamTokenConfigured();
+  // OIDC_ALLOW_TEAM_TOKEN: people without an account on the provider sign in
+  // with the team token, a name and an email, under the provider's button.
+  const outsiders = oidc.mode === "on" && teamTokenForOutsiders();
   // A fixed message per code, never text from the URL.
   const message = cliAuthErrorMessage(error);
 
@@ -90,10 +93,30 @@ export default async function CliAuthPage({
               )}
               <button
                 type="submit"
+                name="method"
+                value={oidc.mode === "on" ? "oidc" : "token"}
                 className="mt-2 min-h-[52px] w-full cursor-pointer rounded-[10px] bg-[var(--pink-600)] text-base font-bold text-paper transition-colors hover:bg-[var(--pink-700)]"
               >
                 {oidc.mode === "on" ? `Sign in with ${oidc.settings.providerName}` : "Authorize"}
               </button>
+              {oidc.mode === "on" && outsiders && (
+                <div className="mt-8 border-t border-hairline pt-6">
+                  <p className="mb-1 text-sm font-semibold text-ink">No {oidc.settings.providerName} account?</p>
+                  <p className="mb-5 max-w-[38ch] text-[13px] text-ink-60">
+                    Enter the team token above with your name and an email outside your company&apos;s domain.
+                  </p>
+                  <Field name="name" label="Name" type="text" placeholder="Grace Hopper" required={false} />
+                  <Field name="email" label="Email" type="email" placeholder="grace@gmail.com" required={false} />
+                  <button
+                    type="submit"
+                    name="method"
+                    value="token"
+                    className="min-h-[52px] w-full cursor-pointer rounded-[10px] border border-[var(--slate-400)] bg-paper text-base font-bold text-ink transition-colors hover:border-accent"
+                  >
+                    Authorize with the team token
+                  </button>
+                </div>
+              )}
             </form>
           </>
         ) : (
@@ -119,6 +142,7 @@ function Field({
   placeholder,
   defaultValue,
   inputClassName = "",
+  required = true,
 }: {
   name: string;
   label: string;
@@ -126,6 +150,8 @@ function Field({
   placeholder: string;
   defaultValue?: string;
   inputClassName?: string;
+  /** Off for fields only one of the form's two buttons needs; the route still checks them. */
+  required?: boolean;
 }) {
   return (
     <div className="mb-5">
@@ -139,7 +165,7 @@ function Field({
         id={name}
         name={name}
         type={type}
-        required
+        required={required}
         placeholder={placeholder}
         defaultValue={defaultValue}
         // Filled, rounded input whose border turns pink on focus — the

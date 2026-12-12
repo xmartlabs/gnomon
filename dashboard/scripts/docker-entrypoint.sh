@@ -64,6 +64,13 @@ if [ -z "$oidc_set" ] && [ -z "${TEAM_TOKEN:-}" ]; then
   exit 1
 fi
 
+# OIDC_ALLOW_TEAM_TOKEN keeps the token sign-in open, with OIDC on, for people
+# without an account on the provider. It has nothing to check without a token,
+# so the sign-in stays provider-only; warn rather than refuse.
+if [ -n "$oidc_set" ] && [ "$(trim "${OIDC_ALLOW_TEAM_TOKEN:-}")" = "1" ] && [ -z "${TEAM_TOKEN:-}" ]; then
+  echo "WARNING: OIDC_ALLOW_TEAM_TOKEN is set but TEAM_TOKEN is empty — people without an account on the provider cannot sign in; set TEAM_TOKEN to let them." >&2
+fi
+
 # DASHBOARD_KEY opens the whole team's pages; with OIDC, so does signing in
 # under an email in OIDC_MANAGER_EMAILS. Without a usable key the key form
 # stays closed while uploads keep working, so this only warns; the value

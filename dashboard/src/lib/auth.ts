@@ -24,6 +24,17 @@ export function teamTokenConfigured(): boolean {
   return (process.env.TEAM_TOKEN ?? "") !== "";
 }
 
+/**
+ * With OIDC on, whether people without an account on the provider may still
+ * sign the CLI in with TEAM_TOKEN plus a typed name and email. Opt-in with
+ * OIDC_ALLOW_TEAM_TOKEN=1, and only while TEAM_TOKEN is set. The route limits
+ * it to emails outside OIDC_ALLOWED_DOMAINS, so nobody can type a teammate's
+ * company address and have their upload filed under it.
+ */
+export function teamTokenForOutsiders(): boolean {
+  return (process.env.OIDC_ALLOW_TEAM_TOKEN ?? "").trim() === "1" && teamTokenConfigured();
+}
+
 /** TEAM_TOKEN authorizes uploads from the CLI; it does not open the pages. */
 export function checkTeamToken(input: string): boolean {
   return secretMatches(input, process.env.TEAM_TOKEN ?? "");

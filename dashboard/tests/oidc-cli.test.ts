@@ -209,6 +209,116 @@ describe("CLI sign-in with OIDC on", () => {
       expect(new URL(res.headers.get("location")!).origin + "/callback").toBe(CB);
     });
   });
+
+  it("ignores the token sign-in fields while OIDC_ALLOW_TEAM_TOKEN is unset", async () => {
+    const res = await post({
+      method: "token",
+      team_token: TEST_TEAM_TOKEN,
+      name: "Ada",
+      email: "ada@gmail.com",
+      redirect_uri: CB,
+      count: "1",
+    });
+    expect(res.status).toBe(303);
+    expect(new URL(res.headers.get("location")!).origin).toBe(provider.issuer);
+    expect(listPeople(getDb())).toEqual([]);
+  });
+
+  describe("with OIDC_ALLOW_TEAM_TOKEN=1", () => {
+    beforeEach(() => {
+      process.env.OIDC_ALLOW_TEAM_TOKEN = "1";
+    });
+    afterEach(() => {
+      delete process.env.OIDC_ALLOW_TEAM_TOKEN;
+    });
+
+    const tokenForm = (fields: Record<string, string>) =>
+      post({ method: "token", team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "2", ...fields });
+    const postJsonForm = (fields: Record<string, string>) =>
+      POST(
+        new Request("http://internal:3000/api/cli-auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+          body: new URLSearchParams({ team_token: TEST_TEAM_TOKEN, count: "1", ...fields }).toString(),
+        })
+      );
+
+    it("signs in someone outside the allowed domains with the team token, a name and an email", async () => {
+      const res = await tokenForm({ name: "Ada Lovelace", email: "Ada@Gmail.com" });
+      expect(res.status).toBe(302);
+      const loc = new URL(res.headers.get("location")!);
+      expect(loc.origin + loc.pathname).toBe(CB);
+      const tokens = JSON.parse(loc.searchParams.get("tokens")!);
+      expect(tokens).toHaveLength(2);
+      expect(await verifyToken(tokens[0])).toMatchObject({ email: "ada@gmail.com", name: "Ada Lovelace" });
+      expect(listPeople(getDb()).map((p) => p.email)).toEqual(["ada@gmail.com"]);
+    });
+
+    it("answers the CLI's browserless JSON sign-in for an outside email", async () => {
+      const res = await postJsonForm({ name: "Ada", email: "ada@gmail.com" });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.tokens).toHaveLength(1);
+      expect((await verifyToken(body.tokens[0]))?.email).toBe("ada@gmail.com");
+    });
+
+    it.each(["grace@example.com", "Grace@EXAMPLE.com", "grace@eng.example.com"])(
+      "refuses the token sign-in for %s, an allowed domain: that account signs in with the provider",
+      async (email) => {
+        const res = await tokenForm({ name: "Mallory", email });
+        expect(res.status).toBe(303);
+        const back = new URL(res.headers.get("location")!, "http://x");
+        expect(back.pathname).toBe("/cli-auth");
+        expect(back.searchParams.get("error")).toBe("company");
+        expect(back.searchParams.get("redirect_uri")).toBe(CB);
+        expect(back.searchParams.get("count")).toBe("2");
+        expect(listPeople(getDb())).toEqual([]);
+      }
+    );
+
+    it("refuses the JSON sign-in for an allowed domain and says to use the browser", async () => {
+      const res = await postJsonForm({ name: "Mallory", email: "grace@example.com" });
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.tokens).toBeUndefined();
+      expect(body.error).toContain("Run gnomon without --name and --email");
+      expect(listPeople(getDb())).toEqual([]);
+    });
+
+    it.each([
+      ["a lookalike character", "Kat@example.com"],
+      ["a trailing dot on the domain", "grace@example.com."],
+      ["two @ signs", "grace@evil.com@example.com"],
+      ["no domain label", "grace@localhost"],
+    ])("refuses an email with %s instead of filing it as an outsider", async (_label, email) => {
+      const res = await tokenForm({ name: "Mallory", email });
+      expect(new URL(res.headers.get("location")!, "http://x").searchParams.get("error")).toBe("identity");
+      expect(listPeople(getDb())).toEqual([]);
+    });
+
+    it("refuses a wrong team token on the token sign-in and counts it toward the throttle", async () => {
+      const res = await tokenForm({ team_token: "wrong", name: "Ada", email: "ada@gmail.com" });
+      expect(new URL(res.headers.get("location")!, "http://x").searchParams.get("error")).toBe("token");
+      for (let i = 0; i < 4; i++) await tokenForm({ team_token: "wrong", name: "Ada", email: "ada@gmail.com" });
+      expect((await tokenForm({ name: "Ada", email: "ada@gmail.com" })).status).toBe(429);
+      expect(listPeople(getDb())).toEqual([]);
+    });
+
+    it("keeps the provider sign-in, with the team token, for everyone else", async () => {
+      const res = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD);
+      expect(res.status).toBe(302);
+      const tokens = JSON.parse(new URL(res.headers.get("location")!).searchParams.get("tokens")!);
+      expect((await verifyToken(tokens[0]))?.email).toBe("grace@example.com");
+    });
+
+    it("offers no token sign-in when TEAM_TOKEN is unset", async () => {
+      delete process.env.TEAM_TOKEN;
+      const res = await post({ method: "token", name: "Ada", email: "ada@gmail.com", redirect_uri: CB, count: "1" });
+      expect(res.status).toBe(303);
+      expect(new URL(res.headers.get("location")!).origin).toBe(provider.issuer);
+      expect(listPeople(getDb())).toEqual([]);
+    });
+  });
 });
 
 describe("CLI sign-in with OIDC misconfigured", () => {
@@ -272,6 +382,35 @@ describe("/cli-auth page", () => {
     expect(html).toContain("Sign in with Google");
   });
 
+  it("offers the provider and, for people without an account, the team token form with OIDC_ALLOW_TEAM_TOKEN=1", async () => {
+    oidcOn();
+    process.env.OIDC_ALLOW_TEAM_TOKEN = "1";
+    try {
+      const html = await render();
+      expect(html).toContain("Sign in with Google");
+      expect(html).toContain('name="team_token"');
+      expect(html).toContain('name="name"');
+      expect(html).toContain('name="email"');
+      expect(html).toContain('value="token"');
+      expect(html).toContain("No Google account?");
+    } finally {
+      delete process.env.OIDC_ALLOW_TEAM_TOKEN;
+    }
+  });
+
+  it("offers only the provider with OIDC_ALLOW_TEAM_TOKEN=1 and TEAM_TOKEN unset", async () => {
+    oidcOn();
+    process.env.OIDC_ALLOW_TEAM_TOKEN = "1";
+    delete process.env.TEAM_TOKEN;
+    try {
+      const html = await render();
+      expect(html).not.toContain('name="email"');
+      expect(html).not.toContain('name="team_token"');
+    } finally {
+      delete process.env.OIDC_ALLOW_TEAM_TOKEN;
+    }
+  });
+
   it("shows a closed page and no form with OIDC misconfigured", async () => {
     process.env.OIDC_CLIENT_ID = "client-only";
     const html = await render();
@@ -285,6 +424,7 @@ describe("/cli-auth page", () => {
     ["domain", "That account&#x27;s email domain is not allowed here."],
     ["unverified", "Your provider has not verified that email address."],
     ["provider", "The sign-in provider is unavailable. Try again later."],
+    ["company", "That email is on your company&#x27;s domain: use the sign-in button instead."],
   ])("shows the fixed message for error=%s", async (error, message) => {
     expect(await render({ error })).toContain(message);
   });

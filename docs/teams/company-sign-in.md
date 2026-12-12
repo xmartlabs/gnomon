@@ -124,11 +124,26 @@ When the deploy finishes:
 | Uploading | `TEAM_TOKEN` plus a typed name and email | Provider sign-in, plus `TEAM_TOKEN` while it is set |
 | Teammates | Can't see their own metrics on the dashboard | See their own metrics, nobody else's |
 | Managers | Sign in with `DASHBOARD_KEY` | Sign in with the provider if listed in `OIDC_MANAGER_EMAILS`; `DASHBOARD_KEY` still works |
-| Typed names and emails | Accepted | Refused: the CLI says to sign in in the browser |
+| Typed names and emails | Accepted | Refused: the CLI says to sign in in the browser. With `OIDC_ALLOW_TEAM_TOKEN=1`, accepted for emails outside your company's domains |
 
 `TEAM_TOKEN` becomes optional. The Railway template generated one, and while it is set the CLI asks for it as well as the provider sign-in, so only people you gave it to can upload. Delete the variable if you want the provider alone to decide who uploads.
 
 `DASHBOARD_KEY` keeps working. Keep it as a way in for when the provider is down, or delete it and rely on `OIDC_MANAGER_EMAILS`.
+
+## People without a company account
+
+By default, turning on company sign-in means only people with an account on the provider can upload. If some of your team don't have one, such as contractors or guests, let them keep the team token sign-in:
+
+1. Keep `TEAM_TOKEN` set and share it with them.
+2. Set `OIDC_ALLOW_TEAM_TOKEN=1`, then deploy again.
+
+The CLI sign-in page then shows two ways in. People with an account press **Sign in with …** as before. Below it, under **No … account?**, the others enter the team token with their name and an email, and press **Authorize with the team token**. The headless sign-in (`--team-token`, `--name` and `--email`) works for them too.
+
+The token sign-in only takes emails **outside** `OIDC_ALLOWED_DOMAINS`. A company address, such as `ana@example.com`, or one on a company subdomain, such as `ana@eng.example.com`, is sent back to the provider's button, so nobody holding the token can upload as a teammate. Emails that only look like a company address, with a lookalike character or a trailing dot, are refused as well.
+
+What these people get is the same as on a dashboard without company sign-in: they upload under the email they typed, and they read their results in the CLI and its `profile.html`. They can't sign in to the dashboard, because the provider doesn't know them. Their uploads show on the team page like everyone else's.
+
+Without `TEAM_TOKEN`, `OIDC_ALLOW_TEAM_TOKEN` does nothing: there is no token to check, and the log warns about it at start.
 
 ## When something goes wrong
 

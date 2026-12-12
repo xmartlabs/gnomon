@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured } from "@/lib/auth";
+import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
 import { backToCli, backToCliForm, cliTokens } from "@/lib/cli-callback";
 import { OIDC_FLOW_COOKIE, OIDC_FLOW_MAX_AGE_S, OIDC_FLOW_PATH, startSignIn } from "@/lib/oidc";
-import { oidcState } from "@/lib/oidc-config";
+import { isCompanyAddress, isPlainEmail, oidcState } from "@/lib/oidc-config";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
 import { cliAuthErrorMessage } from "@/lib/session";
 
@@ -12,7 +12,9 @@ import { cliAuthErrorMessage } from "@/lib/session";
  * (`gnomon --team-token`) asks with `Accept: application/json` instead, and
  * gets the same tokens and history as JSON, without a browser or a callback.
  * Both share one failed-attempt budget. With OIDC on the provider signs the
- * CLI in through the browser instead, and the JSON sign-in is refused.
+ * CLI in through the browser instead, and the JSON sign-in is refused, unless
+ * OIDC_ALLOW_TEAM_TOKEN lets people without an account keep the token sign-in
+ * for emails outside the allowed domains.
  */
 export async function POST(req: Request): Promise<Response> {
   const ip = clientIp(req);
@@ -27,6 +29,9 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({ error: "sign-in is not configured" }, { status: 503 });
   }
   const askToken = oidc.mode === "off" || teamTokenConfigured();
+  // With OIDC on, the typed-identity sign-in stays open only for outsiders,
+  // and only when the operator opted in.
+  const outsiders = oidc.mode === "on" && teamTokenForOutsiders();
 
   // Shed throttled callers before reading or parsing the body — that traffic is
   // exactly what the throttle exists to stop paying for.
@@ -61,7 +66,7 @@ export async function POST(req: Request): Promise<Response> {
   // A typed name and email prove nothing; with OIDC on only the provider says
   // who uploads, and that needs the browser. Refused before the token check,
   // so it spends none of the failed-attempt budget.
-  if (wantsJson && oidc.mode === "on") {
+  if (wantsJson && oidc.mode === "on" && !outsiders) {
     return NextResponse.json(
       {
         error: `This dashboard signs in with ${oidc.settings.providerName}. Run gnomon without --name and --email to sign in in the browser.`,
@@ -78,7 +83,11 @@ export async function POST(req: Request): Promise<Response> {
     }
   }
 
-  if (oidc.mode === "on") {
+  // The form picks the token sign-in with its second button; the JSON sign-in
+  // has no other way in.
+  const typedIdentity = oidc.mode === "off" || (outsiders && (wantsJson || form.get("method") === "token"));
+
+  if (oidc.mode === "on" && !typedIdentity) {
     if (askToken) clearFails("team-token", ip);
     let started: Awaited<ReturnType<typeof startSignIn>>;
     try {
@@ -101,6 +110,22 @@ export async function POST(req: Request): Promise<Response> {
   const name = (form.get("name") ?? "").trim();
   const email = (form.get("email") ?? "").trim();
   if (!name || !/.+@.+\..+/.test(email)) return refuse("identity", 400);
+  if (oidc.mode === "on") {
+    if (!isPlainEmail(email)) return refuse("identity", 400);
+    // A company address, or one on a company subdomain, signs in with the
+    // provider, or anyone holding the token could upload as that teammate.
+    if (isCompanyAddress(email, oidc.settings.allowedDomains)) {
+      if (wantsJson) {
+        return NextResponse.json(
+          {
+            error: `${email} signs in with ${oidc.settings.providerName}. Run gnomon without --name and --email to sign in in the browser.`,
+          },
+          { status: 409 }
+        );
+      }
+      return refuse("company", 403);
+    }
+  }
   clearFails("team-token", ip);
 
   if (wantsJson) return NextResponse.json(await cliTokens({ email, name }, count));

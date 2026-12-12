@@ -36,7 +36,7 @@ check  "key material is removed afterwards"       'rm -f ~/\.ssh/deploy_key'
 refute "TRUST_PROXY is not enabled here"          'TRUST_PROXY'
 check  "DASHBOARD_KEY reaches app.env"          'DASHBOARD_KEY: \$\{\{ secrets\.DASHBOARD_KEY \}\}'
 check  "app.env carries DASHBOARD_KEY"           'for key in .*DASHBOARD_KEY'
-for key in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL OIDC_PROVIDER_NAME OIDC_MANAGER_EMAILS; do
+for key in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL OIDC_PROVIDER_NAME OIDC_MANAGER_EMAILS OIDC_ALLOW_TEAM_TOKEN; do
   check "$key reaches app.env"                   "$key: \\\$\\{\\{ secrets\\.$key \\}\\}"
 done
 # Secrets reach the box as a copied file. On an ssh command line they would be
@@ -51,7 +51,7 @@ refute_joined "no secret is interpolated into an ssh or scp invocation" '(ssh|sc
 # The app.env loop wraps across lines; match it whole, and from TEAM_TOKEN on,
 # so the OIDC check loop above it cannot stand in for it.
 check_joined() { if grep -Eq "$2" <<<"$joined"; then echo "ok   - $1"; else echo "FAIL - $1"; fail=1; fi; }
-for key in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL OIDC_PROVIDER_NAME OIDC_MANAGER_EMAILS; do
+for key in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL OIDC_PROVIDER_NAME OIDC_MANAGER_EMAILS OIDC_ALLOW_TEAM_TOKEN; do
   check_joined "app.env carries $key" "for key in TEAM_TOKEN [A-Z_ ]*$key"
 done
 
