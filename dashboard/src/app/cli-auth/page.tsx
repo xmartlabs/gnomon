@@ -1,4 +1,5 @@
 import { isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
+import { demoMode } from "@/lib/demo";
 import { allowsAnyDomain, oidcState } from "@/lib/oidc-config";
 import { cliAuthErrorMessage } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
@@ -18,6 +19,7 @@ export default async function CliAuthPage({
   // Refuse the form outright rather than let someone fill it in for a callback
   // the route will reject — this page is the layer that knows a human is here.
   const validCallback = isLoopbackRedirect(redirect_uri);
+  const demo = demoMode();
   const oidc = oidcState();
   // With OIDC on, TEAM_TOKEN is optional; unset, the page never mentions it.
   const askToken = oidc.mode === "off" || teamTokenConfigured();
@@ -46,10 +48,15 @@ export default async function CliAuthPage({
         </div>
 
         <h1 className="serif mt-8 mb-2.5 text-[34px] leading-[1.1] font-bold tracking-[-0.01em]">
-          {!validCallback ? "Nothing to authorize" : oidc.mode === "misconfigured" ? "Sign-in closed" : "Authorize upload"}
+          {demo ? "Uploads are closed" : !validCallback ? "Nothing to authorize" : oidc.mode === "misconfigured" ? "Sign-in closed" : "Authorize upload"}
         </h1>
 
-        {validCallback && oidc.mode === "misconfigured" ? (
+        {demo ? (
+          <p className="my-6 max-w-[38ch] rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
+            This is a demo dashboard with a fictional team. To upload your own profile, run gnomon against
+            your team&apos;s dashboard.
+          </p>
+        ) : validCallback && oidc.mode === "misconfigured" ? (
           <p className="my-6 max-w-[38ch] rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
             Sign-in is not configured: some of the <span className="num text-ink">OIDC_*</span> settings
             are missing. Ask whoever runs this dashboard to finish setting them.

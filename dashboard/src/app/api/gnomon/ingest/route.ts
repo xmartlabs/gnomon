@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { demoMode } from "@/lib/demo";
 import { ingestSummary, IngestError } from "@/lib/ingest";
 
 export async function POST(req: Request): Promise<Response> {
+  // Checked first: demo.db holds only the fictional team, whatever token comes in.
+  if (demoMode()) return NextResponse.json({ error: "uploads are closed on this demo dashboard" }, { status: 403 });
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   const claims = token ? await verifyToken(token) : null;

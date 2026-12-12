@@ -67,6 +67,7 @@ export function canSeeProfile(viewer: Viewer, personId: number): boolean {
 export type UploadSignIn = { provider: string | null; token: "in-command" | "reveal" | "ask-manager" | "none" };
 
 export function uploadSignIn(viewer: Viewer): UploadSignIn {
+  if (demoMode()) return { provider: null, token: "none" };
   const provider = oidcSettings()?.providerName ?? null;
   if (!teamTokenConfigured()) return { provider, token: "none" };
   if (viewer.kind !== "manager") return { provider, token: "ask-manager" };

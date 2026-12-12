@@ -1,4 +1,5 @@
 import { teamTokenConfigured } from "@/lib/auth";
+import { demoMode } from "@/lib/demo";
 import { clientIp } from "@/lib/rate-limit";
 import { fromThisSite } from "@/lib/same-site";
 import { SESSION_COOKIE, readSession } from "@/lib/session";
@@ -29,6 +30,8 @@ function sessionCookie(req: Request): string | undefined {
  * reveal.
  */
 export async function POST(req: Request): Promise<Response> {
+  // A demo dashboard has no token to hand out, whatever TEAM_TOKEN holds.
+  if (demoMode()) return Response.json({ error: "not found" }, { status: 404, headers: NO_STORE });
   if ((await readSession(sessionCookie(req)))?.kind !== "manager") {
     return Response.json({ error: "unauthorized" }, { status: 401, headers: NO_STORE });
   }

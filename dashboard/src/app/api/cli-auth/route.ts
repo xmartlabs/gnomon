@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
 import { backToCli, backToCliForm, cliTokens } from "@/lib/cli-callback";
 import { OIDC_FLOW_COOKIE, OIDC_FLOW_MAX_AGE_S, OIDC_FLOW_PATH, startSignIn } from "@/lib/oidc";
+import { demoMode } from "@/lib/demo";
 import { allowsAnyDomain, isCompanyAddress, isPlainEmail, oidcState } from "@/lib/oidc-config";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
 import { cliAuthErrorMessage } from "@/lib/session";
@@ -21,6 +22,9 @@ export async function POST(req: Request): Promise<Response> {
   const wantsJson = (req.headers.get("accept") ?? "").includes("application/json");
   const now = Date.now();
   const oidc = oidcState();
+
+  // A demo dashboard takes no uploads, so it signs nobody in to upload.
+  if (demoMode()) return NextResponse.json({ error: "uploads are closed on this demo dashboard" }, { status: 403 });
 
   // Half-configured OIDC: no sign-in at all. Falling back to the typed-email
   // form would reopen the impersonation OIDC is there to close. The page
