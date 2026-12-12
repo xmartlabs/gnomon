@@ -110,7 +110,7 @@ def bootstrap(payload, n, rng):
         for w, cwb in zip(windows, cw):
             for num, den in SESSION_SHARES:
                 tot = w.get(den) or 0
-                if tot:
+                if tot and w.get(num) is not None:  # absent means unmeasured; keep it absent
                     p = (w.get(num) or 0) / tot
                     cwb[num] = sum(rng.random() < p for _ in range(tot))
         ys.append(score(c)[0])
