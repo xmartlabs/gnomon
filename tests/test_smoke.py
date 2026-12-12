@@ -206,7 +206,10 @@ class TestPipeline(unittest.TestCase):
             # block bought only exactness and was dropped entirely), and no
             # `bucket_scoring_inputs` block ships either since v11 removed the recency
             # blend that produced it. payload_features.omitted names both.
-            "payload_features"})
+            "payload_features",
+            # Design AQ (gnomon/scoring/design.py): designers' habits across the design
+            # process, numbers and tool names only. Deliberate ceremony edit for this pin.
+            "design"})
         # profile must have the expected sub-keys
         prof = summary["profile"]
         self.assertEqual(set(prof), {"aq", "archetype", "scores", "steering",

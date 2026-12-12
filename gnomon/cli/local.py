@@ -35,6 +35,7 @@ from gnomon.cli import period as _period
 from gnomon.cli.period import resolve_period
 from gnomon.coverage import month_index as _coverage_month_index, coverage_for as _coverage_for
 from gnomon.output.summary import build_summary
+from gnomon.scoring.design import build_design_block
 from gnomon.output.report import write_report
 from gnomon.output.narrative import write_narrative_input
 from gnomon.output.profile_html import write_profile_html
@@ -629,6 +630,10 @@ def main(argv=None, output_dir=None):
     if "--summary" in argv:
         _t0_summ = time.monotonic()
         summary = build_summary(stats)
+        # Design AQ: re-reads only the window's Claude Code transcripts (see
+        # gnomon/scoring/design.py); numbers only, like the rest of the summary.
+        summary["design"] = build_design_block(
+            [fp for src, fp, _fmt in sources if src == "claude"], since_dt, until_dt)
         stats["timing"]["build_summary_s"] = round(time.monotonic() - _t0_summ, 3)
         summary["timing"] = stats["timing"]
         with open(os.path.join(_out_dir, "summary.json"), "w", encoding="utf-8") as f:
