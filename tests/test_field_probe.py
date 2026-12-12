@@ -10,28 +10,44 @@ _spec.loader.exec_module(probe)
 PR = "https://github.com/acme/shop/pull/7"
 
 
+def _probe(root, since="2026-06-01", until="2026-06-30", out=None):
+    """Runs the probe; its SystemExit would end the whole test run, so it becomes a failure."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return probe.main([f"--since={since}", f"--until={until}", f"--claude-dir={root}",
+                               f"--out={out or os.path.join(root, 'r.json')}"])
+    except SystemExit as e:
+        raise AssertionError(f"probe exited: {e}") from None
+
+
 class _Transcripts:
     def __init__(self, root):
         self.dir = os.path.join(root, "projects", "-work-shop")
         os.makedirs(self.dir)
         self.n = 0
 
-    def session(self, sid, branch, minute, calls):
-        """calls: [(tool, input, result_text, is_error)], one event pair per call."""
+    def session(self, sid, branch, minute, calls, agent=None):
+        """calls: [(tool, input, result_text, is_error)], one event pair per call. With `agent`,
+        the calls go to a subagent transcript of session `sid`, where Claude Code keeps them."""
+        extra = {"isSidechain": True, "agentId": agent} if agent else {}
         lines = [{"type": "user", "sessionId": sid, "cwd": "/work/shop", "gitBranch": branch,
                   "timestamp": f"2026-06-10T10:{minute:02d}:00.000Z",
-                  "message": {"role": "user", "content": "go"}}]
+                  "message": {"role": "user", "content": "go"}, **extra}]
         for i, (tool, inp, out, err) in enumerate(calls):
             self.n += 1
             tid = f"toolu_{self.n}"
             ts = f"2026-06-10T10:{minute:02d}:{i + 1:02d}.000Z"
-            base = {"sessionId": sid, "cwd": "/work/shop", "gitBranch": branch, "timestamp": ts}
+            base = {"sessionId": sid, "cwd": "/work/shop", "gitBranch": branch, "timestamp": ts, **extra}
             lines.append({**base, "type": "assistant", "message": {
                 "role": "assistant", "model": "claude-opus-4-8",
                 "content": [{"type": "tool_use", "id": tid, "name": tool, "input": inp}]}})
             lines.append({**base, "type": "user", "message": {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": tid, "content": out, "is_error": err}]}})
-        with open(os.path.join(self.dir, f"{sid}.jsonl"), "w") as fh:
+        path = os.path.join(self.dir, f"{sid}.jsonl")
+        if agent:
+            os.makedirs(os.path.join(self.dir, sid, "subagents"), exist_ok=True)
+            path = os.path.join(self.dir, sid, "subagents", f"agent-{agent}.jsonl")
+        with open(path, "w") as fh:
             fh.write("\n".join(json.dumps(x) for x in lines) + "\n")
 
 
@@ -66,10 +82,8 @@ class EndToEnd(unittest.TestCase):
         cls.work = os.path.join(cls.root, "gnomon-out")
         os.makedirs(cls.work)
         cls.hooks = [acc.Accumulator.__dict__["to_corpus_stats"]]
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
-                mock.patch.object(probe.tempfile, "mkdtemp", return_value=cls.work):
-            cls.result = probe.main(["--since=2026-06-01", "--until=2026-06-30",
-                                     f"--claude-dir={cls.root}", f"--out={cls.out}"])
+        with mock.patch.object(probe.tempfile, "mkdtemp", return_value=cls.work):
+            cls.result = _probe(cls.root, out=cls.out)
         cls.hooks.append(acc.Accumulator.__dict__["to_corpus_stats"])
 
     def test_gnomon_scored_the_change_sessions(self):
@@ -100,6 +114,33 @@ class EndToEnd(unittest.TestCase):
             self.assertNotIn(name, text)
 
 
+
+
+class WhichCallEarnedTheCredit(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="probe-credit-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.t = _Transcripts(self.root)
+
+    def test_a_runner_before_the_change_does_not_clear_a_commit_message_credit(self):
+        self.t.session("s", "feat/a", 0, [("Bash", {"command": "pytest -q"}, "3 passed", False)]
+                       + _writes("a.py", "b.py")
+                       + [("Bash", {"command": 'git commit -am "make pytest happy"'}, "ok", False)])
+        result = _probe(self.root)["test_detection"]
+        self.assertEqual((result["test_covered_change_sessions"], result["only_suspect_matches"]), (1, 1))
+
+    def test_work_done_in_a_subagent_counts_for_its_session(self):
+        self.t.session("s", "feat/a", 0, _writes("a.py", "b.py"))
+        self.t.session("s", "feat/a", 1, [("Bash", {"command": "pytest -q"}, "3 passed", False),
+                                          ("Bash", {"command": "gh pr create --fill"}, PR, False)],
+                       agent="a1")
+        self.t.session("r", "feat/a", 9, [("Bash", {"command": f"gh pr review {PR}"}, "ok", False)])
+        result = _probe(self.root)
+        self.assertEqual(result["test_detection"]["test_covered_change_sessions"], 1)
+        self.assertEqual(result["test_detection"]["covered_without_bash_test"], 0)
+        self.assertEqual(result["review_link"]["reviewed_later_one_hop"], 1)
+
+
 class Window(unittest.TestCase):
     def test_only_sessions_inside_a_partial_month_are_scored(self):
         root = tempfile.mkdtemp(prefix="probe-window-")
@@ -112,9 +153,7 @@ class Window(unittest.TestCase):
             text = fh.read().replace("2026-06-10", "2026-06-20")
         with open(path, "w") as fh:
             fh.write(text)
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            result = probe.main(["--since=2026-06-05", "--until=2026-06-12", f"--claude-dir={root}",
-                                 f"--out={os.path.join(root, 'r.json')}"])
+        result = _probe(root, since="2026-06-05", until="2026-06-12")
         self.assertEqual(result["sessions_scored"], 1)
         self.assertEqual(result["review_link"]["unreviewed_change_sessions"], 1)
 
@@ -142,14 +181,29 @@ class Scan(unittest.TestCase):
     def test_sessions_outside_the_window_are_left_out(self):
         self.assertNotIn("late", self.info)
 
+    def test_the_window_ends_at_local_midnight_as_in_gnomon(self):
+        from datetime import timedelta, timezone
+        from gnomon.sources.discovery import parse_window
+        _lo, hi = parse_window(["--since=2026-06-01", "--until=2026-06-30"])
+        t = _Transcripts(tempfile.mkdtemp(prefix="probe-edge-"))
+        self.addCleanup(shutil.rmtree, os.path.dirname(os.path.dirname(t.dir)), ignore_errors=True)
+        for sid, when in (("last-minute", hi - timedelta(minutes=1)), ("next-day", hi)):
+            stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            with open(os.path.join(t.dir, f"{sid}.jsonl"), "w") as fh:
+                fh.write(json.dumps({"type": "user", "sessionId": sid, "timestamp": stamp,
+                                     "message": {"content": "go"}}) + "\n")
+        info = probe.scan_transcripts("2026-06-01", "2026-06-30", os.path.dirname(os.path.dirname(t.dir)))
+        self.assertIn("last-minute", info)
+        self.assertNotIn("next-day", info)
+
 
 def _info(first, created=(), reviewed=(), branches=()):
     return {"first": first, "created": set(created), "reviewed": list(reviewed),
-            "branches": set(branches), "any_test": False, "real_test": False}
+            "branches": set(branches), "test_calls": set(), "runner_calls": set()}
 
 
 class ReviewLink(unittest.TestCase):
-    rows = {"a": (True, False, False)}
+    rows = {"a": (True, False, False, set())}
 
     def test_a_review_before_the_session_started_does_not_count(self):
         info = {"a": _info("2026-06-10T10", created=[("shop", "7")]),
@@ -163,7 +217,7 @@ class ReviewLink(unittest.TestCase):
 
     def test_a_session_on_two_branches_does_not_lend_its_prs(self):
         x, y = ("shop", "feat/x"), ("shop", "feat/y")
-        rows = {"a": (True, False, False), "b": (True, False, False)}
+        rows = {"a": (True, False, False, set()), "b": (True, False, False, set())}
         info = {"a": _info("2026-06-10T10", branches=[x]), "b": _info("2026-06-10T10", branches=[y]),
                 "o": _info("2026-06-10T09", created=[("shop", "7")], branches=[x, y]),
                 "r": _info("2026-06-11T10", reviewed=[(("shop", "7"), "2026-06-11T10")])}

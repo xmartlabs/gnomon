@@ -18,6 +18,7 @@ A check refuses to write the file if any text got in. Run it from a gnomon check
     python3 skills/metrics-research/scripts/field_probe.py --since=2026-11-01 --until=2026-11-30
 """
 import argparse, collections, glob, json, os, re, shutil, sys, tempfile
+from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
@@ -39,8 +40,16 @@ def claude_root(override=None):
     return override or os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))
 
 
+def credited_tests(acc, facts, errors):
+    """tool_use_ids of the test calls that alone earn the session gnomon's test credit."""
+    tests = [f for f in facts if f.get("runs_tests")]
+    others = [f for f in facts if not f.get("runs_tests")]
+    return {t.get("tool_use_id") for t in tests
+            if acc.derive_session_ordered_facts(others + [t], errors).get("ran_test")}
+
+
 def session_rows(since, until, root, out):
-    """{session_id: (eligible, reviewed, ran_test)} for Claude sessions, as gnomon derives them."""
+    """{session_id: (eligible, reviewed, ran_test, credited test ids)}, as gnomon derives them."""
     import gnomon.cli.accumulator as acc
     from gnomon.cli.gnomon_cli import main
     captured = {}
@@ -51,7 +60,9 @@ def session_rows(since, until, root, out):
         rows = {}
         for (_src, sid), facts in self.session_ordered_tools.items():
             d = acc.derive_session_ordered_facts(facts, self._tool_result_is_error)
-            rows[sid] = (bool(d["eligible"]), bool(d.get("reviewed")), bool(d.get("ran_test")))
+            ran = bool(d.get("ran_test"))
+            credited = credited_tests(acc, facts, self._tool_result_is_error) if ran else set()
+            rows[sid] = (bool(d["eligible"]), bool(d.get("reviewed")), ran, credited)
         # local.main scores the window first, then one accumulator per trend month.
         captured.setdefault("rows", rows)
         return res
@@ -81,14 +92,16 @@ def text_of(c):
 
 
 def scan_transcripts(since, until, root):
-    """Per session: test-runner evidence, PRs created, PRs reviewed (with time), branches."""
+    """Per session, subagent transcripts included: test calls whose head is a runner, PRs
+    created, PRs reviewed (with time), branches. The window is gnomon's: local midnights."""
     import gnomon.cli.accumulator as acc
+    from gnomon.sources.discovery import parse_window
     from gnomon.taxonomy import bash_runs_tests
-    info = collections.defaultdict(lambda: {"real_test": False, "any_test": False, "created": set(),
+    lo, hi = parse_window([f"--since={since}", f"--until={until}"])
+    info = collections.defaultdict(lambda: {"test_calls": set(), "runner_calls": set(), "created": set(),
                                             "reviewed": [], "branches": set(), "first": None,
                                             "pending": set()})
-    hi = until + "T23:59:59"
-    for f in glob.glob(os.path.join(root, "projects", "*", "*.jsonl")):
+    for f in glob.glob(os.path.join(root, "projects", "**", "*.jsonl"), recursive=True):
         try:
             fh = open(f, errors="ignore")
         except OSError:
@@ -101,7 +114,11 @@ def scan_transcripts(since, until, root):
                     continue
                 ts = str(ev.get("timestamp", ""))
                 sid = ev.get("sessionId")
-                if not sid or not (since <= ts[:10] and ts <= hi):
+                try:
+                    when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if not sid or when.tzinfo is None or not (lo <= when < hi):
                     continue
                 s = info[sid]
                 if not s["first"] or ts < s["first"]:
@@ -118,12 +135,12 @@ def scan_transcripts(since, until, root):
                         inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                         cmd = str(inp.get("command", ""))
                         if b.get("name") == "Bash" and bash_runs_tests(cmd):
-                            s["any_test"] = True
+                            s["test_calls"].add(b.get("id"))
                             for seg in acc._shell_commands(cmd):
                                 toks = acc._strip_launch_prefix(seg)
                                 if (toks and os.path.basename(toks[0]) in RUNNER_HEADS
                                         and bash_runs_tests(" ".join(toks))):
-                                    s["real_test"] = True
+                                    s["runner_calls"].add(b.get("id"))
                         if re.search(r"\bgh\s+pr\s+create\b", cmd):
                             s["pending"].add(b.get("id"))
                         if acc._is_review_call(b.get("name"), inp, cmd):
@@ -141,18 +158,23 @@ def scan_transcripts(since, until, root):
 
 
 def test_detection(rows, info):
-    covered = [s for s, (eligible, _r, ran_test) in rows.items() if eligible and ran_test]
+    """Looks only at the calls that earned the credit: a runner elsewhere in the session does not
+    clear a credit earned by a commit message."""
+    covered = [s for s, (eligible, _r, ran_test, _c) in rows.items() if eligible and ran_test]
     seen = [s for s in covered if s in info]
+
+    def found(s):
+        return rows[s][3] & info[s]["test_calls"]
     return {"test_covered_change_sessions": len(covered),
             "seen_in_claude_transcripts": len(seen),
-            "only_suspect_matches": sum(1 for s in seen if info[s]["any_test"] and not info[s]["real_test"]),
-            "covered_without_bash_test": sum(1 for s in seen if not info[s]["any_test"])}
+            "only_suspect_matches": sum(1 for s in seen if found(s) and not found(s) & info[s]["runner_calls"]),
+            "covered_without_bash_test": sum(1 for s in seen if not found(s))}
 
 
 def review_link(rows, info):
     """One hop: a PR this session opened was reviewed later elsewhere. Two hops: also a PR opened
     from the same branch by a session that worked on only that branch."""
-    unreviewed = [s for s, (eligible, reviewed, _t) in rows.items() if eligible and not reviewed]
+    unreviewed = [s for s, (eligible, reviewed, _t, _c) in rows.items() if eligible and not reviewed]
     reviews_of = collections.defaultdict(list)
     for owner, s in info.items():
         for pr, ts in s["reviewed"]:
