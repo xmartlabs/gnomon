@@ -58,6 +58,21 @@ That gives corpus-level deltas only. For deltas per source, rerun the month comm
 
 Before committing a fix, measure it on a real month: count the affected records with the base code and with the fix, in-process, using a probe that patches nothing but the measurement. Report both counts. A fix with green synthetic tests and no real-data movement is not accepted.
 
+## Questions a payload cannot answer
+
+A `summary.json` holds per-session counts, not the sessions behind them. Two checks need the transcripts themselves, so they can only run on each person's machine:
+
+- **test detection**: of the change sessions credited with a test, how many never ran a test runner. Their credit comes from a match elsewhere in a command, such as a commit message or a grep that names `pytest`.
+- **review link**: of the change sessions with no review, how many had their pull request reviewed later in another session. Review credit is per session today.
+
+Ask people to run, from a gnomon checkout, and send back the JSON it writes:
+
+```bash
+python3 skills/metrics-research/scripts/field_probe.py --since=2026-11-01 --until=2026-11-30
+```
+
+It reads only Claude Code transcripts, writes counts under fixed keys and refuses to write the file if any text got in. Add the counts across people before reading them: one person's month says little about either check.
+
 ## Versioning
 
 Any scoring change bumps the contract. Follow `CONTRIBUTING.md` and update `docs/metrics/scoring-reference.md`, `docs/data/metrics.json` and `docs/metrics/whats-new.md`.

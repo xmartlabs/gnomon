@@ -1,0 +1,230 @@
+"""Two scoring questions only a person's own transcripts can answer, measured on their machine.
+
+The uploaded summary.json carries per-session counts, not the sessions behind them, so two
+things cannot be checked from the dashboard:
+
+  1. test_detection: how many test-covered change sessions have no Bash command whose head is a
+     test runner. Their "ran a test" credit comes from a match elsewhere in the command line, such
+     as a commit message, a heredoc or a grep that names pytest.
+  2. review_link: how many unreviewed change sessions had their pull request reviewed later, in
+     another session. Today the review credit is per session, so a PR opened in one session and
+     reviewed in the next counts as unreviewed.
+
+It runs gnomon's own pipeline over the person's Claude Code transcripts for the window, then
+reads the same transcripts again for the pull requests each session opened and reviewed. The
+result is a flat JSON of counts under fixed keys: no paths, session ids, repo or branch names.
+A check refuses to write the file if any text got in. Run it from a gnomon checkout:
+
+    python3 skills/metrics-research/scripts/field_probe.py --since=2026-11-01 --until=2026-11-30
+"""
+import argparse, collections, glob, json, os, re, shutil, sys, tempfile
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
+
+RUNNER_HEADS = {
+    "pytest", "py.test", "tox", "nox", "nosetests", "coverage", "hatch", "pdm", "poetry", "uv", "uvx",
+    "python", "python3", "jest", "vitest", "mocha", "jasmine", "ava", "cypress", "playwright", "karma",
+    "npm", "npx", "yarn", "pnpm", "bun", "bunx", "node", "tsx", "deno", "go", "gotestsum", "cargo",
+    "rspec", "bundle", "rails", "rake", "phpunit", "pest", "paratest", "php", "composer", "codecept",
+    "ctest", "make", "gradle", "gradlew", "mvn", "mvnw", "sbt", "lein", "scala-cli", "dotnet",
+    "bazel", "mix", "elixir", "swift", "flutter", "dart", "just", "behat",
+}
+TRUNK = {"main", "master", "development", "develop", "staging", "uat", "production", "HEAD", ""}
+PR_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+REVIEW_NUMBER = re.compile(r"(?:review-pr|tribunal-engine\s+run|gh\s+pr\s+review)\D{0,40}?(\d{1,5})\b")
+REVIEW_REPO = re.compile(r"--repo[= ]+([\w.-]+/[\w.-]+)")
+
+
+def claude_root(override=None):
+    return override or os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))
+
+
+def session_rows(since, until, root, out):
+    """{session_id: (eligible, reviewed, ran_test)} for Claude sessions, as gnomon derives them."""
+    import gnomon.cli.accumulator as acc
+    from gnomon.cli.gnomon_cli import main
+    captured = {}
+    orig = acc.Accumulator.to_corpus_stats
+
+    def wrapped(self, *a, **k):
+        res = orig(self, *a, **k)
+        rows = {}
+        for (_src, sid), facts in self.session_ordered_tools.items():
+            d = acc.derive_session_ordered_facts(facts, self._tool_result_is_error)
+            rows[sid] = (bool(d["eligible"]), bool(d.get("reviewed")), bool(d.get("ran_test")))
+        captured["rows"] = rows
+        return res
+
+    acc.Accumulator.to_corpus_stats = wrapped
+    os.environ["BROWSER"] = "true"
+    argv = ["claude", "--local", f"--since={since}", f"--until={until}", "--no-open", "--quiet",
+            "--include-low-volume", f"--claude-dir={root}", f"--output-dir={out}"]
+    try:
+        main(argv)
+    except SystemExit as e:
+        if e.code not in (0, None):
+            raise
+    finally:
+        acc.Accumulator.to_corpus_stats = orig
+    if "rows" not in captured:
+        raise SystemExit("gnomon finished without scoring any session in this window")
+    return captured["rows"]
+
+
+def text_of(c):
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return " ".join(text_of(x.get("text", "") if isinstance(x, dict) else x) for x in c)
+    return ""
+
+
+def scan_transcripts(since, until, root):
+    """Per session: test-runner evidence, PRs created, PRs reviewed (with time), branches."""
+    import gnomon.cli.accumulator as acc
+    from gnomon.taxonomy import bash_runs_tests
+    info = collections.defaultdict(lambda: {"real_test": False, "any_test": False, "created": set(),
+                                            "reviewed": [], "branches": set(), "first": None,
+                                            "pending": set()})
+    hi = until + "T23:59:59"
+    for f in glob.glob(os.path.join(root, "projects", "*", "*.jsonl")):
+        try:
+            fh = open(f, errors="ignore")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                ts = str(ev.get("timestamp", ""))
+                sid = ev.get("sessionId")
+                if not sid or not (since <= ts[:10] and ts <= hi):
+                    continue
+                s = info[sid]
+                if not s["first"] or ts < s["first"]:
+                    s["first"] = ts
+                repo = os.path.basename((ev.get("cwd") or "").split("/.claude/worktrees/")[0].rstrip("/"))
+                branch = ev.get("gitBranch") or ""
+                if branch not in TRUNK:
+                    s["branches"].add((repo, branch))
+                content = (ev.get("message") or {}).get("content")
+                for b in content if isinstance(content, list) else []:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get("type") == "tool_use":
+                        inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+                        cmd = str(inp.get("command", ""))
+                        if b.get("name") == "Bash" and bash_runs_tests(cmd):
+                            s["any_test"] = True
+                            for seg in acc._shell_commands(cmd):
+                                toks = acc._strip_launch_prefix(seg)
+                                if (toks and os.path.basename(toks[0]) in RUNNER_HEADS
+                                        and bash_runs_tests(" ".join(toks))):
+                                    s["real_test"] = True
+                        if re.search(r"\bgh\s+pr\s+create\b", cmd):
+                            s["pending"].add(b.get("id"))
+                        if acc._is_review_call(b.get("name"), inp, cmd):
+                            blob = json.dumps(inp)
+                            for m in PR_URL.finditer(blob):
+                                s["reviewed"].append(((m.group(1).split("/")[-1], m.group(2)), ts))
+                            m, r = REVIEW_NUMBER.search(blob), REVIEW_REPO.search(blob)
+                            if m:
+                                name = (r.group(1) if r else repo).split("/")[-1]
+                                s["reviewed"].append(((name, m.group(1)), ts))
+                    elif b.get("type") == "tool_result" and b.get("tool_use_id") in s["pending"]:
+                        for m in PR_URL.finditer(text_of(b.get("content"))[:5000]):
+                            s["created"].add((m.group(1).split("/")[-1], m.group(2)))
+    return info
+
+
+def test_detection(rows, info):
+    covered = [s for s, (eligible, _r, ran_test) in rows.items() if eligible and ran_test]
+    seen = [s for s in covered if s in info]
+    return {"test_covered_change_sessions": len(covered),
+            "seen_in_claude_transcripts": len(seen),
+            "only_suspect_matches": sum(1 for s in seen if info[s]["any_test"] and not info[s]["real_test"]),
+            "covered_without_bash_test": sum(1 for s in seen if not info[s]["any_test"])}
+
+
+def review_link(rows, info):
+    """One hop: a PR this session opened was reviewed later elsewhere. Two hops: also a PR opened
+    from the same branch by a session that worked on only that branch."""
+    unreviewed = [s for s, (eligible, reviewed, _t) in rows.items() if eligible and not reviewed]
+    reviews_of = collections.defaultdict(list)
+    for owner, s in info.items():
+        for pr, ts in s["reviewed"]:
+            reviews_of[pr].append((owner, ts))
+    pr_by_branch = collections.defaultdict(set)
+    for s in info.values():
+        if s["created"] and len(s["branches"]) == 1:
+            pr_by_branch[next(iter(s["branches"]))] |= s["created"]
+
+    def prs(sid):
+        out = set(info[sid]["created"])
+        for br in info[sid]["branches"]:
+            out |= pr_by_branch.get(br, set())
+        return out
+
+    def reviewed_later(sid, nodes):
+        return any(owner != sid and ts >= info[sid]["first"]
+                   for pr in nodes for owner, ts in reviews_of.get(pr, []))
+
+    seen = [s for s in unreviewed if s in info]
+    return {"unreviewed_change_sessions": len(unreviewed),
+            "seen_in_claude_transcripts": len(seen),
+            "reviewed_later_one_hop": sum(1 for s in seen if reviewed_later(s, info[s]["created"])),
+            "reviewed_later_two_hop": sum(1 for s in seen if reviewed_later(s, prs(s))),
+            "no_pr_found": sum(1 for s in seen if not prs(s))}
+
+
+def assert_private(obj):
+    """Fail closed: only numbers, booleans, dates, the contract id and lower-case keys."""
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if not re.fullmatch(r"[a-z0-9_]+", k):
+                    raise SystemExit(f"privacy check failed on key {k!r}")
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+        elif isinstance(o, str) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}|\d+:\d+:\d+", o):
+            raise SystemExit("privacy check failed on a string value")
+    walk(obj)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--since", required=True)
+    ap.add_argument("--until", required=True)
+    ap.add_argument("--claude-dir", help="default: $CLAUDE_CONFIG_DIR or ~/.claude")
+    ap.add_argument("--out", default="gnomon-field-probe-result.json")
+    args = ap.parse_args(argv)
+    for flag in ("since", "until"):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", getattr(args, flag)):
+            ap.error(f"--{flag} must be YYYY-MM-DD")
+    root = claude_root(args.claude_dir)
+    if not os.path.isdir(os.path.join(root, "projects")):
+        ap.error(f"no Claude Code transcripts under {root}/projects")
+    from gnomon.scoring.versioning import SCORE_CONTRACT_ID
+    tmp = tempfile.mkdtemp(prefix="gnomon-probe-")
+    try:
+        rows = session_rows(args.since, args.until, root, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    info = scan_transcripts(args.since, args.until, root)
+    result = {"since": args.since, "until": args.until, "contract": SCORE_CONTRACT_ID,
+              "sessions_scored": len(rows), "claude_sessions_scanned": len(info),
+              "test_detection": test_detection(rows, info), "review_link": review_link(rows, info)}
+    assert_private(result)
+    with open(args.out, "w") as fh:
+        json.dump(result, fh, indent=2)
+    print(json.dumps(result, indent=2))
+    print(f"\nWritten to {args.out}. Read it, then send it.", file=sys.stderr)
+    return result
+
+
+if __name__ == "__main__":
+    main()
