@@ -19,26 +19,61 @@ const PEOPLE = [
 ];
 
 // Same shape compute_aq writes: a pillar's weight is its share of AQ, each
-// pillar's axes split 100 points by their own weights, an axis scores
-// weight x normalized, and the pillar score (0-100) is the sum of its axes.
-// The leader fills ~97% and the rest sit lower, so `topPillar` is unambiguous.
+// pillar's axes split 100 points by their own (effective) weights, an axis
+// scores weight x normalized, and the pillar score (0-100) is the sum of its
+// axes. The leader fills ~97% and the rest sit lower, so `topPillar` is
+// unambiguous. Axis names are the real ones so the profile's axis sheet can
+// explain them, and each carries signals consistent with its fill.
 const PILLARS = [
-  { name: "Breadth", weight: 30, axes: [["Tool range", 34], ["Skill use", 33], ["MCP reach", 33]] },
-  { name: "Craft", weight: 35, axes: [["Verification", 34], ["Error recovery", 33], ["Iteration", 33]] },
-  { name: "Efficiency", weight: 20, axes: [["Actions/prompt", 50], ["Fanout", 50]] },
-  { name: "Savvy", weight: 15, axes: [["Planning", 50], ["Compounding", 50]] },
+  { name: "Breadth", weight: 30, axes: [["Orchestration", 33], ["Skill fluency", 22], ["Tool command (MCP + CLI)", 28], ["Discipline", 17]] },
+  { name: "Craft", weight: 35, axes: [["Verification", 47], ["Context Intelligence", 27], ["Compounding", 26]] },
+  { name: "Efficiency", weight: 20, axes: [["Steering leverage", 50], ["Recovery", 50]] },
+  { name: "Savvy", weight: 15, axes: [["Model mix", 50], ["Token economy", 50]] },
 ] as const;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** The signals compute_aq would publish for an axis filled to `f` (0-1). */
+function signalsFor(axis: string, f: number): Record<string, unknown> {
+  switch (axis) {
+    case "Orchestration":
+      return { subagent_types: Math.round(8 * f), fanout_median: Math.round(5 * f), frequency: round3(0.78 * f) };
+    case "Skill fluency":
+      return { skills_distinct: Math.round(40 * f), skills_total_per_call: round3(9 * f) / 1000, process_skills_matched: f > 0.5 };
+    case "Tool command (MCP + CLI)":
+      return { mcp_servers: Math.round(15 * f), clis: Math.round(40 * f) };
+    case "Discipline":
+      return { planning_practice_share: round3(0.3 * f) };
+    case "Verification":
+      return { test_coverage: round3(f), review_coverage: round3(f * 0.9) };
+    case "Context Intelligence":
+      return { coverage: round3(0.6 * f) };
+    case "Compounding":
+      return { compounding_writes_per_call: round3(1.8 * f) / 1000, compounding_skills_matched: f > 0.5 };
+    case "Steering leverage":
+      return { actions_per_prompt: 12 };
+    case "Recovery":
+      return { recovery_ratio: round3(f), api_per_100_tools: round1(2 * (1 - f)) };
+    case "Model mix":
+      return {
+        distinct_models: Math.max(1, Math.round(3 * f)), offload_share: round3(0.3 * f),
+        routing: { state: "measured", successful_lower_tier_pairs: Math.round(4 * f), eligible_completed_substantive_pairs: 10 },
+      };
+    case "Token economy":
+      return { cli_share: round3(0.7 * f) };
+    default:
+      return {};
+  }
+}
 
 function pillarsFor(top: string, aq: number) {
   return PILLARS.map((p) => {
     const fill = p.name === top ? 0.97 : 0.62 + (aq / 100) * 0.2;
-    const axes = p.axes.map(([name, weight], i) => ({
-      name,
-      weight,
-      score: round1(weight * Math.max(0, fill - i * 0.04)),
-    }));
+    const axes = p.axes.map(([name, weight], i) => {
+      const f = Math.max(0, fill - i * 0.04);
+      return { name, weight, score: round1(weight * f), signals: signalsFor(name, f) };
+    });
     return {
       name: p.name,
       weight: p.weight,

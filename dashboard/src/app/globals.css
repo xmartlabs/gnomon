@@ -542,6 +542,70 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Profile: axis rows and the axis sheet ─────────────────────────────────
+   Each explained axis row is a button that opens a modal <dialog> docked to
+   the right edge. Pseudo-classes and ::backdrop need a stylesheet. */
+.gn-axis-row {
+  display: block;
+  width: calc(100% + 2 * var(--space-4));
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gn-axis-row:hover { background: var(--surface-hover); }
+
+.gn-axis-sheet {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(520px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.18);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.gn-axis-sheet::backdrop { background: rgba(22, 26, 32, 0.4); }
+.gn-axis-sheet[open] { animation: gn-sheet-in var(--duration-normal) cubic-bezier(0.25, 1, 0.5, 1); }
+@keyframes gn-sheet-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+/* The padding lives on the body, so a click on the <dialog> element itself is
+   always the backdrop. */
+.gn-axis-sheet__body {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: var(--space-9) var(--space-10) var(--space-12);
+}
+@media (max-width: 560px) {
+  .gn-axis-sheet__body { padding: var(--space-8) var(--space-7) var(--space-10); }
+}
+.gn-axis-sheet details > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  cursor: pointer;
+  list-style: none;
+  font-weight: var(--weight-semibold);
+}
+.gn-axis-sheet details > summary::-webkit-details-marker { display: none; }
+.gn-axis-sheet details > summary::after { content: "+"; color: var(--text-tertiary); font-weight: var(--weight-regular); }
+.gn-axis-sheet details[open] > summary::after { content: "–"; }
+
 /* The header's "Upload metrics" dialog. Rendered outside the header band, so
    it reads the page tokens: a white card in light, a slate-900 card in dark. */
 .gn-dialog {

@@ -16,6 +16,8 @@ import { Container } from "@/components/ds/Container";
 import { Hero, HeroTitle } from "@/components/ds/Hero";
 import { SuggestionsCard } from "@/components/SuggestionsCard";
 import { TIER_COLOR } from "@/components/TierSplit";
+import { AxisList } from "@/components/AxisList";
+import { explainAxis, orderByPointsLost, pillarSummary } from "@/lib/axis-guide";
 
 export const dynamic = "force-dynamic";
 
@@ -148,19 +150,31 @@ export default async function PersonProfilePage({
             <div style={autoGrid(240)}>
               {PILLAR_ORDER.filter((name) => pillarsByName.has(name)).map((name) => {
                 const pillar = pillarsByName.get(name)!;
+                const summary = pillarSummary(name);
                 return (
                   <Card key={name} padding={8}>
                     <div style={{ display: "flex", alignItems: "baseline", gap: "var(--space-3)" }}>
                       <span style={leadNumber}>{Math.round(pillar.score)}</span>
                       <span style={{ fontSize: 15, color: "var(--text-secondary)" }}>of 100 · {pillar.weight}% of AQ</span>
                     </div>
-                    <h3 style={{ margin: "var(--space-5) 0 var(--space-6)", font: "var(--type-title-md)", fontFamily: "var(--font-ui)", fontWeight: "var(--weight-semibold)" }}>
+                    <h3 style={{ margin: "var(--space-5) 0 0", font: "var(--type-title-md)", fontFamily: "var(--font-ui)", fontWeight: "var(--weight-semibold)" }}>
                       {pillar.name}
                     </h3>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
-                      {pillar.axes.map((axis) => (
-                        <PillarBar key={axis.name} name={axis.name} value={Number(axis.score.toFixed(1))} max={axis.weight || 100} size="sm" />
-                      ))}
+                    {summary && (
+                      <p style={{ margin: "var(--space-3) 0 0", font: "var(--type-body-sm)", color: "var(--text-secondary)", textWrap: "pretty" }}>
+                        {summary}
+                      </p>
+                    )}
+                    <div style={{ marginTop: "var(--space-6)" }}>
+                      <AxisList
+                        axes={orderByPointsLost(pillar.axes).map((axis) => ({
+                          key: axis.name,
+                          weight: axis.weight,
+                          score: axis.score,
+                          startHere: axis.startHere,
+                          explanation: explainAxis(name, axis),
+                        }))}
+                      />
                     </div>
                   </Card>
                 );

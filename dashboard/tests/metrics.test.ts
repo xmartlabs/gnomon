@@ -234,6 +234,18 @@ describe("metrics", () => {
     expect(buildPersonProfile(db, 999, "2026-06")).toBeNull();
   });
 
+  it("buildPersonProfile keeps each axis's signals for the axis sheet", () => {
+    const p = upsertPerson(db, "ada@example.com", "Ada");
+    const s = makeSummary();
+    s.profile.aq.pillars[0].axes[0].signals = { subagent_types: 2, fanout_median: 1 };
+    // A malformed signals block reads as no signals, not as a crash.
+    s.profile.aq.pillars[0].axes[1].signals = "nope";
+    put(db, p.id, "2026-06", s);
+    const breadth = buildPersonProfile(db, p.id, "2026-06")!.pillars[0];
+    expect(breadth.axes[0]).toEqual({ name: "Orchestration", weight: 30, score: 30, signals: { subagent_types: 2, fanout_median: 1 } });
+    expect(breadth.axes[1].signals).toEqual({});
+  });
+
   it("buildPersonProfile links both neighbours from a middle month", () => {
     const p = seed(db);
     put(db, p.id, "2026-07", makeSummary());

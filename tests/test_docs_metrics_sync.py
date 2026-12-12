@@ -253,6 +253,16 @@ class DocsMetricsSyncTest(unittest.TestCase):
         self.assertIn("Provisional", formula)
 
 
+    def test_dashboard_copy_matches_docs(self):
+        # The dashboard's Docker build context is dashboard/, so it cannot read
+        # docs/data/metrics.json at build time and ships its own copy instead.
+        copy = ROOT / "dashboard" / "src" / "data" / "metrics.json"
+        self.assertTrue(copy.exists(), f"missing {copy.relative_to(ROOT)}")
+        self.assertEqual(
+            copy.read_bytes(), DATA_PATH.read_bytes(),
+            "dashboard/src/data/metrics.json drifted: cp docs/data/metrics.json dashboard/src/data/metrics.json",
+        )
+
 def find_axis_rubric(data, axis_id):
     return next(a for a in _axes(data) if a["id"] == axis_id)["rubric"]
 

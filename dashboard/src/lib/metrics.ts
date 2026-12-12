@@ -428,7 +428,7 @@ export type PersonProfile = {
   aq: number; tier: string; delta: number | null;
   levelOverTime: AqPoint[];
   pillars: { name: string; weight: number; score: number;
-             axes: { name: string; weight: number; score: number }[] }[];
+             axes: { name: string; weight: number; score: number; signals: Record<string, unknown> }[] }[];
   // `value` is null when the summary carries no score for that key — printing
   // 0.0 would read as a real, very low score rather than missing data.
   scorecard: { key: "execution" | "planning" | "engineering"; value: number | null; gloss: string;
@@ -498,6 +498,7 @@ export function buildPersonProfile(db: Db, personId: number, monthKey: string): 
       name: String(p?.name ?? ""), weight: toNum(p?.weight), score: toNum(p?.score),
       axes: arr(p?.axes).map((a: any) => ({
         name: String(a?.name ?? ""), weight: toNum(a?.weight), score: toNum(a?.score),
+        signals: a?.signals && typeof a.signals === "object" && !Array.isArray(a.signals) ? a.signals : {},
       })),
     })),
     scorecard,

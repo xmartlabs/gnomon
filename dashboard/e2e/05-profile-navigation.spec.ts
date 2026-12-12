@@ -60,4 +60,76 @@ test.describe("Flow 5 · from the board into one person's report", () => {
       expect(res?.status(), path).toBe(404);
     }
   });
+
+  test("each pillar says what it is and points at the axis that loses the most points", async ({ page }) => {
+    await page.goto(SEEDED);
+    await page.getByRole("button", { name: /Grace Hopper/ }).click();
+
+    await expect(page.getByText(/^The quality of how work is done/)).toBeVisible();
+    // Grace's Craft axes: Verification loses 10.2 of 47, Compounding 7.7, Context Intelligence 7.0.
+    const rows = page.getByRole("button", { name: /^(Verification|Compounding|Context intelligence)\b.*what it measures/ });
+    await expect(rows).toHaveText([/^Start here\s*Verification/, /^Compounding/, /^Context intelligence/]);
+  });
+
+  test("an axis opens a sheet with its level, next move, measured terms and docs link", async ({ page }) => {
+    await page.goto(SEEDED);
+    await page.getByRole("button", { name: /Grace Hopper/ }).click();
+
+    const row = page.getByRole("button", { name: "Verification, start here: what it measures and how to improve" });
+    await row.click();
+    const sheet = page.getByRole("dialog", { name: "Verification" });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText(/^Verification measures the share of eligible change sessions/)).toBeVisible();
+    // 36.8 of 47 points is a fill of 78: Advanced.
+    await expect(sheet.getByRole("list", { name: "Level on Verification: 78 of 100, Advanced" })).toBeVisible();
+    await expect(sheet.getByText("Advanced · you are here")).toBeVisible();
+    await expect(sheet.getByText("Changes are tested and often reviewed.")).toBeVisible();
+    await expect(sheet.getByText("Your next move")).toBeVisible();
+    await expect(sheet.getByText("Review every non-trivial change.")).toBeVisible();
+    const testCoverage = sheet.getByRole("listitem").filter({ hasText: "Test coverage" });
+    await expect(testCoverage).toContainText("78%");
+    await expect(sheet.getByRole("link", { name: "How Verification is scored →" })).toHaveAttribute(
+      "href",
+      "https://xmartlabs.github.io/gnomon/metrics/craft/verification/",
+    );
+    await page.screenshot({ path: "test-results/flows/05-profile-axis-sheet.png", animations: "disabled" });
+
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(row).toBeFocused();
+
+    await row.click();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  });
+
+  test("selecting text and releasing over the backdrop keeps the sheet; a backdrop click closes it", async ({ page }) => {
+    await page.goto(SEEDED);
+    await page.getByRole("button", { name: /Grace Hopper/ }).click();
+    await page.getByRole("button", { name: "Verification, start here: what it measures and how to improve" }).click();
+    const sheet = page.getByRole("dialog", { name: "Verification" });
+    await expect(sheet).toBeVisible();
+
+    const box = (await sheet.getByText(/^Verification measures the share/).boundingBox())!;
+    await page.mouse.move(box.x + box.width - 4, box.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(40, box.y + 4, { steps: 8 });
+    await page.mouse.up();
+    await expect(sheet).toBeVisible();
+
+    await page.mouse.click(40, 200);
+    await expect(sheet).toBeHidden();
+  });
+
+  test("an axis at the top has no next move, and a term the upload lacks says so", async ({ page }) => {
+    await page.goto(SEEDED);
+    await page.getByRole("button", { name: /Grace Hopper/ }).click();
+
+    await page.getByRole("button", { name: /^Orchestration: what it measures/ }).click();
+    const sheet = page.getByRole("dialog", { name: "Orchestration" });
+    await expect(sheet.getByText("Elite · you are here")).toBeVisible();
+    await expect(sheet.getByText("Your next move")).toHaveCount(0);
+    await expect(sheet.getByRole("listitem").filter({ hasText: "Team sessions" })).toContainText("Not in this upload");
+  });
 });
