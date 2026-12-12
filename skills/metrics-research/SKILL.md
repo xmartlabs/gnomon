@@ -55,3 +55,4 @@ Write `.context/metrics-proposal-v<N>.md` using `assets/proposal-template.md`: a
 - `assets/proposal-template.md` — the proposal file layout.
 - `docs/metrics/scoring-reference.md` — contract versions and replay rules.
 - `CONTRIBUTING.md` — contract bump procedure.
+- `scripts/cheap_gain_search.py`: before a scoring release, searches an invented month for the cheapest calls that raise the AQ. `tests/test_aq_properties.py` holds the properties that month must keep.

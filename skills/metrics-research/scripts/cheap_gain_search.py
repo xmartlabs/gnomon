@@ -1,0 +1,109 @@
+"""Search for the cheapest way to raise the AQ without doing better work.
+
+An evolutionary search over the invented month in tests/_synthetic_month.py: candidates add
+low-effort calls (invoke a skill and do nothing, an empty delegation, a plan-mode toggle...)
+within a budget; the best are kept, mixed and mutated, and the loop repeats. It prints the
+cheapest combination found and the effect of each cheap call on its own. Run it before a
+scoring release: a new rule that pays for a call nobody needed shows up at the top.
+
+Run from a gnomon checkout (stdlib only, about a minute):
+
+    python3 -I skills/metrics-research/scripts/cheap_gain_search.py [--seed 1] [--generations 25] [--budget 30]
+"""
+import argparse, collections, copy, os, random, sys
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
+from tests._synthetic_month import month, score  # noqa: E402
+
+# (step, argument). None means a fresh name per use, so a distinct-count term sees new values.
+CHEAP = [("review",), ("review", "review-pr"), ("plan_mode",), ("skill", "writing-plans"),
+         ("skill", "brainstorming"), ("skill", None), ("todo",), ("delegate",),
+         ("delegate", "general-purpose"), ("haiku_agent",), ("memory", None), ("claude_md", None),
+         ("cli", None), ("failing",)]
+
+
+def _step(gene, n):
+    name, *arg = gene
+    if arg and arg[0] is None:
+        arg = [1000 + n] if name in ("memory", "claude_md") else [f"{name}-{n}"]
+    return tuple([name] + arg) if arg else name
+
+
+def _label(gene):
+    return ":".join(str(x) for x in gene if x is not None) + ("*" if None in gene else "")
+
+
+def search(seed, generations, budget):
+    rng = random.Random(seed)
+    base = month()
+    base_aq = score(base)[0]
+
+    def realize(genome):
+        sessions = copy.deepcopy(base)
+        used = collections.Counter()
+        for index, gene in genome:
+            used[gene[0]] += 1
+            sessions[index].append(_step(gene, used[gene[0]]))
+        return sessions
+
+    def fit(genome):
+        return score(realize(genome))[0] - base_aq
+
+    def gene():
+        return (rng.randrange(len(base)), rng.choice(CHEAP))
+
+    def mutate(genome):
+        genome = list(genome)
+        for _ in range(rng.randint(1, 3)):
+            r = rng.random()
+            if r < .4 and len(genome) < budget:
+                genome.append(gene())
+            elif r < .6 and genome:
+                genome.pop(rng.randrange(len(genome)))
+            elif genome:
+                genome[rng.randrange(len(genome))] = gene()
+        return genome
+
+    population = [[gene() for _ in range(rng.randint(1, budget))] for _ in range(30)]
+    scored = [(fit(g), g) for g in population]
+    for _ in range(generations):
+        scored.sort(key=lambda x: -x[0])
+        elite = scored[:8]
+        children = []
+        while len(children) < 30 - len(elite):
+            a, b = rng.sample(elite, 2)
+            i, j = rng.randint(0, len(a[1])), rng.randint(0, len(b[1]))
+            children.append(mutate((a[1][:i] + b[1][j:])[:budget]))
+        scored = elite + [(fit(c), c) for c in children]
+    best_gain, best = max(scored, key=lambda x: x[0])
+    for g in list(best):  # drop calls that add nothing, so the list shows only what pays
+        trial = [x for x in best if x is not g]
+        if fit(trial) >= best_gain - 0.05:
+            best = trial
+
+    calls = score(base)[2]["volume"]["tool_calls_total"]
+    print(f"base month: {calls} tool calls, AQ {base_aq:.2f}")
+    print(f"cheapest found: {fit(best):+.2f} AQ with {len(best)} added low-effort calls")
+    counts = collections.Counter(_label(g) for _, g in best)
+    print("  " + ", ".join(f"{name} x{n}" for name, n in counts.most_common()))
+    print("\neach cheap call on its own:")
+    singles = []
+    for g in CHEAP:
+        sessions = copy.deepcopy(base)
+        sessions[1].append(_step(g, 1))
+        singles.append((score(sessions)[0] - base_aq, _label(g)))
+    for gain, label in sorted(singles, reverse=True):
+        print(f"  {label:28} {gain:+.2f}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--generations", type=int, default=25)
+    ap.add_argument("--budget", type=int, default=30)
+    a = ap.parse_args()
+    search(a.seed, a.generations, a.budget)
+
+
+if __name__ == "__main__":
+    main()
