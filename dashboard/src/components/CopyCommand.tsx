@@ -10,13 +10,18 @@ const LABEL: Record<Status, string> = { idle: "Copy", copied: "Copied", manual: 
  * A shell command in a terminal-style block with a copy button. The Clipboard
  * API only exists on HTTPS and localhost, so a plain-HTTP deployment falls back
  * to execCommand; if that fails too, the command is left selected for Ctrl+C.
+ *
+ * `copyText`: what to copy when it differs from what is shown and is only
+ * known on click (the command with the team token in it). It has no
+ * execCommand fallback, since selecting the page would copy what is shown; a
+ * failure goes to `onCopyError` with the rejection's message, if any.
  */
 export function CopyCommand({
   command,
   prompt = true,
   copyLabel = "Copy command",
-  stacked = false,
-  onCopied,
+  copyText,
+  onCopyError,
   children,
 }: {
   command: string;
@@ -24,10 +29,8 @@ export function CopyCommand({
   prompt?: boolean;
   /** Accessible name of the copy button. */
   copyLabel?: string;
-  /** Put the buttons on their own row under the value, so extra ones never squeeze it. */
-  stacked?: boolean;
-  /** Called after a copy that worked. */
-  onCopied?: () => void;
+  copyText?: () => Promise<string>;
+  onCopyError?: (message: string | null) => void;
   /** Extra buttons after Copy, in the same style. */
   children?: React.ReactNode;
 }) {
@@ -47,7 +50,38 @@ export function CopyCommand({
     selection.addRange(range);
   }
 
+  function copied(): void {
+    setStatus("copied");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setStatus("idle"), 2000);
+  }
+
+  async function copyResolved(resolve: () => Promise<string>): Promise<void> {
+    setStatus("idle");
+    const text = resolve();
+    text.catch(() => {}); // read below; keeps an early clipboard failure from leaving it unhandled
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+        // A promise inside ClipboardItem keeps the click's permission across the fetch (Safari needs it).
+        const blob = text.then((t) => new Blob([t], { type: "text/plain" }));
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      } else {
+        await navigator.clipboard.writeText(await text);
+      }
+      copied();
+    } catch {
+      // Why the text could not be had (an expired session) says more than a clipboard error.
+      const reason = await text.then(
+        () => null,
+        (e: unknown) => (e instanceof Error ? e.message : null)
+      );
+      onCopyError?.(reason);
+    }
+  }
+
   async function copy(): Promise<void> {
+    if (copyText) return copyResolved(copyText);
     let ok = false;
     try {
       if (navigator.clipboard) {
@@ -62,13 +96,12 @@ export function CopyCommand({
       ok = document.execCommand?.("copy") ?? false;
     }
     setStatus(ok ? "copied" : "manual");
-    if (ok) onCopied?.();
     window.clearTimeout(timer.current);
     if (ok) timer.current = window.setTimeout(() => setStatus("idle"), 2000);
   }
 
   return (
-    <div className={stacked ? "gn-terminal gn-terminal-stacked" : "gn-terminal"}>
+    <div className="gn-terminal">
       {prompt && (
         <span className="gn-terminal-prompt" aria-hidden="true">
           $
@@ -117,7 +150,7 @@ function CopyIcon() {
   );
 }
 
-export function CheckIcon() {
+function CheckIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
       <path d="M3 8.5l3.25 3.25L13 5" strokeLinecap="round" strokeLinejoin="round" />

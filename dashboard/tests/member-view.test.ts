@@ -108,13 +108,33 @@ describe("canSeeProfile", () => {
 describe("uploadSignIn", () => {
   const member = { kind: "member" as const, email: "grace@example.com", person: null };
 
-  it("OIDC off: the manager reveals the team token, as before", () => {
-    expect(uploadSignIn({ kind: "manager" })).toEqual({ provider: null, token: "reveal" });
+  it("OIDC off: the manager's copied command carries the team token", () => {
+    expect(uploadSignIn({ kind: "manager" })).toEqual({ provider: null, token: "in-command" });
   });
 
-  it("OIDC on with TEAM_TOKEN: the manager signs in with the provider and can reveal the token", () => {
+  it("OIDC on with TEAM_TOKEN: the manager signs in with the provider, the command still carries the token", () => {
     oidcOn();
-    expect(uploadSignIn({ kind: "manager" })).toEqual({ provider: "Google", token: "reveal" });
+    expect(uploadSignIn({ kind: "manager" })).toEqual({ provider: "Google", token: "in-command" });
+  });
+
+  it("COPY_COMMAND_WITH_TOKEN=0: the manager copies the bare command and reveals the token apart, as before", () => {
+    process.env.COPY_COMMAND_WITH_TOKEN = "0";
+    try {
+      expect(uploadSignIn({ kind: "manager" })).toEqual({ provider: null, token: "reveal" });
+      oidcOn();
+      expect(uploadSignIn({ kind: "manager" })).toEqual({ provider: "Google", token: "reveal" });
+      expect(uploadSignIn(member)).toEqual({ provider: "Google", token: "ask-manager" });
+    } finally {
+      delete process.env.COPY_COMMAND_WITH_TOKEN;
+    }
+  });
+
+  it("any other COPY_COMMAND_WITH_TOKEN keeps the token in the command", () => {
+    for (const value of ["1", "", "yes"]) {
+      process.env.COPY_COMMAND_WITH_TOKEN = value;
+      expect(uploadSignIn({ kind: "manager" }).token).toBe("in-command");
+    }
+    delete process.env.COPY_COMMAND_WITH_TOKEN;
   });
 
   it("OIDC on with TEAM_TOKEN: a member is told to ask the manager, never shown it", () => {
@@ -170,28 +190,39 @@ describe("UploadSteps", () => {
     expect(html).not.toContain("Reveal");
   });
 
-  it("offers the manager the command with the token, in both places, without the token in the page", () => {
-    const signIn = { provider: null, token: "reveal" } as const;
+  it("gives the manager one Copy that carries the token, in both places, masked on the page", () => {
+    const signIn = { provider: null, token: "in-command" } as const;
     const page = render(signIn);
     const dialog = renderToStaticMarkup(UploadMetricsDialog({ command: "uvx gnomon-cli", signIn }));
     for (const html of [page, dialog]) {
-      expect(html).toContain('aria-label="Copy command"');
-      expect(html).toContain('aria-label="Copy command to share, with the team token"');
-      expect(html).toContain("Copy to share");
+      expect(html).toContain('aria-label="Copy command with the team token"');
+      expect(html).not.toContain('aria-label="Copy command"');
+      expect(html).toContain("--team-token=");
+      expect(html).toContain("••••••••");
       expect(html).toContain("Run this in a terminal, or share it with your team");
-      expect(html).toContain("so whoever runs it skips step 2");
+      expect(html).toContain("The copied command includes the team token. Share it only with your team.");
+      expect(html).toContain("Enter your name and email");
+      expect(html).toContain("already filled in");
+      expect(html).toContain("Reveal");
       expect(html).not.toContain(TEST_TEAM_TOKEN);
     }
   });
 
-  it("gives a member and a tokenless server only the plain copy", () => {
+  it("with the provider, the manager's sign-in step names it and keeps the token prefilled", () => {
+    const html = render({ provider: "Google", token: "in-command" });
+    expect(html).toContain("Sign in with Google");
+    expect(html).toContain("already filled in");
+  });
+
+  it("gives the manager with COPY_COMMAND_WITH_TOKEN=0, a member and a tokenless server only the bare command", () => {
     for (const signIn of [
+      { provider: null, token: "reveal" },
       { provider: "Google", token: "ask-manager" },
       { provider: "Google", token: "none" },
     ] as const) {
       const html = render(signIn);
       expect(html).toContain('aria-label="Copy command"');
-      expect(html).not.toContain("Copy to share");
+      expect(html).not.toContain("--team-token");
       expect(html).not.toContain("share it with your team");
     }
   });
@@ -315,7 +346,7 @@ describe("header links", () => {
     upsertPerson(db, "new@example.com", "New");
     expect(headerLinks(db, { kind: "manager" }, ORIGIN)).toEqual({
       myMetrics: null,
-      upload: { command: COMMAND, signIn: { provider: null, token: "reveal" } },
+      upload: { command: COMMAND, signIn: { provider: null, token: "in-command" } },
     });
     expect(headerLinks(db, { kind: "member", email: "new@example.com" }, ORIGIN).myMetrics).toBeNull();
   });
@@ -328,7 +359,7 @@ describe("header links", () => {
     oidcOn();
     process.env.OIDC_MANAGER_EMAILS = "ada@example.com";
     const db = getDb();
-    expect(headerLinks(db, { kind: "manager", email: "ada@example.com" }, ORIGIN).upload?.signIn).toEqual({ provider: "Google", token: "reveal" });
+    expect(headerLinks(db, { kind: "manager", email: "ada@example.com" }, ORIGIN).upload?.signIn).toEqual({ provider: "Google", token: "in-command" });
     expect(headerLinks(db, { kind: "member", email: "grace@example.com" }, ORIGIN).upload?.signIn).toEqual({ provider: "Google", token: "ask-manager" });
     delete process.env.TEAM_TOKEN;
     expect(headerLinks(db, { kind: "manager", email: "ada@example.com" }, ORIGIN).upload?.signIn).toEqual({ provider: "Google", token: "none" });

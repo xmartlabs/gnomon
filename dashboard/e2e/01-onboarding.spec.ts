@@ -16,7 +16,10 @@ test.describe("Flow 1 · a fresh deployment", () => {
     // ...pointed at this very server, as the browser reached it: never a
     // hard-coded localhost that only works on the operator's own machine.
     // Scoped to the page: the header's closed upload dialog carries the same command.
-    await expect(page.getByRole("main").locator("code")).toHaveText(`uvx gnomon-cli --dashboard-url=${EMPTY}`);
+    // The manager's copy carries the team token, masked on the page.
+    await expect(page.getByRole("main").locator("code").first()).toHaveText(
+      `uvx gnomon-cli --dashboard-url=${EMPTY} --team-token=••••••••`
+    );
 
     // No table, nothing pretending to have data.
     await expect(page.locator("table")).toHaveCount(0);
@@ -24,27 +27,11 @@ test.describe("Flow 1 · a fresh deployment", () => {
     await page.screenshot(shot("01-empty-state"));
   });
 
-  test("the command copies with one click", async ({ page, context }) => {
+  test("the command copies with one click, with the team token in it, without it ever showing", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: EMPTY });
     await page.goto(EMPTY);
 
-    const copy = page.getByRole("button", { name: "Copy command", exact: true });
-    await copy.click();
-    await expect(copy).toHaveText("Copied");
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-      `uvx gnomon-cli --dashboard-url=${EMPTY}`
-    );
-    // The command has no token in it: the manager is reminded whoever runs it needs one.
-    await expect(page.getByRole("main").getByRole("status")).toHaveText(
-      "Copied without the team token. Whoever runs it pastes the token in step 2."
-    );
-  });
-
-  test("the manager copies the command with the team token, without it ever showing", async ({ page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: EMPTY });
-    await page.goto(EMPTY);
-
-    const copy = page.getByRole("main").getByRole("button", { name: "Copy command to share, with the team token" });
+    const copy = page.getByRole("main").getByRole("button", { name: "Copy command with the team token" });
     await copy.click();
     await expect(copy).toHaveText("Copied");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(

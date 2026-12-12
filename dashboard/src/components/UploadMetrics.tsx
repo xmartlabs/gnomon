@@ -74,7 +74,7 @@ export function UploadMetricsDialog({ command, signIn }: { command: string; sign
             </span>
             <span className="gn-dialog-step-title">{runStepTitle(signIn)}</span>
             <div className="gn-dialog-step-body">
-              <RunCommand command={command} withToken={signIn.token === "reveal"} />
+              <RunCommand command={command} withToken={signIn.token === "in-command"} />
             </div>
           </li>
           <li>
