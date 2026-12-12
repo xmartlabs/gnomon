@@ -56,17 +56,17 @@ That gives corpus-level deltas only. For deltas per source, rerun the month comm
 
 ## Population evidence for a target
 
-Simulation shows what a change does to one corpus. Before moving a target, also check where people sit against it. Collect the uploaded `summary.json` payloads the dashboard stores (no transcripts) into one directory and run:
+Simulation shows what a change does to one corpus. Before moving a target, also check where people sit against it. Collect the uploaded `summary.json` payloads the dashboard stores (no transcripts) into one directory, one per person (the latest upload of each, so nobody counts twice), and run:
 
 ```bash
-python3 -I skills/metrics-research/scripts/calibration_kit.py <payload-dir>
+python3 skills/metrics-research/scripts/calibration_kit.py <payload-dir>
 ```
 
 It replays each payload with `gnomon.scoring.replay` and prints three tables:
 
-- **Population vs target**: p25, p50 and p75 of the signal each target is compared with, and how many people already clear it. Use it to set a target from real mass (for example the p40-50 the comment on `CONTEXT_INTELLIGENCE_TARGET` asks for) and to spot targets that everyone clears, which measure nothing.
+- **Population vs target**: p25, p50 and p75 of the signal each target is compared with, and how many people already clear it. The signals are the published values, rounded like the profile shows them, so someone just under a target can count as clearing it. Use it to set a target from real mass (for example the p40-50 the comment on `CONTEXT_INTELLIGENCE_TARGET` asks for) and to spot targets that everyone clears, which measure nothing.
 - **Sensitivity**: each target's share of the AQ variance when all targets move between x0.5 and x2 at once. Calibrate first the targets that move scores; the script prints the estimator's noise floor.
-- **Sampling noise**: each person's 95% AQ range from resampling their change sessions. A month-over-month change inside it is not evidence of a change in practice.
+- **Sampling noise**: each person's 95% AQ range from resampling their change sessions. Two months of the same practice can differ by about 1.4 times its width, so a smaller move is not evidence of a change in practice.
 
 How to read them, with example rows:
 
@@ -87,11 +87,11 @@ Noise floor: a target with no effect still shows about 1.2% ...
 The offload target moves everyone's AQ most, so it is the first to calibrate; the planning target sits near the noise floor for these people.
 
 ```text
-| person | AQ | 95% range    |
-| 1      | 85 | 84.1 to 85.3 |
+| payload    | AQ | 95% range    |
+| alice.json | 85 | 84.1 to 85.3 |
 ```
 
-Person 1's 85 could have come out anywhere from 84.1 to 85.3 with the same practice, so a move to 86 next month is not evidence of a change.
+This 85 could have come out anywhere from 84.1 to 85.3 with the same practice. Two months of the same practice differ by up to about 1.4 times that width (1.7 points here), so a move from 85 to 86 next month is not evidence of a change.
 
 Payloads that `replay` refuses are counted and skipped. Multi-source payloads replay as approximate: their per-person AQ is not exact, and replay returns no per-axis signals for them, so they count in tables 2 and 3 but not in table 1. The first line of the output says how many. The tables say where people are, not where they should be: the target is still the user's decision (class B).
 

@@ -1,6 +1,7 @@
 """Calibration evidence for gnomon's AQ targets, from uploaded summary.json payloads.
 
-Reads a directory of payloads (the summary.json files the dashboard already stores), replays
+Reads a directory of payloads (the summary.json files the dashboard already stores, one per
+person: the latest upload of each), replays
 each one with gnomon.scoring.replay, and prints three tables:
 
   1. Population: for each target, where people actually sit (p25/p50/p75) and how many are
@@ -14,7 +15,7 @@ each one with gnomon.scoring.replay, and prints three tables:
 It needs no transcripts and makes no network calls. Standard library only. Run it from a
 gnomon checkout, so the replay uses the formula under review:
 
-    python3 -I skills/metrics-research/scripts/calibration_kit.py <dir-with-payload-json-files> \
+    python3 skills/metrics-research/scripts/calibration_kit.py <dir-with-payload-json-files> \
         [--mc 600] [--boot 200]
 """
 import argparse, copy, glob, json, math, os, random, statistics, sys
@@ -128,17 +129,20 @@ def main():
     rng = random.Random(7)
     names = [t for t in list(TARGET_SIGNAL) + EXTRA_TARGETS if hasattr(aq, t)]
 
+    files = sorted(glob.glob(os.path.join(args.payload_dir, "*.json")))
+    if not files:
+        ap.error(f"no *.json files in {args.payload_dir}")
     people, refused = [], 0
-    for f in sorted(glob.glob(os.path.join(args.payload_dir, "*.json"))):
+    for f in files:
         try:
             with open(f) as fh:
                 payload = json.load(fh)
             raw, r = score(payload)
-        except (OSError, ValueError) as e:  # ReplayError and bad JSON are ValueErrors
-            print(f"skipped {os.path.basename(f)}: {e}", file=sys.stderr)
+        except Exception as e:  # one bad file must not lose the rest of the population
+            print(f"skipped {os.path.basename(f)}: {type(e).__name__}: {e}", file=sys.stderr)
             refused += 1
             continue
-        people.append({"payload": payload, "raw": raw, "aq": r["aq_0_100"], "sig": signals(r)})
+        people.append({"file": os.path.basename(f), "payload": payload, "raw": raw, "aq": r["aq_0_100"], "sig": signals(r)})
     without = sum(not p["sig"] for p in people)
     print(f"payloads replayed: {len(people)}  refused: {refused}  "
           f"multi-source (approximate AQ, no per-axis signals, left out of table 1): {without}")
@@ -181,13 +185,14 @@ def main():
 
     print(f"\n## 3. Sampling noise per person ({args.boot} resamples of change sessions)\n")
     widths = []
-    print("| person | AQ | 95% range |")
+    print("| payload | AQ | 95% range |")
     print("|---|---|---|")
-    for i, p in enumerate(people, 1):
+    for p in people:
         lo, hi = bootstrap(p["payload"], args.boot, rng)
         widths.append(hi - lo)
-        print(f"| {i} | {p['aq']} | {lo:.1f} to {hi:.1f} |")
-    print(f"\nmedian width: {statistics.median(widths):.1f} AQ points. It is a floor: only the three "
+        print(f"| {p['file']} | {p['aq']} | {lo:.1f} to {hi:.1f} |")
+    print(f"\nmedian width: {statistics.median(widths):.1f} AQ points. Two months of the same practice can "
+          "differ by about 1.4 times that width. It is a floor: only the three "
           "session-share terms are resampled, and they are treated as independent.")
 
 
