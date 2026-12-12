@@ -70,26 +70,25 @@ It replays each payload with `gnomon.scoring.replay` and prints three tables:
 
 How to read them, with example rows:
 
-```text
-| target                         | value | signal                    | n  | p25  | p50   | p75  | at or past target |
-| ORCHESTRATION_FREQUENCY_TARGET | 0.78  | Orchestration / frequency | 5  | 0.49 | 0.562 | 0.75 | 1/5               |
-| CONTEXT_INTELLIGENCE_TARGET    | 0.6   | Context Intelligence / coverage | 5 | 0.99 | 0.99 | 0.99 | 5/5           |
-```
+| target | value | signal | n | p25 | p50 | p75 | at or past target |
+|---|---|---|---|---|---|---|---|
+| ORCHESTRATION_FREQUENCY_TARGET | 0.78 | Orchestration / frequency | 5 | 0.49 | 0.562 | 0.75 | 1/5 |
+| CONTEXT_INTELLIGENCE_TARGET | 0.6 | Context Intelligence / coverage | 5 | 0.99 | 0.99 | 0.99 | 5/5 |
 
 Half the people delegate in 56% of their orchestratable sessions and one in five reaches 78%, so the target sits above most of them. Everyone clears 60% Context Intelligence, so that target separates no one.
 
-```text
-| OFFLOAD_SHARE_TARGET     | 26.8% | 5/5 |
-| PLANNING_PRACTICE_TARGET |  2.3% | 0/5 |
-Noise floor: a target with no effect still shows about 1.2% ...
-```
+| target | mean share of AQ variance | in a person's top 3 |
+|---|---|---|
+| OFFLOAD_SHARE_TARGET | 26.8% | 5/5 |
+| PLANNING_PRACTICE_TARGET | 2.3% | 0/5 |
+
+The printed noise floor here is about 1.2% at 600 draws: a target with no effect still shows that much.
 
 The offload target moves everyone's AQ most, so it is the first to calibrate; the planning target sits near the noise floor for these people.
 
-```text
-| payload    | AQ | 95% range    |
+| payload | AQ | 95% range |
+|---|---|---|
 | alice.json | 85 | 84.1 to 85.3 |
-```
 
 This 85 could have come out anywhere from 84.1 to 85.3 with the same practice. Two months of the same practice differ by up to about 1.4 times that width (1.7 points here), so a move from 85 to 86 next month is not evidence of a change.
 
