@@ -1,24 +1,36 @@
 import { NextResponse } from "next/server";
-import { checkTeamToken, issueTokens, isLoopbackRedirect } from "@/lib/auth";
-import { getDb, upsertPerson, uploadedMonths } from "@/lib/db";
-import { uploadHistory } from "@/lib/history";
+import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured } from "@/lib/auth";
+import { backToCli, backToCliForm, cliTokens } from "@/lib/cli-callback";
+import { OIDC_FLOW_COOKIE, OIDC_FLOW_MAX_AGE_S, OIDC_FLOW_PATH, startSignIn } from "@/lib/oidc";
+import { oidcState } from "@/lib/oidc-config";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
+import { cliAuthErrorMessage } from "@/lib/session";
 
 /**
  * Signs the CLI in with TEAM_TOKEN plus a name and email. The browser form gets
  * a redirect to the CLI's loopback callback. A CLI that already holds the token
  * (`gnomon --team-token`) asks with `Accept: application/json` instead, and
  * gets the same tokens and history as JSON, without a browser or a callback.
- * Both share one failed-attempt budget.
+ * Both share one failed-attempt budget. With OIDC on the provider signs the
+ * CLI in through the browser instead, and the JSON sign-in is refused.
  */
 export async function POST(req: Request): Promise<Response> {
   const ip = clientIp(req);
   const wantsJson = (req.headers.get("accept") ?? "").includes("application/json");
   const now = Date.now();
+  const oidc = oidcState();
+
+  // Half-configured OIDC: no sign-in at all. Falling back to the typed-email
+  // form would reopen the impersonation OIDC is there to close. The page
+  // renders no form in this state, so only a hand-made request gets here.
+  if (oidc.mode === "misconfigured") {
+    return NextResponse.json({ error: "sign-in is not configured" }, { status: 503 });
+  }
+  const askToken = oidc.mode === "off" || teamTokenConfigured();
 
   // Shed throttled callers before reading or parsing the body — that traffic is
   // exactly what the throttle exists to stop paying for.
-  if (isRateLimited("team-token", ip, now)) {
+  if (askToken && isRateLimited("team-token", ip, now)) {
     // Never log the submitted token — only the outcome and source.
     console.warn(`[cli-auth] rate-limited failed auth from ${ip}`);
     return NextResponse.json({ error: "too many attempts, try again later" }, { status: 429 });
@@ -26,9 +38,6 @@ export async function POST(req: Request): Promise<Response> {
 
   const form = new URLSearchParams(await req.text());
   const teamToken = form.get("team_token") ?? "";
-  const name = (form.get("name") ?? "").trim();
-  // Case is normalized by upsertPerson, which owns person identity.
-  const email = (form.get("email") ?? "").trim();
   const redirectUri = form.get("redirect_uri") ?? "";
   // Coerce the request field here; the hard [1,12] cap stays in issueTokens.
   const requested = Number(form.get("count"));
@@ -43,35 +52,57 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  // Relative on purpose: the standalone server binds 0.0.0.0, and behind a
-  // platform proxy req.url carries that address, not the host the browser used.
-  const backToForm = (error: string, status: number) => {
-    if (wantsJson) return NextResponse.json({ error }, { status });
-    const back = new URLSearchParams({ error, redirect_uri: redirectUri, count: String(count) });
-    return new NextResponse(null, { status: 303, headers: { Location: `/cli-auth?${back}` } });
-  };
+  // JSON answers the CLI directly; the browser form goes back to /cli-auth.
+  const refuse = (code: string, status: number) =>
+    wantsJson
+      ? NextResponse.json({ error: cliAuthErrorMessage(code) ?? code }, { status })
+      : backToCliForm(code, redirectUri, count);
 
-  if (!checkTeamToken(teamToken)) {
-    recordFail("team-token", ip, now);
-    console.warn(`[cli-auth] invalid team token from ${ip}`);
-    return backToForm("Invalid team token", 401);
+  // A typed name and email prove nothing; with OIDC on only the provider says
+  // who uploads, and that needs the browser. Refused before the token check,
+  // so it spends none of the failed-attempt budget.
+  if (wantsJson && oidc.mode === "on") {
+    return NextResponse.json(
+      {
+        error: `This dashboard signs in with ${oidc.settings.providerName}. Run gnomon without --name and --email to sign in in the browser.`,
+      },
+      { status: 409 }
+    );
   }
-  if (!name || !/.+@.+\..+/.test(email)) return backToForm("Name and a valid email are required", 400);
+
+  if (askToken) {
+    if (!checkTeamToken(teamToken)) {
+      recordFail("team-token", ip, now);
+      console.warn(`[cli-auth] invalid team token from ${ip}`);
+      return refuse("token", 401);
+    }
+  }
+
+  if (oidc.mode === "on") {
+    if (askToken) clearFails("team-token", ip);
+    let started: Awaited<ReturnType<typeof startSignIn>>;
+    try {
+      started = await startSignIn(oidc.settings, { purpose: "cli", redirectUri, count });
+    } catch (err) {
+      console.warn(`[cli-auth] provider unavailable: ${(err as Error).name}`);
+      return backToCliForm("provider", redirectUri, count);
+    }
+    const res = new NextResponse(null, { status: 303, headers: { Location: started.location.toString() } });
+    res.cookies.set(OIDC_FLOW_COOKIE, started.flowCookie, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: oidc.settings.publicUrl.startsWith("https:"),
+      path: OIDC_FLOW_PATH,
+      maxAge: OIDC_FLOW_MAX_AGE_S,
+    });
+    return res;
+  }
+
+  const name = (form.get("name") ?? "").trim();
+  const email = (form.get("email") ?? "").trim();
+  if (!name || !/.+@.+\..+/.test(email)) return refuse("identity", 400);
   clearFails("team-token", ip);
 
-  const db = getDb();
-  const person = upsertPerson(db, email, name);
-  const tokens = await issueTokens(person, count);
-  // `uploaded` is the legacy alias; `uploaded_history` is the current contract
-  // generation the CLI prefers (gnomon/upload/mirdash.py:_history_from_query).
-  // Emitting only the alias makes the CLI fall back to its pre-contract planner.
-  const uploaded = uploadedMonths(db, person.id);
-  const history = { outcome: "valid", months: uploadHistory(db, person.id) };
-  if (wantsJson) return NextResponse.json({ tokens, uploaded, uploaded_history: history });
-
-  const dest = new URL(redirectUri);
-  dest.searchParams.set("tokens", JSON.stringify(tokens));
-  dest.searchParams.set("uploaded", JSON.stringify(uploaded));
-  dest.searchParams.set("uploaded_history", JSON.stringify(history));
-  return NextResponse.redirect(dest, 302);
+  if (wantsJson) return NextResponse.json(await cliTokens({ email, name }, count));
+  return backToCli(redirectUri, { email, name }, count);
 }

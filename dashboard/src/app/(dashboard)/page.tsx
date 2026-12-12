@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { getDb } from "@/lib/db";
-import { requireViewer } from "@/lib/viewer";
+import { memberHome, requireViewer, uploadSignIn, type UploadSignIn } from "@/lib/viewer";
+import { redirect } from "next/navigation";
 import { buildTeamOverview, type TeamOverview } from "@/lib/metrics";
 import { coachEnabled } from "@/lib/coach";
 import { fmtTokens, fmtUsd, fmtMonthLabel, fmtMonthShort } from "@/lib/format";
@@ -32,9 +33,39 @@ export default async function TeamDashboardPage({
 }: {
   searchParams: Promise<{ month?: string }>;
 }) {
-  await requireViewer();
+  const viewer = await requireViewer({ members: true });
   const { month } = await searchParams;
   const db = getDb();
+  const signIn = uploadSignIn(viewer);
+
+  // The team board is the manager's. A member lands on their own latest
+  // month, or on the upload guide before their first one.
+  if (viewer.kind === "member") {
+    const home = viewer.person && memberHome(db, viewer.person.id, month);
+    if (home) redirect(home);
+    return (
+      <Hero
+        fill
+        copy={
+          <>
+            <HeroTitle>Your metrics</HeroTitle>
+            <HeroLead>
+              You have not uploaded a month yet. Upload one from the command line and your profile fills in here.
+            </HeroLead>
+          </>
+        }
+        aside={
+          <FirstUploadCard
+            title="Upload your first month"
+            command={uploadCommand(publicOrigin(await headers()))}
+            signIn={signIn}
+            forSelf
+          />
+        }
+      />
+    );
+  }
+
   const o = buildTeamOverview(db, month);
   const coachOn = coachEnabled();
   const monthLabel = o.currentMonth ? fmtMonthLabel(o.currentMonth) : "—";
@@ -55,7 +86,7 @@ export default async function TeamDashboardPage({
             </HeroLead>
           </>
         }
-        aside={<FirstUploadCard title="Upload the first month" command={uploadCommand(publicOrigin(await headers()))} />}
+        aside={<FirstUploadCard title="Upload the first month" command={uploadCommand(publicOrigin(await headers()))} signIn={signIn} />}
       />
     );
   }
@@ -82,7 +113,7 @@ export default async function TeamDashboardPage({
             )}
           </>
         }
-        aside={<FirstUploadCard title={`Upload ${monthLabel}`} command={uploadCommand(publicOrigin(await headers()))} />}
+        aside={<FirstUploadCard title={`Upload ${monthLabel}`} command={uploadCommand(publicOrigin(await headers()))} signIn={signIn} />}
       />
     );
   }
@@ -183,11 +214,21 @@ function Body({ children }: { children: React.ReactNode }) {
 }
 
 /** The hero's lifted card on an empty board: the steps that fill it. */
-function FirstUploadCard({ title, command }: { title: string; command: string }) {
+function FirstUploadCard({
+  title,
+  command,
+  signIn,
+  forSelf,
+}: {
+  title: string;
+  command: string;
+  signIn: UploadSignIn;
+  forSelf?: boolean;
+}) {
   return (
     <Card padding={9} style={{ borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-hero)" }}>
       <h2 style={{ margin: "0 0 var(--space-8)", font: "var(--type-title-md)", letterSpacing: "var(--tracking-title)" }}>{title}</h2>
-      <UploadSteps command={command} />
+      <UploadSteps command={command} signIn={signIn} forSelf={forSelf} />
     </Card>
   );
 }

@@ -15,7 +15,8 @@ test.describe("Flow 1 · a fresh deployment", () => {
     await expect(page.getByText("Nobody has uploaded sessions yet.")).toBeVisible();
     // ...pointed at this very server, as the browser reached it: never a
     // hard-coded localhost that only works on the operator's own machine.
-    await expect(page.locator("code")).toHaveText(`uvx gnomon-cli --dashboard-url=${EMPTY}`);
+    // Scoped to the page: the header's closed upload dialog carries the same command.
+    await expect(page.getByRole("main").locator("code")).toHaveText(`uvx gnomon-cli --dashboard-url=${EMPTY}`);
 
     // No table, nothing pretending to have data.
     await expect(page.locator("table")).toHaveCount(0);

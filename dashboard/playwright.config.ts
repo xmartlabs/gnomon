@@ -5,6 +5,9 @@ import path from "node:path";
 // and the rest of the suite needs a seeded one.
 export const SEEDED = "http://127.0.0.1:3210";
 export const EMPTY = "http://127.0.0.1:3211";
+/** The seeded data again, with OIDC on and no TEAM_TOKEN, against e2e/mock-oidc.mjs. */
+export const OIDC = "http://127.0.0.1:3212";
+export const MOCK_IDP = "http://127.0.0.1:3299";
 
 const RUN_DIR = path.join(process.cwd(), "test-results", "run");
 /** The signed-in browser state every flow starts from (written by e2e/auth.setup.ts). */
@@ -56,6 +59,30 @@ export default defineConfig({
       timeout: 60_000,
       reuseExistingServer: false,
       env: env("empty.db", "3211"),
+    },
+    {
+      command: "node e2e/mock-oidc.mjs",
+      url: `${MOCK_IDP}/.well-known/openid-configuration`,
+      timeout: 30_000,
+      reuseExistingServer: false,
+      env: { MOCK_OIDC_PORT: "3299", MOCK_OIDC_CLIENT_ID: "e2e-client", MOCK_OIDC_CLIENT_SECRET: "e2e-client-secret" },
+    },
+    {
+      command: "node .next/standalone/server.js",
+      url: OIDC,
+      timeout: 60_000,
+      reuseExistingServer: false,
+      env: {
+        ...env("oidc.db", "3212"),
+        // OIDC on, TEAM_TOKEN off: the provider alone proves who uploads.
+        TEAM_TOKEN: "",
+        OIDC_ISSUER: MOCK_IDP,
+        OIDC_CLIENT_ID: "e2e-client",
+        OIDC_CLIENT_SECRET: "e2e-client-secret",
+        OIDC_ALLOWED_DOMAINS: "example.com",
+        OIDC_PROVIDER_NAME: "Mock IdP",
+        PUBLIC_URL: OIDC,
+      },
     },
   ],
 });

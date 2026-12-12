@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkDashboardKey, dashboardKey } from "@/lib/auth";
+import { requestIsHttps } from "@/lib/public-origin";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
 import { SESSION_COOKIE, SESSION_MAX_AGE_S, issueViewerSession, safeNext } from "@/lib/session";
 
@@ -44,7 +45,7 @@ export async function POST(req: Request): Promise<Response> {
     sameSite: "lax",
     // Platform proxies terminate TLS, so the scheme the browser used arrives
     // as a header. Spoofing it only makes the spoofer's own cookie stricter.
-    secure: req.headers.get("x-forwarded-proto") === "https" || new URL(req.url).protocol === "https:",
+    secure: requestIsHttps(req),
     path: "/",
     maxAge: SESSION_MAX_AGE_S,
   });

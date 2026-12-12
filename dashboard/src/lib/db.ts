@@ -126,6 +126,12 @@ export function getPerson(db: Db, id: number) {
     .get(id) as { id: number; email: string; name: string } | undefined;
 }
 
+/** The person behind an email, matched the way upsertPerson stores it. */
+export function getPersonByEmail(db: Db, email: string) {
+  return db.prepare(`SELECT id, email, name FROM people WHERE email = ?`)
+    .get(email.trim().toLowerCase()) as { id: number; email: string; name: string } | undefined;
+}
+
 export function listPeople(db: Db) {
   return db.prepare(`SELECT id, email, name FROM people ORDER BY name`)
     .all() as { id: number; email: string; name: string }[];

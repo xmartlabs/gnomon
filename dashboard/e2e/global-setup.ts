@@ -15,9 +15,13 @@ export default function globalSetup() {
   const runDir = path.join(cwd, "test-results", "run");
   fs.mkdirSync(runDir, { recursive: true });
 
-  execFileSync("pnpm", ["seed"], {
-    cwd,
-    stdio: "inherit",
-    env: { ...process.env, GNOMON_DB_PATH: path.join(runDir, "seeded.db") },
-  });
+  // The OIDC server gets its own copy of the same data, so its sign-ins and
+  // uploads never touch what the other flows assert on.
+  for (const db of ["seeded.db", "oidc.db"]) {
+    execFileSync("pnpm", ["seed"], {
+      cwd,
+      stdio: "inherit",
+      env: { ...process.env, GNOMON_DB_PATH: path.join(runDir, db) },
+    });
+  }
 }

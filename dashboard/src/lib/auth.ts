@@ -15,6 +15,15 @@ function secretMatches(input: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+/**
+ * Whether the CLI sign-in asks for TEAM_TOKEN. Always with OIDC off (the
+ * entrypoint refuses to start without it); optional with OIDC on, where the
+ * provider proves who uploads and the token only narrows who may.
+ */
+export function teamTokenConfigured(): boolean {
+  return (process.env.TEAM_TOKEN ?? "") !== "";
+}
+
 /** TEAM_TOKEN authorizes uploads from the CLI; it does not open the pages. */
 export function checkTeamToken(input: string): boolean {
   return secretMatches(input, process.env.TEAM_TOKEN ?? "");

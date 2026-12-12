@@ -61,20 +61,52 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
           MAX_INGEST_BYTES: ${{ secrets.MAX_INGEST_BYTES }}
+          OIDC_ISSUER: ${{ secrets.OIDC_ISSUER }}
+          OIDC_CLIENT_ID: ${{ secrets.OIDC_CLIENT_ID }}
+          OIDC_CLIENT_SECRET: ${{ secrets.OIDC_CLIENT_SECRET }}
+          OIDC_ALLOWED_DOMAINS: ${{ secrets.OIDC_ALLOWED_DOMAINS }}
+          PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
+          OIDC_PROVIDER_NAME: ${{ secrets.OIDC_PROVIDER_NAME }}
+          OIDC_MANAGER_EMAILS: ${{ secrets.OIDC_MANAGER_EMAILS }}
         run: |
-          if [ -z "$TEAM_TOKEN" ]; then
-            echo "::error::TEAM_TOKEN secret is unset — the container refuses to boot without it."
+          # The container's own boot rules (scripts/docker-entrypoint.sh),
+          # checked here so a bad secret set fails the run, not the box.
+          oidc_set=""
+          oidc_missing=""
+          for key in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL; do
+            # Blank counts as unset, as in the app and the entrypoint.
+            if [[ "${!key}" =~ [^[:space:]] ]]; then oidc_set=1; else oidc_missing="$oidc_missing $key"; fi
+          done
+          if [ -n "$oidc_set" ] && [ -n "$oidc_missing" ]; then
+            echo "::error::OIDC is partially configured — missing secrets:$oidc_missing. Set all of them, or none."
             exit 1
           fi
-          # Not fatal: uploads still work, and the dashboard fails closed.
+          if [ -n "$oidc_set" ]; then
+            oidc_invalid=""
+            [[ "$OIDC_ISSUER" =~ ^[[:space:]]*https?://[^[:space:]]+[[:space:]]*$ ]] || oidc_invalid="$oidc_invalid OIDC_ISSUER"
+            # An origin: scheme and host, at most a trailing slash.
+            [[ "$PUBLIC_URL" =~ ^[[:space:]]*https?://[^/?#[:space:]]+/?[[:space:]]*$ ]] || oidc_invalid="$oidc_invalid PUBLIC_URL"
+            [[ "$OIDC_ALLOWED_DOMAINS" =~ [^,[:space:]] ]] || oidc_invalid="$oidc_invalid OIDC_ALLOWED_DOMAINS"
+            if [ -n "$oidc_invalid" ]; then
+              echo "::error::OIDC is misconfigured — invalid secrets:$oidc_invalid."
+              exit 1
+            fi
+          fi
+          if [ -z "$oidc_set" ] && [ -z "$TEAM_TOKEN" ]; then
+            echo "::error::TEAM_TOKEN secret is unset — without OIDC the container refuses to boot without it."
+            exit 1
+          fi
+          # Not fatal: uploads still work, the key form fails closed, and
+          # OIDC_MANAGER_EMAILS can still open the team view.
           if [ -z "$DASHBOARD_KEY" ] || [ "$DASHBOARD_KEY" = "$TEAM_TOKEN" ]; then
-            echo "::warning::DASHBOARD_KEY secret is unset or equal to TEAM_TOKEN — the dashboard pages will stay closed until it is set to a different value."
+            echo "::warning::DASHBOARD_KEY secret is unset or equal to TEAM_TOKEN — the dashboard key sign-in stays closed until it is set to a different value; only emails in OIDC_MANAGER_EMAILS, with OIDC on, can see the whole team."
           fi
           umask 077
           : > app.env
           # Only non-empty values are written: an unset optional key must read
           # as unset, not as an empty string the app has to defend against.
-          for key in TEAM_TOKEN DASHBOARD_KEY JWT_SECRET LLM_API_KEY LLM_MODEL MAX_INGEST_BYTES; do
+          for key in TEAM_TOKEN DASHBOARD_KEY JWT_SECRET LLM_API_KEY LLM_MODEL MAX_INGEST_BYTES \
+            OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL OIDC_PROVIDER_NAME OIDC_MANAGER_EMAILS; do
             value="${!key}"
             [ -n "$value" ] || continue
             printf '%s=%s\n' "$key" "$value" >> app.env

@@ -1,9 +1,25 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { publicOrigin, uploadCommand } from "@/lib/public-origin";
 
 const h = (entries: Record<string, string>) => new Headers(entries);
 
 describe("publicOrigin", () => {
+  afterEach(() => {
+    delete process.env.PUBLIC_URL;
+  });
+
+  it("takes PUBLIC_URL over any header, so a forged Host cannot reach the command", () => {
+    process.env.PUBLIC_URL = "https://gnomon.example.com/";
+    expect(publicOrigin(h({ host: "attacker.example", "x-forwarded-host": "attacker.example" }))).toBe("https://gnomon.example.com");
+  });
+
+  it("ignores a PUBLIC_URL that is not a bare http(s) origin", () => {
+    for (const bad of ["ftp://gnomon.example.com", "not a url", "https://gnomon.example.com/base", ""]) {
+      process.env.PUBLIC_URL = bad;
+      expect(publicOrigin(h({ host: "127.0.0.1:3211" }))).toBe("http://127.0.0.1:3211");
+    }
+  });
+
   it("uses the host the browser asked for", () => {
     expect(publicOrigin(h({ host: "127.0.0.1:3211" }))).toBe("http://127.0.0.1:3211");
   });

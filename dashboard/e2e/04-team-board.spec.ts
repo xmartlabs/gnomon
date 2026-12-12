@@ -26,6 +26,48 @@ test.describe("Flow 4 · reading the team board", () => {
     await page.screenshot(shot("04-board-default"));
   });
 
+  test("the header's Upload metrics opens the command and the team token step, on the page's colours", async ({ page }) => {
+    await page.goto(SEEDED);
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await page.getByRole("button", { name: "Upload metrics" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Upload your metrics" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("code").first()).toHaveText(`uvx gnomon-cli --dashboard-url=${SEEDED}`);
+    // Rendered outside the dark header band: a white card in the light theme.
+    expect(await dialog.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
+
+    // The manager reveals the team token on click; it is not in the page before.
+    expect(await page.content()).not.toContain("e2e-team-token");
+    await dialog.getByRole("button", { name: "Reveal team token" }).click();
+    await expect(dialog.getByText("e2e-team-token")).toBeVisible();
+    await page.screenshot(shot("04-upload-dialog"));
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  });
+
+  test("the upload dialog animates open, and does not move for someone who asked for less motion", async ({ page }) => {
+    const animations = async () => {
+      await page.goto(SEEDED);
+      await page.getByRole("button", { name: "Upload metrics" }).click();
+      const dialog = page.getByRole("dialog", { name: "Upload your metrics" });
+      await expect(dialog).toBeVisible();
+      return dialog.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el, "::backdrop").animationName]);
+    };
+    expect(await animations()).toEqual(["gn-dialog-in", "gn-fade-in"]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await animations()).toEqual(["none", "none"]);
+  });
+
+  test("Sign out ends the session: back on /login, and the board asks to sign in again", async ({ page }) => {
+    await page.goto(SEEDED);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goto(SEEDED);
+    await expect(page).toHaveURL(/\/login\?next=/);
+  });
+
   test("a person with no previous window shows 'no data', never a false zero or a red decline", async ({ page }) => {
     await page.goto(SEEDED);
     const row = page.getByRole("button", { name: /Katherine J\./ });

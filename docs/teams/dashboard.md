@@ -74,6 +74,8 @@ uvx gnomon-cli --dashboard-url=https://your-server.example.com --name="Grace Hop
 
 Each flag beats its environment variable. With all three set, `gnomon` signs in and uploads without opening a browser, which also works on a headless machine or in CI. With only the team token, it opens the usual form with the token already filled in, and you type your name and email.
 
+This is for a dashboard without OIDC. With [sign-in with your company account](#signing-in-with-your-company-account) on, a typed name and email prove nothing, so the dashboard refuses this sign-in and `gnomon` reports why: run it without `--name` and `--email`, and sign in in the browser.
+
 Prefer the environment variable for the token: a flag stays in your shell history. A prefilled form carries the token in its URL (`/cli-auth?team_token=...`), so it also reaches your browser history and the server's request logs. `TEAM_TOKEN` only uploads, but anyone holding it can upload under any name, so rotate it if it leaks.
 
 After an upload, the CLI opens a confirmation page that anyone can see. It shows no metrics; its link to your profile asks for `DASHBOARD_KEY`.
@@ -101,8 +103,15 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 
 | Variable | Required | What it does |
 |----------|----------|--------------|
-| `TEAM_TOKEN` | Yes | Shared secret your team enters in the CLI to upload. It does not open the dashboard. The container won't start without it |
-| `DASHBOARD_KEY` | Yes, to read the dashboard | The only secret that opens the dashboard, which shows every person's metrics. Give it only to whoever should see the whole team. Unset, empty or equal to `TEAM_TOKEN`, the dashboard stays closed; uploads keep working |
+| `TEAM_TOKEN` | Yes, unless OIDC is on | Shared secret your team enters in the CLI to upload. It does not open the dashboard. Without OIDC the container won't start without it; with OIDC it is optional, and when unset nobody is asked for it |
+| `DASHBOARD_KEY` | Yes, to read the dashboard, unless OIDC is on with `OIDC_MANAGER_EMAILS` set | The secret that opens the dashboard on every person's metrics. Give it only to whoever should see the whole team. Unset, empty or equal to `TEAM_TOKEN`, the key sign-in stays closed and only `OIDC_MANAGER_EMAILS` can see the team; uploads keep working |
+| `OIDC_ISSUER` | No, see [Signing in with your company account](#signing-in-with-your-company-account) | Your identity provider's issuer URL, e.g. `https://accounts.google.com` |
+| `OIDC_CLIENT_ID` | With OIDC | The client you registered with the provider |
+| `OIDC_CLIENT_SECRET` | With OIDC | That client's secret |
+| `OIDC_ALLOWED_DOMAINS` | With OIDC | Comma-separated email domains allowed to sign in, e.g. `example.com`. Matched exactly: subdomains are not included |
+| `PUBLIC_URL` | With OIDC | The dashboard's public address, e.g. `https://gnomon.example.com`. The provider sends people back to `PUBLIC_URL/api/oidc/callback`, and the upload command the pages show points at it rather than at the address the request came in on |
+| `OIDC_MANAGER_EMAILS` | No | Comma-separated emails that see the whole team after signing in with the provider, e.g. `ana@example.com,bo@example.com`. Matched exactly, ignoring case. Each must also be on an allowed domain |
+| `OIDC_PROVIDER_NAME` | No | The button label: "Sign in with *Google*". Defaults to "your company account" |
 | `JWT_SECRET` | No | Signing secret for the short-lived upload tokens. When unset, one is generated on first boot and kept in the data volume. Set it only if you run more than one replica |
 | `TRUST_PROXY` | No | Set to `1` only when a reverse proxy sits in front of the container and the port is unreachable any other way. Left unset, sign-in throttling can't be bypassed by faking `x-forwarded-for` |
 | `LLM_API_KEY` | No | An Anthropic API key. Turns on the AI coach: short written suggestions on each profile and for the team. Without it the coach is hidden, and a coach failure never breaks a page |
@@ -141,15 +150,62 @@ One person's profile for one month, with links to their previous and next months
 
 ## Signing in to the dashboard
 
-Reading the dashboard needs `DASHBOARD_KEY`, a secret separate from the `TEAM_TOKEN` your team uploads with. Everyone who uploads has `TEAM_TOKEN`; only whoever should see the whole team gets `DASHBOARD_KEY`. The first visit opens a sign-in page, and the browser then keeps a session for 30 days.
+Seeing the whole team needs `DASHBOARD_KEY`, a secret separate from the `TEAM_TOKEN` your team uploads with, or, with OIDC on, signing in under an email listed in `OIDC_MANAGER_EMAILS`. Everyone who uploads has `TEAM_TOKEN`; only whoever should see the whole team gets `DASHBOARD_KEY`. The first visit opens a sign-in page, and the browser then keeps a session for 30 days.
 
-Changing `DASHBOARD_KEY` signs every browser out at once. Changing `TEAM_TOKEN` signs nobody out of the dashboard; rotate it when someone leaves the team, and the CLI asks for the new one at its next sign-in.
+"Sign out" in the header ends the session in that browser. Sessions are signed cookies, not server records, so ending them everywhere still takes a key change: changing `DASHBOARD_KEY` signs every browser out at once. Changing `TEAM_TOKEN` signs nobody out of the dashboard; rotate it when someone leaves the team, and the CLI asks for the new one at its next sign-in.
 
-The dashboard stays closed while `DASHBOARD_KEY` is unset, empty or equal to `TEAM_TOKEN`: an equal key would let everyone who uploads read everyone else's metrics again. Teammates cannot see their own profile on the dashboard yet; they read their results in the CLI and in the `profile.html` each run writes.
+The key form stays closed while `DASHBOARD_KEY` is unset, empty or equal to `TEAM_TOKEN`: an equal key would let everyone who uploads read everyone else's metrics again. Without OIDC, teammates cannot see their own profile on the dashboard; they read their results in the CLI and in the `profile.html` each run writes. So that they still know how to upload, `/login` shows the upload command for this server under the key form, with a reminder to ask the manager for the team token (never the token itself). With OIDC on, that hint is gone: teammates sign in and find the command behind "Upload metrics" in the header.
 
-While nobody has uploaded yet, the dashboard shows the upload steps with a **Reveal** button for `TEAM_TOKEN`, so whoever holds the dashboard key can paste it into the CLI sign-in or pass it to the team. The token is fetched only on that click, never written into the page, and hides itself again after 30 seconds. This means a browser session can recover `TEAM_TOKEN`: if a laptop with a session is lost, rotate `DASHBOARD_KEY`, which signs that browser out, and `TEAM_TOKEN`.
+While nobody has uploaded yet, the dashboard shows the upload steps with a **Reveal** button for `TEAM_TOKEN`, so whoever holds the dashboard key can paste it into the CLI sign-in or pass it to the team. The token is fetched only on that click, never written into the page, and hides itself again after 30 seconds. This means a browser session can recover `TEAM_TOKEN`: if a laptop with a session is lost, rotate `DASHBOARD_KEY`, which signs that browser out, and `TEAM_TOKEN`. A manager signed in with the provider is signed out by removing their email from `OIDC_MANAGER_EMAILS` instead: rotating the key does not touch that session.
 
-`DASHBOARD_KEY` is still one shared secret, and an upload does not prove who sent it, so a private network is still the safer place for the dashboard when you can choose. `/api/health` needs no sign-in and answers only whether the database opens; deploy health checks use it.
+`DASHBOARD_KEY` is still one shared secret, and without OIDC an upload does not prove who sent it, so a private network is still the safer place for the dashboard when you can choose. `/api/health` needs no sign-in and answers only whether the database opens; deploy health checks use it.
+
+## Signing in with your company account
+
+Turn on OpenID Connect (OIDC) and your identity provider (Google Workspace, Okta, Keycloak, Auth0, Microsoft Entra and others) proves who everyone is:
+
+- **Uploads carry a proven identity.** The CLI sign-in no longer asks for a name and email; the person signs in with the provider, and the upload is filed under the email the provider verified. Nobody can upload as somebody else.
+- **Each teammate sees their own metrics.** On `/login`, "Sign in with …" opens the dashboard on the person's own latest month. Other people's profiles and the team page are not found for them. Signing in does not add anyone to the team page; their first upload does.
+- **Managers can sign in with their own account.** List their emails in `OIDC_MANAGER_EMAILS` and, signed in with the provider, they see everyone, as the `DASHBOARD_KEY` holder does. The list is checked on every page load, so removing an email takes the team view away right away. `DASHBOARD_KEY` keeps working and stays optional: keep it for a dashboard without OIDC, or as a way in when the provider is down.
+- **`TEAM_TOKEN` becomes optional.** Set, the CLI asks for it and the provider sign-in, so only people you gave it to can upload, and only the manager can reveal it. Unset, the provider alone decides, and no page mentions a team token.
+
+To turn it on:
+
+1. Register a web application (a confidential client) with your provider. Its redirect URI is `PUBLIC_URL/api/oidc/callback`, for example `https://gnomon.example.com/api/oidc/callback`.
+2. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS` and `PUBLIC_URL`, and optionally `OIDC_PROVIDER_NAME` and `OIDC_MANAGER_EMAILS`.
+3. Restart the container.
+
+All five are needed. With only some of them set the container refuses to start and names the missing ones, rather than quietly falling back to the typed-email sign-in.
+
+`OIDC_ALLOWED_DOMAINS` is what keeps out personal accounts: someone who picks their own Gmail account by mistake is refused. The provider must also mark the email as verified. Google, Okta, Keycloak and Auth0 do; on Microsoft Entra, add the `email_verified` optional claim to the app registration, or every sign-in is refused.
+
+### Example: Google Workspace
+
+1. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials), set the OAuth consent screen to **Internal**, so only accounts in your Workspace can sign in.
+2. Create an **OAuth client ID** of type **Web application**, and add `PUBLIC_URL/api/oidc/callback` under **Authorized redirect URIs**. A change there can take a few minutes to apply.
+3. Set:
+
+   ```bash
+   OIDC_ISSUER=https://accounts.google.com
+   OIDC_CLIENT_ID=<the client ID>
+   OIDC_CLIENT_SECRET=<the client secret>
+   OIDC_ALLOWED_DOMAINS=example.com
+   OIDC_PROVIDER_NAME=Google
+   OIDC_MANAGER_EMAILS=you@example.com
+   PUBLIC_URL=https://gnomon.example.com
+   ```
+
+One client can hold several redirect URIs, so a client you already use elsewhere works once this one is added.
+
+### Trying it on your machine
+
+Add `http://localhost:3000/api/oidc/callback` to the client's redirect URIs, put the settings above in `dashboard/.env.local` with `PUBLIC_URL=http://localhost:3000` and a `DASHBOARD_KEY`, and run `pnpm dev` from `dashboard/`. Open the dashboard at `http://localhost:3000`, not `127.0.0.1`: the sign-in cookie belongs to the host in `PUBLIC_URL`. Upload as yourself with `uvx gnomon-cli --dashboard-url=http://localhost:3000`.
+
+If a sign-in fails, the server log names the provider's answer: `invalid_client` means the client ID or secret is wrong, `redirect_uri_mismatch` (shown by the provider) means the redirect URI is not registered yet.
+
+### Sessions and outages
+
+A teammate's session lasts 7 days. Removing a domain from `OIDC_ALLOWED_DOMAINS` signs its people out on their next page load, and changing the provider or client signs every teammate out. If the provider is down, its sign-in shows "provider unavailable"; the dashboard key, existing sessions and uploads in progress keep working.
 
 ## Deploying to a Linux VM
 
