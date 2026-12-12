@@ -3,14 +3,10 @@ import { oidcSettings } from "@/lib/oidc-config";
 import { safeNext } from "@/lib/session";
 
 // Where the CLI lands after an upload. It is public and shows no metrics. The
-// CLI sign-in leaves no page session, so the link on to the profile asks for a
-// sign-in: the provider's with OIDC on (a teammate may see their own profile),
-// else the dashboard key, which most uploaders do not hold.
-
-// Where the CLI lands after an upload. It is public and shows no metrics: the
-// profile needs DASHBOARD_KEY, which most uploaders do not hold, so this page
-// confirms the upload and links on to the profile for those who do. Same card
-// as /login and /cli-auth.
+// CLI sign-in leaves no browser session, so the profile link still asks for a
+// sign-in: the provider's when OIDC is on (it opens the teammate's own
+// profile), otherwise DASHBOARD_KEY, which most uploaders do not hold. Same
+// card as /login and /cli-auth.
 
 export const dynamic = "force-dynamic";
 

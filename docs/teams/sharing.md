@@ -28,7 +28,7 @@ To send your profile to your own team's server instead of the default one, see [
 1. gnomon runs the same local analysis to compute your metrics.
 2. It opens your browser for a one-time sign-in. The page sends a token back to the CLI on `127.0.0.1:8799`.
 3. It uploads `summary.json`, tied to your account through that sign-in. [Privacy](../project/privacy.md#what-is-uploaded) lists every field.
-4. It opens your report page. On a [self-hosted dashboard](dashboard.md) that is an upload confirmation: the profile itself needs the dashboard key, or, when the dashboard uses [your company account](dashboard.md#signing-in-with-your-company-account), a sign-in with it.
+4. It opens your report page. On a [self-hosted dashboard](dashboard.md) that is an upload confirmation: the profile itself needs the dashboard key, or a sign-in with [your company account](dashboard.md#signing-in-with-your-company-account) if the dashboard uses one.
 
 If the browser can't open, for example on a headless machine or in CI, or the sign-in takes longer than 120 seconds, the command prints a warning and stops. On a self-hosted dashboard, `gnomon` can [sign in without the browser](dashboard.md#sign-in-without-the-browser-form) instead. Nothing is uploaded. If you don't want to share at all, use `--local`.
 
