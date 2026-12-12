@@ -15,6 +15,8 @@ export function CopyCommand({
   command,
   prompt = true,
   copyLabel = "Copy command",
+  stacked = false,
+  onCopied,
   children,
 }: {
   command: string;
@@ -22,6 +24,10 @@ export function CopyCommand({
   prompt?: boolean;
   /** Accessible name of the copy button. */
   copyLabel?: string;
+  /** Put the buttons on their own row under the value, so extra ones never squeeze it. */
+  stacked?: boolean;
+  /** Called after a copy that worked. */
+  onCopied?: () => void;
   /** Extra buttons after Copy, in the same style. */
   children?: React.ReactNode;
 }) {
@@ -56,12 +62,13 @@ export function CopyCommand({
       ok = document.execCommand?.("copy") ?? false;
     }
     setStatus(ok ? "copied" : "manual");
+    if (ok) onCopied?.();
     window.clearTimeout(timer.current);
     if (ok) timer.current = window.setTimeout(() => setStatus("idle"), 2000);
   }
 
   return (
-    <div className="gn-terminal">
+    <div className={stacked ? "gn-terminal gn-terminal-stacked" : "gn-terminal"}>
       {prompt && (
         <span className="gn-terminal-prompt" aria-hidden="true">
           $
@@ -110,7 +117,7 @@ function CopyIcon() {
   );
 }
 
-function CheckIcon() {
+export function CheckIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
       <path d="M3 8.5l3.25 3.25L13 5" strokeLinecap="round" strokeLinejoin="round" />

@@ -28,12 +28,29 @@ test.describe("Flow 1 · a fresh deployment", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: EMPTY });
     await page.goto(EMPTY);
 
-    const copy = page.getByRole("button", { name: "Copy command" });
+    const copy = page.getByRole("button", { name: "Copy command", exact: true });
     await copy.click();
     await expect(copy).toHaveText("Copied");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
       `uvx gnomon-cli --dashboard-url=${EMPTY}`
     );
+    // The command has no token in it: the manager is reminded whoever runs it needs one.
+    await expect(page.getByRole("main").getByRole("status")).toHaveText(
+      "Copied without the team token. Whoever runs it pastes the token in step 2."
+    );
+  });
+
+  test("the manager copies the command with the team token, without it ever showing", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: EMPTY });
+    await page.goto(EMPTY);
+
+    const copy = page.getByRole("main").getByRole("button", { name: "Copy command to share, with the team token" });
+    await copy.click();
+    await expect(copy).toHaveText("Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      `uvx gnomon-cli --dashboard-url=${EMPTY} --team-token=e2e-team-token`
+    );
+    await expect(page.getByText("e2e-team-token")).toHaveCount(0);
   });
 
   test("the team token stays hidden until asked for, then hides itself again", async ({ page }) => {

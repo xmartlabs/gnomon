@@ -1,4 +1,5 @@
 import { CopyCommand } from "@/components/CopyCommand";
+import { CopyCommandWithToken } from "@/components/CopyWithToken";
 import { RevealToken } from "@/components/RevealToken";
 import type { UploadSignIn } from "@/lib/viewer";
 
@@ -18,8 +19,8 @@ export function UploadSteps({
 }) {
   return (
     <ol className="gn-steps">
-      <Step n={1} title={RUN_STEP_TITLE}>
-        <RunCommand command={command} />
+      <Step n={1} title={runStepTitle(signIn)}>
+        <RunCommand command={command} withToken={signIn.token === "reveal"} />
       </Step>
       <Step n={2} title={signInTitle(signIn)}>
         <SignInStep signIn={signIn} />
@@ -33,14 +34,27 @@ export function UploadSteps({
   );
 }
 
-/** The first step's title, here and in the header's upload dialog. */
-export const RUN_STEP_TITLE = "Run this in a terminal";
+/**
+ * The first step's title, here and in the header's upload dialog. A manager
+ * can also send the command to the team, with the token in it.
+ */
+export function runStepTitle(signIn: UploadSignIn): string {
+  return signIn.token === "reveal" ? "Run this in a terminal, or share it with your team" : "Run this in a terminal";
+}
 
-/** The upload command to copy, and what it needs installed. */
-export function RunCommand({ command }: { command: string }) {
+/**
+ * The upload command to copy, and what it needs installed. `withToken`: also
+ * offer it with the team token appended, for a manager who can reveal it.
+ */
+export function RunCommand({ command, withToken = false }: { command: string; withToken?: boolean }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-      <CopyCommand command={command} />
+      {withToken ? <CopyCommandWithToken command={command} /> : <CopyCommand command={command} />}
+      {withToken && (
+        <span className="gn-upload-note">
+          Copy to share includes the team token, so whoever runs it skips step 2. Send it only to your team.
+        </span>
+      )}
       <span className="gn-upload-note">
         Needs{" "}
         <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noopener noreferrer">

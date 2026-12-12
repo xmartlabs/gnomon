@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CopyCommand } from "@/components/CopyCommand";
+import { fetchTeamToken } from "@/lib/team-token-client";
 
 /** How long a revealed token stays on screen, so it is not left up during a screen share. */
 export const REVEAL_MS = 30_000;
@@ -26,26 +27,14 @@ export function RevealToken() {
 
   async function reveal(): Promise<void> {
     setState({ kind: "loading" });
-    try {
-      // manual: a missing session gets the proxy's redirect to /login, not a page of HTML.
-      const res = await fetch("/api/team-token", { method: "POST", redirect: "manual", cache: "no-store" });
-      if (res.type === "opaqueredirect" || res.status === 401) {
-        setState({ kind: "error", message: "Your session expired. Reload the page to sign in again." });
-        return;
-      }
-      if (res.status === 403) {
-        // Retrying cannot fix this: the server could not tell the request came from this page.
-        setState({ kind: "error", message: "The server refused this request. Copy the token from whoever set up the dashboard." });
-        return;
-      }
-      const body = (await res.json()) as { token?: string };
-      if (!res.ok || !body.token) throw new Error(`status ${res.status}`);
-      setState({ kind: "shown", token: body.token });
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(hide, REVEAL_MS);
-    } catch {
-      setState({ kind: "error", message: "Couldn't load the team token. Try again." });
+    const result = await fetchTeamToken();
+    if (!result.ok) {
+      setState({ kind: "error", message: result.message });
+      return;
     }
+    setState({ kind: "shown", token: result.token });
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(hide, REVEAL_MS);
   }
 
   if (state.kind === "shown") {

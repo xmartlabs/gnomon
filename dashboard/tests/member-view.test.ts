@@ -170,6 +170,32 @@ describe("UploadSteps", () => {
     expect(html).not.toContain("Reveal");
   });
 
+  it("offers the manager the command with the token, in both places, without the token in the page", () => {
+    const signIn = { provider: null, token: "reveal" } as const;
+    const page = render(signIn);
+    const dialog = renderToStaticMarkup(UploadMetricsDialog({ command: "uvx gnomon-cli", signIn }));
+    for (const html of [page, dialog]) {
+      expect(html).toContain('aria-label="Copy command"');
+      expect(html).toContain('aria-label="Copy command to share, with the team token"');
+      expect(html).toContain("Copy to share");
+      expect(html).toContain("Run this in a terminal, or share it with your team");
+      expect(html).toContain("so whoever runs it skips step 2");
+      expect(html).not.toContain(TEST_TEAM_TOKEN);
+    }
+  });
+
+  it("gives a member and a tokenless server only the plain copy", () => {
+    for (const signIn of [
+      { provider: "Google", token: "ask-manager" },
+      { provider: "Google", token: "none" },
+    ] as const) {
+      const html = render(signIn);
+      expect(html).toContain('aria-label="Copy command"');
+      expect(html).not.toContain("Copy to share");
+      expect(html).not.toContain("share it with your team");
+    }
+  });
+
   it("never mentions a token when there is none", () => {
     const html = render({ provider: "Google", token: "none" });
     expect(html).toContain("Sign in with Google");

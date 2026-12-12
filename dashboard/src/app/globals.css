@@ -399,10 +399,31 @@ body {
   gap: var(--space-2);
   margin-left: auto;
 }
+/* Two or more buttons: the value takes the full width and the buttons sit
+   under it, wrapping on a narrow screen instead of overflowing. */
+.gn-terminal-stacked {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: var(--space-4);
+}
+.gn-terminal-stacked code {
+  grid-column: 2;
+  min-width: 0;
+}
+.gn-terminal-stacked .gn-terminal-actions {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: var(--space-3);
+}
 .gn-terminal code > span {
   white-space: nowrap;
 }
+/* The value (a URL, a token) moves to its own line as a whole and only
+   breaks inside when that line is still too narrow for it. */
 .gn-terminal code > .gn-terminal-value {
+  display: inline-block;
+  max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -611,7 +632,8 @@ body {
 .gn-dialog {
   /* Tailwind's preflight drops the UA's centring margin on <dialog>. */
   margin: auto;
-  width: min(520px, calc(100vw - 2 * var(--space-6)));
+  /* Wide enough for a hosted dashboard URL (~50 characters) on one line. */
+  width: min(600px, calc(100vw - 2 * var(--space-6)));
   max-height: calc(100dvh - 2 * var(--space-6));
   overflow: auto;
   padding: 0;
@@ -705,6 +727,13 @@ body {
   column-gap: var(--space-5);
   row-gap: var(--space-4);
 }
+/* On a phone the step's body takes the dialog's full width, not the column
+   beside the number, so the command wraps less. */
+@media (max-width: 480px) {
+  .gn-dialog-steps .gn-dialog-step-body {
+    grid-column: 1 / -1;
+  }
+}
 .gn-dialog-steps .gn-step-n {
   width: 24px;
   height: 24px;
@@ -728,6 +757,14 @@ body {
 .gn-upload-note {
   font: var(--type-body-sm);
   color: var(--text-tertiary);
+}
+/* The live region stays in the page so the reminder is announced; empty, it takes no room. */
+.gn-copy-notice {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+.gn-copy-notice:empty {
+  display: none;
 }
 /* Outside the dashboard (the /login card) links get no style from .gn-app. */
 .gn-upload-note a:not(.gn-app a) {
