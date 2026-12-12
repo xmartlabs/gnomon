@@ -12,7 +12,7 @@
 2. When the deploy finishes, open the service's **Settings → Networking** for its public URL, such as `https://gnomon-production.up.railway.app`.
 3. Copy `TEAM_TOKEN` from the service's **Variables** tab and share it with your team privately, together with the URL. Keep `DASHBOARD_KEY` for whoever reads the team's metrics: it is the only secret that opens the dashboard.
 4. Each teammate [points the CLI](#point-the-cli-at-your-dashboard) at that URL.
-5. Optional: [set up sign-in with Google](company-sign-in.md), so each person signs in with their company account and sees their own metrics.
+5. Optional: [set up sign-in with your company account](company-sign-in.md), such as Google Workspace, so each person signs in with it and sees their own metrics.
 
 Railway's free plan is enough for a team: its 0.5 GB volume holds one upload per person per month, each at most 900 KiB, and usually much smaller. Two limits matter. When the plan's $5 monthly credit runs out, the dashboard stops until the next billing cycle; the data stays on the volume. And Railway deletes volumes created during the free trial 30 days after the trial's credits expire, so move the account to the Free or Hobby plan before then. See [Railway's plans](https://docs.railway.com/pricing/plans).
 
@@ -171,7 +171,7 @@ Turn on OpenID Connect (OIDC) and your identity provider (Google Workspace, Okta
 - **Managers can sign in with their own account.** List their emails in `OIDC_MANAGER_EMAILS` and, signed in with the provider, they see everyone, as the `DASHBOARD_KEY` holder does. The list is checked on every page load, so removing an email takes the team view away right away. `DASHBOARD_KEY` keeps working and stays optional: keep it for a dashboard without OIDC, or as a way in when the provider is down.
 - **`TEAM_TOKEN` becomes optional.** Set, the CLI asks for it and the provider sign-in, so only people you gave it to can upload, and only the manager can reveal it. Unset, the provider alone decides, and no page mentions a team token.
 
-To set it up, follow [Set up sign-in with Google](company-sign-in.md). It walks through Google Workspace on Railway step by step, and the same steps apply to other providers and other hosts. In short: register a web application with your provider whose redirect URI is `PUBLIC_URL/api/oidc/callback`, set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS` and `PUBLIC_URL`, and restart the container. All five are needed: with only some of them set, the container refuses to start and names the missing ones, rather than quietly falling back to the typed-email sign-in.
+To set it up, follow [Set up sign-in with your company account](company-sign-in.md). It works for any OIDC provider, with Google Workspace on Railway as the worked example. In short: register a web application with your provider whose redirect URI is `PUBLIC_URL/api/oidc/callback`, set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS` and `PUBLIC_URL`, and restart the container. All five are needed: with only some of them set, the container refuses to start and names the missing ones, rather than quietly falling back to the typed-email sign-in.
 
 `OIDC_ALLOWED_DOMAINS` is what keeps out personal accounts: someone who picks their own Gmail account by mistake is refused. The provider must also mark the email as verified.
 

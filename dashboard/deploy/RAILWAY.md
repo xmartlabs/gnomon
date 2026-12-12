@@ -34,27 +34,19 @@ In Railway, open **Templates → New Template** and add one service:
    | `RAILWAY_RUN_UID` | Runs the container as root so it can write to the volume, which Railway mounts as root. Leave it at 0. |
    | `LLM_API_KEY` | Optional. An Anthropic API key that turns on the AI coach. Leave it empty to run without the coach. |
 
-   Add the sign-in variables too, **all empty and optional**, so they show up
-   in the Variables tab with their descriptions, ready to fill in after the
-   deploy:
-
-   | Variable | Value | Description |
-   | --- | --- | --- |
-   | `OIDC_ISSUER` | empty, optional | Optional, for sign-in with Google. Set `https://accounts.google.com`. Fill in all five sign-in variables or none: see the gnomon docs, "Set up sign-in with Google". |
-   | `OIDC_CLIENT_ID` | empty, optional | Optional, for sign-in with Google. The client ID of the OAuth client you create in Google Cloud. |
-   | `OIDC_CLIENT_SECRET` | empty, optional | Optional, for sign-in with Google. That OAuth client's secret. |
-   | `OIDC_ALLOWED_DOMAINS` | empty, optional | Optional, for sign-in with Google. Your company's email domain, e.g. `example.com`. Comma-separated for several. |
-   | `PUBLIC_URL` | empty, optional | Optional, for sign-in with Google. This service's public URL, e.g. `https://gnomon-production.up.railway.app`, with no trailing path. |
-   | `OIDC_PROVIDER_NAME` | empty, optional | Optional. The button label: "Sign in with Google" when set to `Google`. |
-   | `OIDC_MANAGER_EMAILS` | empty, optional | Optional. Comma-separated emails that see the whole team after signing in with Google. |
-
-   Never give any of the first five a value in the template, not even
-   `PUBLIC_URL` as `https://${{RAILWAY_PUBLIC_DOMAIN}}`. A blank value counts
-   as unset, but any one of them set without the other four makes the
-   container refuse to start (`FATAL: OIDC is partially configured`), so every
-   deploy that doesn't set up Google would fail. Each team registers its own
-   client with its own provider once the deploy has a domain, following
-   [Set up sign-in with Google](../../docs/teams/company-sign-in.md).
+   Leave the sign-in variables (`OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+   `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS`, `PUBLIC_URL`,
+   `OIDC_PROVIDER_NAME`, `OIDC_MANAGER_EMAILS`) out of the template, even as
+   empty optional entries. They can't be filled in at deploy time: each team
+   registers its own client with its own provider, and the provider needs the
+   service's domain first. Shown on the deploy page, they invite filling in
+   only some of them, and any of the first five set without the other four
+   makes the container refuse to start
+   (`FATAL: OIDC is partially configured`). For the same reason, never prefill
+   `PUBLIC_URL` with `https://${{RAILWAY_PUBLIC_DOMAIN}}`: every deploy that
+   doesn't set up sign-in would fail. Teams add the variables after the deploy,
+   following
+   [Set up sign-in with your company account](../../docs/teams/company-sign-in.md).
 
    Leave `TRUST_PROXY` unset. All traffic reaches the container through
    Railway's proxy, and with `TRUST_PROXY=1` the sign-in throttle would key on
@@ -77,6 +69,9 @@ In Railway, open **Templates → New Template** and add one service:
    `https://raw.githubusercontent.com/xmartlabs/gnomon/main/dashboard/src/app/icon.svg`,
    description (75 characters at most)
    `Self-hosted gnomon dashboard for your team's AI-assisted coding profiles.`
+   In the template's overview, the longer text on its deploy page, add a line
+   so people know sign-in is there:
+   `Optional: after the deploy, let your team sign in with their company account (Google Workspace, Okta, Microsoft Entra and other OIDC providers). See https://xmartlabs.github.io/gnomon/teams/company-sign-in/`
 
 Then **Create** the template. Its **Share** link, or the address of its
 "Deploy Gnomon" page, is what the buttons in `README.md` and
