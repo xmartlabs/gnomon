@@ -1,11 +1,23 @@
 import "./globals.css";
 import type { Metadata } from "next";
-import { Outfit, Space_Grotesk } from "next/font/google";
+import localFont from "next/font/local";
 
 // The landing's two families (gnomon.xmartlabs.com): Outfit for running text
-// and controls, Space Grotesk for display type and every figure.
-const body = Outfit({ subsets: ["latin"], variable: "--font-body", weight: ["400", "500", "600", "700"] });
-const display = Space_Grotesk({ subsets: ["latin"], variable: "--font-display", weight: ["400", "500", "600", "700"] });
+// and controls, Space Grotesk for display type and every figure. Both are the
+// latin subset of the Google Fonts variable files, bundled so the build never
+// downloads them (licenses in fonts/OFL.txt).
+const body = localFont({
+  src: "./fonts/Outfit-latin-wght.woff2",
+  variable: "--font-body",
+  weight: "400 700",
+  display: "swap",
+});
+const display = localFont({
+  src: "./fonts/SpaceGrotesk-latin-wght.woff2",
+  variable: "--font-display",
+  weight: "400 700",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Gnomon",
