@@ -1,4 +1,5 @@
 import { CopyCommand } from "@/components/CopyCommand";
+import { CopyCommandWithToken } from "@/components/CopyWithToken";
 import { RevealToken } from "@/components/RevealToken";
 import type { UploadSignIn } from "@/lib/viewer";
 
@@ -18,8 +19,8 @@ export function UploadSteps({
 }) {
   return (
     <ol className="gn-steps">
-      <Step n={1} title={RUN_STEP_TITLE}>
-        <RunCommand command={command} />
+      <Step n={1} title={runStepTitle(signIn)}>
+        <RunCommand command={command} withToken={signIn.token === "in-command"} />
       </Step>
       <Step n={2} title={signInTitle(signIn)}>
         <SignInStep signIn={signIn} />
@@ -33,14 +34,27 @@ export function UploadSteps({
   );
 }
 
-/** The first step's title, here and in the header's upload dialog. */
-export const RUN_STEP_TITLE = "Run this in a terminal";
+/**
+ * The first step's title, here and in the header's upload dialog. A manager
+ * whose copy carries the token can also send the command to the team.
+ */
+export function runStepTitle(signIn: UploadSignIn): string {
+  return signIn.token === "in-command" ? "Run this in a terminal, or share it with your team" : "Run this in a terminal";
+}
 
-/** The upload command to copy, and what it needs installed. */
-export function RunCommand({ command }: { command: string }) {
+/**
+ * The upload command to copy, and what it needs installed. `withToken`: the
+ * copy carries the team token, for a manager (see COPY_COMMAND_WITH_TOKEN).
+ */
+export function RunCommand({ command, withToken = false }: { command: string; withToken?: boolean }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-      <CopyCommand command={command} />
+      {withToken ? <CopyCommandWithToken command={command} /> : <CopyCommand command={command} />}
+      {withToken && (
+        <span className="gn-upload-note">
+          The copied command includes the team token. Share it only with your team.
+        </span>
+      )}
       <span className="gn-upload-note">
         Needs{" "}
         <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noopener noreferrer">
@@ -55,16 +69,27 @@ export function RunCommand({ command }: { command: string }) {
 /** The sign-in step's title: what the browser tab the command opens asks for. */
 export function signInTitle(signIn: UploadSignIn): string {
   if (signIn.provider) return `Sign in with ${signIn.provider}`;
+  if (signIn.token === "in-command") return "Enter your name and email";
   return signIn.token === "none" ? "Sign in" : "Sign in with the team token";
 }
 
 /**
  * What to do in that tab. The token itself is fetched on click by RevealToken
- * and only for a manager; a member is told to ask for it.
+ * and only for a manager, whose copied command may already carry it; a member
+ * is told to ask for it.
  */
 export function SignInStep({ signIn }: { signIn: UploadSignIn }) {
   // With OIDC off, /cli-auth also asks for a name and email.
   const signInThere = signIn.provider ? `, then sign in with ${signIn.provider}` : " and enter your name and email";
+  if (signIn.token === "in-command") {
+    const there = signIn.provider ? `Sign in with ${signIn.provider} there.` : "Enter your name and email there.";
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
+        <span>A browser tab opens with the team token already filled in. {there} If you need the token on its own:</span>
+        <RevealToken />
+      </div>
+    );
+  }
   if (signIn.token === "reveal") {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>

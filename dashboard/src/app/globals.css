@@ -399,10 +399,31 @@ body {
   gap: var(--space-2);
   margin-left: auto;
 }
+/* On a phone a command gets the block's full width and its buttons sit under
+   it, the `$` staying beside the first line. */
+@media (max-width: 480px) {
+  .gn-terminal:has(.gn-terminal-prompt) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--space-4);
+  }
+  .gn-terminal:has(.gn-terminal-prompt) code {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .gn-terminal:has(.gn-terminal-prompt) .gn-terminal-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
 .gn-terminal code > span {
   white-space: nowrap;
 }
+/* The value (a URL, a token) moves to its own line as a whole and only
+   breaks inside when that line is still too narrow for it. */
 .gn-terminal code > .gn-terminal-value {
+  display: inline-block;
+  max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -611,7 +632,8 @@ body {
 .gn-dialog {
   /* Tailwind's preflight drops the UA's centring margin on <dialog>. */
   margin: auto;
-  width: min(520px, calc(100vw - 2 * var(--space-6)));
+  /* Wide enough for a hosted dashboard URL (~50 characters) on one line. */
+  width: min(600px, calc(100vw - 2 * var(--space-6)));
   max-height: calc(100dvh - 2 * var(--space-6));
   overflow: auto;
   padding: 0;
@@ -704,6 +726,13 @@ body {
   grid-template-columns: 24px minmax(0, 1fr);
   column-gap: var(--space-5);
   row-gap: var(--space-4);
+}
+/* On a phone the step's body takes the dialog's full width, not the column
+   beside the number, so the command wraps less. */
+@media (max-width: 480px) {
+  .gn-dialog-steps .gn-dialog-step-body {
+    grid-column: 1 / -1;
+  }
 }
 .gn-dialog-steps .gn-step-n {
   width: 24px;

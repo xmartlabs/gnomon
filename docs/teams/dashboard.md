@@ -104,6 +104,7 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 | Variable | Required | What it does |
 |----------|----------|--------------|
 | `TEAM_TOKEN` | Yes, unless OIDC is on | Shared secret your team enters in the CLI to upload. It does not open the dashboard. Without OIDC the container won't start without it; with OIDC it is optional, and when unset nobody is asked for it |
+| `COPY_COMMAND_WITH_TOKEN` | No | A manager's Copy on the upload command includes `TEAM_TOKEN`, so whoever runs it never pastes the token. Set to `0` to copy the command without it; each person then pastes the token in the browser tab |
 | `DASHBOARD_KEY` | Yes, to read the dashboard, unless OIDC is on with `OIDC_MANAGER_EMAILS` set | The secret that opens the dashboard on every person's metrics. Give it only to whoever should see the whole team. Unset, empty or equal to `TEAM_TOKEN`, the key sign-in stays closed and only `OIDC_MANAGER_EMAILS` can see the team; uploads keep working |
 | `OIDC_ISSUER` | No, see [Signing in with your company account](#signing-in-with-your-company-account) | Your identity provider's issuer URL, e.g. `https://accounts.google.com` |
 | `OIDC_CLIENT_ID` | With OIDC | The client you registered with the provider |

@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ds/Button";
-import { RUN_STEP_TITLE, RunCommand, SignInStep, signInTitle } from "@/components/UploadSteps";
+import { RunCommand, runStepTitle, SignInStep, signInTitle } from "@/components/UploadSteps";
 import type { UploadSignIn } from "@/lib/viewer";
 
 const DIALOG_ID = "upload-metrics-dialog";
@@ -72,9 +72,9 @@ export function UploadMetricsDialog({ command, signIn }: { command: string; sign
             <span className="gn-step-n" aria-hidden="true">
               1
             </span>
-            <span className="gn-dialog-step-title">{RUN_STEP_TITLE}</span>
+            <span className="gn-dialog-step-title">{runStepTitle(signIn)}</span>
             <div className="gn-dialog-step-body">
-              <RunCommand command={command} />
+              <RunCommand command={command} withToken={signIn.token === "in-command"} />
             </div>
           </li>
           <li>

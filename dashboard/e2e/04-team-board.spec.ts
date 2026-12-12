@@ -33,7 +33,7 @@ test.describe("Flow 4 · reading the team board", () => {
 
     const dialog = page.getByRole("dialog", { name: "Upload your metrics" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator("code").first()).toHaveText(`uvx gnomon-cli --dashboard-url=${SEEDED}`);
+    await expect(dialog.locator("code").first()).toHaveText(`uvx gnomon-cli --dashboard-url=${SEEDED} --team-token=••••••••`);
     // Rendered outside the dark header band: a white card in the light theme.
     expect(await dialog.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
 
