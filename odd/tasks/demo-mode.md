@@ -17,7 +17,7 @@ Source: the user's requests (L1-L3) and the proposal they accepted with "Si usan
 | ID | Task | S# | Route | Risk | Status | Commit / evidence |
 |---|---|---|---|---|---|---|
 | T1 | Fictional team moves into `src/lib` (shared by `pnpm seed` and demo mode, months relative to a given month); demo DB path and auto-seed in `getDb` | S1, S2 | inline (no Writer trigger: units depend on each other) | none | done | RED: `@/lib/demo-team` missing; GREEN 7/7 `tests/demo-team.test.ts`, suite 453/453, tsc ok. Differential: `pnpm seed` output byte-identical to origin/main (11 uploads) |
-| T2 | Open, read-only pages in demo mode: `proxy.ts`, `requireViewer`, `/login`, banner in the dashboard layout | S3, S5 | inline | item 2 (auth) | pending | |
+| T2 | Open, read-only pages in demo mode: `proxy.ts`, `requireViewer`, `/login`, banner in the dashboard layout | S3, S5 | inline | item 2 (auth) | done | RED 4/7 in `tests/demo-mode.test.ts` (proxy redirected, requireViewer redirected, /login rendered, no banner); GREEN 7/7, suite 460/460, tsc ok. Unset-mode cases pinned in the same file |
 | T3 | Close every write in demo mode: ingest, CLI sign-in route and page, team-token reveal, key sign-in | S4 | inline | item 2 (auth) | pending | |
 | T4 | Entrypoint accepts `DEMO_MODE=1` without `TEAM_TOKEN`; docs (`dashboard.md`, `.env.example`, `RAILWAY.md` demo project) | S6 | inline | item 5 (container start) | pending | |
 

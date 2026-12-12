@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { demoMode } from "@/lib/demo";
 import { SESSION_COOKIE, readSession } from "@/lib/session";
 
 /**
@@ -7,6 +8,8 @@ import { SESSION_COOKIE, readSession } from "@/lib/session";
  * so this is the friendly redirect, not the only gate.
  */
 export async function proxy(req: NextRequest) {
+  // Demo mode: a fictional team in its own database, open to anyone.
+  if (demoMode()) return NextResponse.next();
   if (await readSession(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
   const login = req.nextUrl.clone();
   login.pathname = "/login";

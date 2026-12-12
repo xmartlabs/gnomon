@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { teamTokenConfigured } from "@/lib/auth";
 import { getDb, getPersonByEmail, uploadedMonths, type Db } from "@/lib/db";
+import { demoMode } from "@/lib/demo";
 import { oidcSettings } from "@/lib/oidc-config";
 import { uploadCommand } from "@/lib/public-origin";
 import { SESSION_COOKIE, readSession, type Session } from "@/lib/session";
@@ -30,6 +31,9 @@ export function resolveViewer(db: Db, session: Session): Viewer {
  * forgets the option stays closed to members rather than open to them.
  */
 export async function requireViewer(opts: { members?: boolean } = {}): Promise<Viewer> {
+  // Demo mode serves only demo.db's fictional team, so every visitor reads it
+  // as the team view; every write is closed at its own route.
+  if (demoMode()) return { kind: "manager" };
   const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) redirect("/login");
   // 404, not 403: a member cannot tell a manager-only page from a missing one.

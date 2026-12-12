@@ -1,5 +1,7 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { dashboardKey, teamTokenConfigured } from "@/lib/auth";
+import { demoMode } from "@/lib/demo";
 import { oidcSettings } from "@/lib/oidc-config";
 import { publicOrigin, uploadCommand } from "@/lib/public-origin";
 import { loginErrorMessage, safeNext } from "@/lib/session";
@@ -18,6 +20,8 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ next?: string; error?: string }>;
 }) {
+  // Demo mode has nothing to sign in to: every page is open.
+  if (demoMode()) redirect("/");
   const { next, error: errorCode } = await searchParams;
   // The manager signs in with DASHBOARD_KEY; with OIDC on, members sign in
   // with the provider. With neither, nothing can sign in, so the page says why
