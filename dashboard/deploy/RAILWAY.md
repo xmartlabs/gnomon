@@ -34,15 +34,27 @@ In Railway, open **Templates → New Template** and add one service:
    | `RAILWAY_RUN_UID` | Runs the container as root so it can write to the volume, which Railway mounts as root. Leave it at 0. |
    | `LLM_API_KEY` | Optional. An Anthropic API key that turns on the AI coach. Leave it empty to run without the coach. |
 
-   Leave the OIDC variables (`OIDC_ISSUER`, `OIDC_CLIENT_ID`,
-   `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS`, `PUBLIC_URL`,
-   `OIDC_MANAGER_EMAILS`) out of the
-   template. Each team registers its own client with its own provider, after
-   the deploy has a domain to send people back to, and adds them to its
-   service as described in
-   [Signing in with your company account](../../docs/teams/dashboard.md#signing-in-with-your-company-account).
-   `PUBLIC_URL` is then the service's Railway domain, e.g.
-   `https://gnomon-production.up.railway.app`.
+   Add the sign-in variables too, **all empty and optional**, so they show up
+   in the Variables tab with their descriptions, ready to fill in after the
+   deploy:
+
+   | Variable | Value | Description |
+   | --- | --- | --- |
+   | `OIDC_ISSUER` | empty, optional | Optional, for sign-in with Google. Set `https://accounts.google.com`. Fill in all five sign-in variables or none: see the gnomon docs, "Set up sign-in with Google". |
+   | `OIDC_CLIENT_ID` | empty, optional | Optional, for sign-in with Google. The client ID of the OAuth client you create in Google Cloud. |
+   | `OIDC_CLIENT_SECRET` | empty, optional | Optional, for sign-in with Google. That OAuth client's secret. |
+   | `OIDC_ALLOWED_DOMAINS` | empty, optional | Optional, for sign-in with Google. Your company's email domain, e.g. `example.com`. Comma-separated for several. |
+   | `PUBLIC_URL` | empty, optional | Optional, for sign-in with Google. This service's public URL, e.g. `https://gnomon-production.up.railway.app`, with no trailing path. |
+   | `OIDC_PROVIDER_NAME` | empty, optional | Optional. The button label: "Sign in with Google" when set to `Google`. |
+   | `OIDC_MANAGER_EMAILS` | empty, optional | Optional. Comma-separated emails that see the whole team after signing in with Google. |
+
+   Never give any of the first five a value in the template, not even
+   `PUBLIC_URL` as `https://${{RAILWAY_PUBLIC_DOMAIN}}`. A blank value counts
+   as unset, but any one of them set without the other four makes the
+   container refuse to start (`FATAL: OIDC is partially configured`), so every
+   deploy that doesn't set up Google would fail. Each team registers its own
+   client with its own provider once the deploy has a domain, following
+   [Set up sign-in with Google](../../docs/teams/company-sign-in.md).
 
    Leave `TRUST_PROXY` unset. All traffic reaches the container through
    Railway's proxy, and with `TRUST_PROXY=1` the sign-in throttle would key on

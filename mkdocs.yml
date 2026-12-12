@@ -104,6 +104,7 @@ nav:
   - Teams:
       - Sharing a profile: teams/sharing.md
       - Self-hosted dashboard: teams/dashboard.md
+      - Sign-in with Google: teams/company-sign-in.md
   - Project:
       - Privacy: project/privacy.md
       - miraudit: project/miraudit.md
