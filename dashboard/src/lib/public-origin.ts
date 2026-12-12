@@ -21,17 +21,29 @@ function configuredOrigin(): string | null {
   return url.origin;
 }
 
-/**
- * PUBLIC_URL wins when set: the headers are only a guess, and a forged Host
- * would otherwise choose the --dashboard-url printed on the public /login page.
- */
-export function publicOrigin(headers: HeaderBag): string {
-  const configured = configuredOrigin();
-  if (configured) return configured;
+/** This server as the request reached it, from the proxy's forwarded headers or Host. */
+export function requestOrigin(headers: HeaderBag): string {
   const host = first(headers.get("x-forwarded-host")) || first(headers.get("host"));
   if (!host || !HOST.test(host)) return FALLBACK;
   const proto = first(headers.get("x-forwarded-proto"));
   return `${proto === "https" ? "https" : "http"}://${host}`;
+}
+
+/**
+ * PUBLIC_URL wins when set: the headers are only a guess, and a forged Host
+ * would otherwise choose the --dashboard-url printed on the pages.
+ */
+export function publicOrigin(headers: HeaderBag): string {
+  return configuredOrigin() ?? requestOrigin(headers);
+}
+
+/**
+ * Whether the browser reached this server over HTTPS: the first (client-facing)
+ * forwarded scheme, as requestOrigin reads it, else the request's own. Decides
+ * the session cookie's Secure flag, set and cleared alike.
+ */
+export function requestIsHttps(req: Request): boolean {
+  return first(req.headers.get("x-forwarded-proto")) === "https" || new URL(req.url).protocol === "https:";
 }
 
 /** The one command each teammate runs to upload; they sign in with TEAM_TOKEN. */

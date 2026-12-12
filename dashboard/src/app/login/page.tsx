@@ -5,6 +5,7 @@ import { publicOrigin, uploadCommand } from "@/lib/public-origin";
 import { loginErrorMessage, safeNext } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
 import { RunCommand, SignInStep } from "@/components/UploadSteps";
+import type { UploadSignIn } from "@/lib/viewer";
 
 // Same card as /cli-auth, so both sign-in forms read as one product: one
 // white rounded card on the grey page, the gnomon mark and a Space Grotesk
@@ -125,6 +126,14 @@ export default async function LoginPage({
   );
 }
 
+/**
+ * The hint shows only with OIDC off and TEAM_TOKEN set, to a visitor who is
+ * nobody yet, so its sign-in step reads as a member's: paste the token the
+ * manager gave you, then name and email. SignInStep renders that branch as
+ * inline text, which is what lets it sit inside the <p> below.
+ */
+const TEAMMATE_WITHOUT_OIDC: UploadSignIn = { provider: null, token: "ask-manager" };
+
 /** How a teammate uploads from here; the token itself comes from the manager, never this public page. */
 function UploadHint({ command }: { command: string }) {
   return (
@@ -135,7 +144,7 @@ function UploadHint({ command }: { command: string }) {
       <p className="mb-4 text-sm text-ink-60">No dashboard key needed. Run this in a terminal:</p>
       <RunCommand command={command} />
       <p className="mt-4 text-sm text-ink-60" style={{ textWrap: "pretty" }}>
-        <SignInStep signIn={{ provider: null, token: "ask-manager" }} /> Your results show in the terminal and in the
+        <SignInStep signIn={TEAMMATE_WITHOUT_OIDC} /> Your results show in the terminal and in the
         profile.html it writes.
       </p>
     </section>

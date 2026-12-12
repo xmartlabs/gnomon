@@ -1,4 +1,5 @@
 import { SESSION_COOKIE } from "@/lib/session";
+import { requestIsHttps } from "@/lib/public-origin";
 import { fromThisSite } from "@/lib/same-site";
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -14,7 +15,6 @@ export async function POST(req: Request): Promise<Response> {
   if (!fromThisSite(req)) {
     return Response.json({ error: "forbidden" }, { status: 403, headers: NO_STORE });
   }
-  const secure = req.headers.get("x-forwarded-proto") === "https" || new URL(req.url).protocol === "https:";
-  const cookie = [`${SESSION_COOKIE}=`, "Path=/", "Max-Age=0", "HttpOnly", "SameSite=Lax", ...(secure ? ["Secure"] : [])].join("; ");
+  const cookie = [`${SESSION_COOKIE}=`, "Path=/", "Max-Age=0", "HttpOnly", "SameSite=Lax", ...(requestIsHttps(req) ? ["Secure"] : [])].join("; ");
   return new Response(null, { status: 303, headers: { Location: "/login", "Set-Cookie": cookie, ...NO_STORE } });
 }

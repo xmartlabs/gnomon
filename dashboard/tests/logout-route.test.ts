@@ -25,6 +25,13 @@ describe("POST /api/logout", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("clears a Secure cookie behind an https proxy, a chain of proxies included", async () => {
+    const secure = await post({ "sec-fetch-site": "same-origin", "x-forwarded-proto": "https, http" });
+    expect(secure.headers.get("set-cookie")).toMatch(/; Secure/i);
+    const plain = await post({ "sec-fetch-site": "same-origin" });
+    expect(plain.headers.get("set-cookie")).not.toMatch(/Secure/i);
+  });
+
   it("accepts a browser without fetch metadata when the Origin is this site", async () => {
     const res = await post({ host: "gnomon.example.com", origin: "http://gnomon.example.com" });
     expect(res.status).toBe(303);
