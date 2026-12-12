@@ -1,6 +1,7 @@
 import { SignJWT, jwtVerify } from "jose";
 import crypto from "node:crypto";
 import { dashboardKey, signingSecret } from "@/lib/auth";
+import { emailDomainAllowed, oidcSettings, type OidcSettings } from "@/lib/oidc-config";
 
 /**
  * Page sessions: whoever holds DASHBOARD_KEY signs in to READ the dashboard,
@@ -42,6 +43,67 @@ export async function verifyViewerSession(token: string | undefined): Promise<bo
   }
 }
 
+/**
+ * Member sessions: with OIDC on, a teammate the provider vouched for signs in
+ * to read their OWN profile. Same cookie as the manager's, a different key, so
+ * neither session verifies as the other.
+ */
+export const MEMBER_SESSION_MAX_AGE_S = 7 * 24 * 60 * 60;
+
+/** A manager signed in by email (OIDC_MANAGER_EMAILS) keeps it; the DASHBOARD_KEY session is nobody in particular. */
+export type Session = { kind: "manager"; email?: string } | { kind: "member"; email: string };
+
+/**
+ * Bound to the OIDC issuer and client: pointing the installation at another
+ * provider or client ends every member session at once, and turning OIDC off
+ * leaves nothing to verify them with.
+ */
+function memberKey(settings: OidcSettings): crypto.KeyObject {
+  const mac = crypto
+    .createHmac("sha256", signingSecret())
+    .update(`member:${settings.issuer}\n${settings.clientId}`)
+    .digest();
+  return crypto.createSecretKey(mac);
+}
+
+/** `email` must already be the provider-verified, allowlisted address. */
+export async function issueMemberSession(email: string): Promise<string> {
+  const settings = oidcSettings();
+  if (!settings) throw new Error("OIDC is not configured");
+  return new SignJWT({ scope: "member", email: email.trim().toLowerCase() })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${MEMBER_SESSION_MAX_AGE_S}s`)
+    .sign(memberKey(settings));
+}
+
+async function verifyMemberSession(token: string): Promise<string | null> {
+  const settings = oidcSettings();
+  if (!settings) return null;
+  try {
+    const { payload } = await jwtVerify(token, memberKey(settings), { algorithms: ["HS256"] });
+    if (payload.scope !== "member" || typeof payload.email !== "string") return null;
+    // Re-checked on every request: removing a domain revokes its sessions now,
+    // not when they expire.
+    return emailDomainAllowed(payload.email, settings.allowedDomains) ? payload.email : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Who a page session belongs to: the manager, a member, or nobody. A member
+ * whose email is in OIDC_MANAGER_EMAILS is a manager, checked here on every
+ * request, so removing the email takes the team view away on the next load.
+ */
+export async function readSession(token: string | undefined): Promise<Session | null> {
+  if (!token) return null;
+  if (await verifyViewerSession(token)) return { kind: "manager" };
+  const email = await verifyMemberSession(token);
+  if (!email) return null;
+  return oidcSettings()?.managerEmails.includes(email) ? { kind: "manager", email } : { kind: "member", email };
+}
+
 const LOCAL = "http://local.invalid";
 
 /**
@@ -61,11 +123,31 @@ export function safeNext(raw: string | null | undefined): string {
  * The /login form shows a fixed message per error code, never text from the
  * URL: a crafted link could otherwise put any words on a trusted-looking page.
  */
+const OIDC_ERRORS: [string, string][] = [
+  ["provider", "The sign-in provider is unavailable. Try again later."],
+  ["failed", "Sign-in failed. Try again."],
+  ["expired", "That sign-in expired. Start again."],
+  ["unverified", "Your provider has not verified that email address."],
+  ["domain", "That account's email domain is not allowed here."],
+];
+
 const LOGIN_ERRORS = new Map([
   ["invalid", "Invalid dashboard key"],
   ["throttled", "Too many attempts. Try again in a minute."],
+  ...OIDC_ERRORS,
 ]);
 
 export function loginErrorMessage(code: string | undefined): string | null {
   return (code && LOGIN_ERRORS.get(code)) || null;
+}
+
+/** The same rule for /cli-auth, whose errors come back from its route and the OIDC callback. */
+const CLI_AUTH_ERRORS = new Map([
+  ["token", "Invalid team token"],
+  ["identity", "Name and a valid email are required"],
+  ...OIDC_ERRORS,
+]);
+
+export function cliAuthErrorMessage(code: string | undefined): string | null {
+  return (code && CLI_AUTH_ERRORS.get(code)) || null;
 }

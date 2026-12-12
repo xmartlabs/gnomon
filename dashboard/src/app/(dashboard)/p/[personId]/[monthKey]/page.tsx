@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { getDb } from "@/lib/db";
-import { requireViewer } from "@/lib/viewer";
+import { canSeeProfile, requireViewer } from "@/lib/viewer";
 import { buildPersonProfile, type PersonProfile } from "@/lib/metrics";
 import { coachEnabled } from "@/lib/coach";
 import { fmtMonthLabel, fmtMonthShort } from "@/lib/format";
@@ -47,9 +47,12 @@ export default async function PersonProfilePage({
 }: {
   params: Promise<{ personId: string; monthKey: string }>;
 }) {
-  await requireViewer();
+  const viewer = await requireViewer({ members: true });
   const { personId, monthKey } = await params;
   const id = Number(personId);
+  // A member reading someone else's profile gets the same 404 as a missing
+  // one, so the response does not tell them which ids exist.
+  if (!canSeeProfile(viewer, id)) notFound();
   const db = getDb();
   const p = Number.isSafeInteger(id) && id > 0 ? buildPersonProfile(db, id, monthKey) : null;
   if (!p) notFound();
@@ -63,11 +66,14 @@ export default async function PersonProfilePage({
       <Hero
         copy={
           <>
-            <nav aria-label="breadcrumb" style={{ marginBottom: "var(--space-8)" }}>
-              <Link href="/" style={{ font: "var(--type-body-lg)" }}>
-                ← Team
-              </Link>
-            </nav>
+            {/* Members have no team board to go back to. */}
+            {viewer.kind === "manager" && (
+              <nav aria-label="breadcrumb" style={{ marginBottom: "var(--space-8)" }}>
+                <Link href="/" style={{ font: "var(--type-body-lg)" }}>
+                  ← Team
+                </Link>
+              </nav>
+            )}
             <HeroTitle>{p.name}</HeroTitle>
             <div style={{ margin: "var(--space-4) 0 0", fontSize: 16, color: "var(--text-tertiary)" }}>{p.email}</div>
             {p.archetype?.quote && (

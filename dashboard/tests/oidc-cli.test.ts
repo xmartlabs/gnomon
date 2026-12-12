@@ -1,0 +1,296 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { POST } from "@/app/api/cli-auth/route";
+import { GET as callback } from "@/app/api/oidc/callback/route";
+import CliAuthPage from "@/app/cli-auth/page";
+import { OIDC_FLOW_COOKIE, _resetOidcForTests } from "@/lib/oidc";
+import { verifyToken } from "@/lib/auth";
+import { getDb, listPeople, upsertPerson } from "@/lib/db";
+import { _resetRateLimitForTests } from "@/lib/rate-limit";
+import { useTempDbEnv, putUpload, TEST_TEAM_TOKEN } from "./helpers/env";
+import { postForm } from "./helpers/request";
+import { startFakeProvider, type FakeProvider } from "./helpers/fake-oidc";
+
+const OIDC_VARS = ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_ALLOWED_DOMAINS", "PUBLIC_URL", "OIDC_PROVIDER_NAME"];
+const PUBLIC_URL = "https://gnomon.example.com";
+const CB = "http://127.0.0.1:8799/callback";
+const GOOD = { email: "Grace@Example.com", email_verified: true, name: "Grace Hopper" };
+
+let provider: FakeProvider;
+beforeAll(async () => {
+  provider = await startFakeProvider();
+});
+afterAll(() => provider.close());
+
+function oidcOn(overrides: Record<string, string> = {}) {
+  Object.assign(process.env, {
+    OIDC_ISSUER: provider.issuer,
+    OIDC_CLIENT_ID: provider.clientId,
+    OIDC_CLIENT_SECRET: provider.clientSecret,
+    OIDC_ALLOWED_DOMAINS: "example.com",
+    PUBLIC_URL,
+    OIDC_PROVIDER_NAME: "Google",
+    ...overrides,
+  });
+}
+
+const post = (fields: Record<string, string>) => POST(postForm("http://internal:3000/api/cli-auth", fields));
+
+const flowCookieOf = (res: Response) =>
+  res.headers
+    .getSetCookie()
+    .find((c) => c.startsWith(`${OIDC_FLOW_COOKIE}=`))
+    ?.split(";")[0]
+    .slice(OIDC_FLOW_COOKIE.length + 1);
+
+/** The CLI's whole round trip: the form post, the provider vouching for `claims`, the callback. */
+async function cliSignIn(fields: Record<string, string>, claims: Record<string, unknown>) {
+  const started = await post(fields);
+  expect(started.status).toBe(303);
+  const authorize = new URL(started.headers.get("location")!);
+  const code = `code-${Math.random()}`;
+  provider.grant(code, {
+    codeChallenge: authorize.searchParams.get("code_challenge")!,
+    claims: { nonce: authorize.searchParams.get("nonce"), ...claims },
+  });
+  const req = new Request(
+    `http://internal:3000/api/oidc/callback?${new URLSearchParams({ code, state: authorize.searchParams.get("state")! })}`
+  );
+  req.headers.set("cookie", `${OIDC_FLOW_COOKIE}=${flowCookieOf(started)}`);
+  return callback(req);
+}
+
+describe("CLI sign-in with OIDC on", () => {
+  let saved: Record<string, string | undefined>;
+  beforeEach(() => {
+    saved = Object.fromEntries(OIDC_VARS.map((k) => [k, process.env[k]]));
+    useTempDbEnv();
+    _resetRateLimitForTests();
+    _resetOidcForTests();
+    oidcOn();
+  });
+  afterEach(() => {
+    for (const k of OIDC_VARS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  it("checks the team token, then sends the browser to the provider", async () => {
+    const res = await post({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "3" });
+    expect(res.status).toBe(303);
+    const authorize = new URL(res.headers.get("location")!);
+    expect(authorize.origin + authorize.pathname).toBe(`${provider.issuer}/authorize`);
+    expect(authorize.searchParams.get("redirect_uri")).toBe(`${PUBLIC_URL}/api/oidc/callback`);
+    expect(flowCookieOf(res)).toBeTruthy();
+  });
+
+  it("issues upload tokens for the email the provider vouched for, back on the loopback", async () => {
+    const res = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "3" }, GOOD);
+    expect(res.status).toBe(302);
+    const loc = new URL(res.headers.get("location")!);
+    expect(loc.origin + loc.pathname).toBe(CB);
+    const tokens = JSON.parse(loc.searchParams.get("tokens")!);
+    expect(tokens).toHaveLength(3);
+    const claims = await verifyToken(tokens[0]);
+    expect(claims?.email).toBe("grace@example.com");
+    expect(claims?.name).toBe("Grace Hopper");
+    expect(JSON.parse(loc.searchParams.get("uploaded")!)).toEqual([]);
+    expect(JSON.parse(loc.searchParams.get("uploaded_history")!)).toEqual({ outcome: "valid", months: [] });
+    // A CLI sign-in sets no page session.
+    expect(res.headers.getSetCookie().some((c) => c.startsWith("gnomon_session="))).toBe(false);
+  });
+
+  it("ignores a typed name and email: only the provider's identity counts", async () => {
+    const res = await cliSignIn(
+      { team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1", name: "Mallory", email: "boss@example.com" },
+      GOOD
+    );
+    const tokens = JSON.parse(new URL(res.headers.get("location")!).searchParams.get("tokens")!);
+    expect((await verifyToken(tokens[0]))?.email).toBe("grace@example.com");
+    expect(listPeople(getDb()).map((p) => p.email)).toEqual(["grace@example.com"]);
+  });
+
+  it("refuses the CLI's browserless JSON sign-in: a typed email proves nothing", async () => {
+    oidcOn();
+    const res = await POST(
+      new Request("http://internal:3000/api/cli-auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({ team_token: TEST_TEAM_TOKEN, name: "Mallory", email: "boss@example.com", count: "1" }).toString(),
+      })
+    );
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.tokens).toBeUndefined();
+    expect(body.error).toContain("Run gnomon without --name and --email");
+    expect(listPeople(getDb())).toEqual([]);
+  });
+
+  it("matches a person who already uploaded, by email", async () => {
+    const db = getDb();
+    const grace = upsertPerson(db, "grace@example.com", "Grace");
+    putUpload(db, grace.id, "2026-05", {});
+    const res = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD);
+    const loc = new URL(res.headers.get("location")!);
+    expect(JSON.parse(loc.searchParams.get("uploaded")!)[0].monthKey).toBe("2026-05");
+    expect(listPeople(db)).toHaveLength(1);
+    expect((await verifyToken(JSON.parse(loc.searchParams.get("tokens")!)[0]))?.personId).toBe(grace.id);
+  });
+
+  it("names a person after the email when the provider sends no name", async () => {
+    const res = await cliSignIn(
+      { team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" },
+      { email: "grace@example.com", email_verified: true }
+    );
+    const tokens = JSON.parse(new URL(res.headers.get("location")!).searchParams.get("tokens")!);
+    expect((await verifyToken(tokens[0]))?.name).toBe("grace");
+  });
+
+  it("refuses a wrong team token before reaching the provider", async () => {
+    const res = await post({ team_token: "wrong", redirect_uri: CB, count: "3" });
+    expect(res.status).toBe(303);
+    const back = new URL(res.headers.get("location")!, "http://x");
+    expect(back.pathname).toBe("/cli-auth");
+    expect(back.searchParams.get("error")).toBe("token");
+    expect(back.searchParams.get("redirect_uri")).toBe(CB);
+    expect(back.searchParams.get("count")).toBe("3");
+    expect(flowCookieOf(res)).toBeUndefined();
+  });
+
+  it("throttles wrong team tokens as before", async () => {
+    for (let i = 0; i < 5; i++) await post({ team_token: "wrong", redirect_uri: CB, count: "1" });
+    expect((await post({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" })).status).toBe(429);
+  });
+
+  it("refuses a redirect_uri that is not on loopback", async () => {
+    expect((await post({ team_token: TEST_TEAM_TOKEN, redirect_uri: "https://evil.com/cb", count: "1" })).status).toBe(400);
+  });
+
+  it("sends a refused identity back to the CLI form with a fixed code", async () => {
+    const res = await cliSignIn(
+      { team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "3" },
+      { email: "grace@gmail.com", email_verified: true }
+    );
+    expect(res.status).toBe(303);
+    const back = new URL(res.headers.get("location")!, "http://x");
+    expect(back.pathname).toBe("/cli-auth");
+    expect(back.searchParams.get("error")).toBe("domain");
+    expect(back.searchParams.get("redirect_uri")).toBe(CB);
+    expect(back.searchParams.get("count")).toBe("3");
+    expect(listPeople(getDb())).toEqual([]);
+  });
+
+  it("issues no upload token for a lookalike of an existing person's email", async () => {
+    upsertPerson(getDb(), "kat@example.com", "Katherine");
+    const res = await cliSignIn(
+      { team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" },
+      { email: "\u212Aat@example.com", email_verified: true }
+    );
+    expect(new URL(res.headers.get("location")!, "http://x").searchParams.get("error")).toBe("domain");
+    expect(listPeople(getDb())).toHaveLength(1);
+  });
+
+  it("goes back to the form when the provider is unreachable", async () => {
+    process.env.OIDC_ISSUER = "http://127.0.0.1:1";
+    const res = await post({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" });
+    expect(res.status).toBe(303);
+    expect(new URL(res.headers.get("location")!, "http://x").searchParams.get("error")).toBe("provider");
+  });
+
+  describe("without TEAM_TOKEN", () => {
+    beforeEach(() => {
+      delete process.env.TEAM_TOKEN;
+    });
+
+    it("goes straight to the provider", async () => {
+      const res = await cliSignIn({ redirect_uri: CB, count: "1" }, GOOD);
+      expect(res.status).toBe(302);
+      expect(new URL(res.headers.get("location")!).origin + "/callback").toBe(CB);
+    });
+  });
+});
+
+describe("CLI sign-in with OIDC misconfigured", () => {
+  beforeEach(() => {
+    useTempDbEnv();
+    _resetRateLimitForTests();
+    for (const k of OIDC_VARS) delete process.env[k];
+    process.env.OIDC_CLIENT_ID = "client-only";
+  });
+  afterEach(() => {
+    delete process.env.OIDC_CLIENT_ID;
+  });
+
+  it("issues nothing, even with the typed-email form's fields", async () => {
+    const res = await post({ team_token: TEST_TEAM_TOKEN, name: "Ada", email: "ada@example.com", redirect_uri: CB, count: "1" });
+    expect(res.status).toBe(503);
+    expect(res.headers.get("location")).toBeNull();
+    expect(listPeople(getDb())).toEqual([]);
+  });
+});
+
+describe("/cli-auth page", () => {
+  let saved: Record<string, string | undefined>;
+  beforeEach(() => {
+    saved = Object.fromEntries(OIDC_VARS.map((k) => [k, process.env[k]]));
+    for (const k of OIDC_VARS) delete process.env[k];
+    useTempDbEnv();
+  });
+  afterEach(() => {
+    for (const k of OIDC_VARS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  const render = async (params: { redirect_uri?: string; count?: string; error?: string } = {}) =>
+    renderToStaticMarkup(await CliAuthPage({ searchParams: Promise.resolve({ redirect_uri: CB, ...params }) }));
+
+  it("keeps the name, email and team token form with OIDC off", async () => {
+    const html = await render();
+    expect(html).toContain('name="name"');
+    expect(html).toContain('name="email"');
+    expect(html).toContain('name="team_token"');
+  });
+
+  it("asks for the provider and the team token with OIDC on and TEAM_TOKEN set", async () => {
+    oidcOn();
+    const html = await render();
+    expect(html).not.toContain('name="name"');
+    expect(html).not.toContain('name="email"');
+    expect(html).toContain('name="team_token"');
+    expect(html).toContain("Sign in with Google");
+  });
+
+  it("never mentions the team token with OIDC on and TEAM_TOKEN unset", async () => {
+    oidcOn();
+    delete process.env.TEAM_TOKEN;
+    const html = await render();
+    expect(html).not.toContain('name="team_token"');
+    expect(html.toLowerCase()).not.toContain("team token");
+    expect(html).toContain("Sign in with Google");
+  });
+
+  it("shows a closed page and no form with OIDC misconfigured", async () => {
+    process.env.OIDC_CLIENT_ID = "client-only";
+    const html = await render();
+    expect(html).not.toContain("<form");
+    expect(html).toContain("not configured");
+  });
+
+  it.each([
+    ["token", "Invalid team token"],
+    ["identity", "Name and a valid email are required"],
+    ["domain", "That account&#x27;s email domain is not allowed here."],
+    ["unverified", "Your provider has not verified that email address."],
+    ["provider", "The sign-in provider is unavailable. Try again later."],
+  ])("shows the fixed message for error=%s", async (error, message) => {
+    expect(await render({ error })).toContain(message);
+  });
+
+  it("never shows text from the URL", async () => {
+    const html = await render({ error: "Call 555-0100 to verify your account" });
+    expect(html).not.toContain("555-0100");
+  });
+});

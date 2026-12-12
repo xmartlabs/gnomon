@@ -64,6 +64,8 @@ export function Button({
   disabled,
   fullWidth,
   ariaLabel,
+  ariaControls,
+  ariaHasPopup,
   iconLeft,
   iconRight,
   onClick,
@@ -75,6 +77,9 @@ export function Button({
   disabled?: boolean;
   fullWidth?: boolean;
   ariaLabel?: string;
+  /** Id of the element this button opens, e.g. a dialog. */
+  ariaControls?: string;
+  ariaHasPopup?: "dialog" | "menu";
   iconLeft?: React.ReactNode;
   iconRight?: React.ReactNode;
   onClick?: () => void;
@@ -116,6 +121,8 @@ export function Button({
       disabled={disabled}
       onClick={onClick}
       aria-label={ariaLabel}
+      aria-controls={ariaControls}
+      aria-haspopup={ariaHasPopup}
       style={style}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => {

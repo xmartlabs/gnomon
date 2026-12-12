@@ -41,6 +41,9 @@ describe("POST /api/login", () => {
   it("marks the cookie Secure when the request arrived over HTTPS", async () => {
     const res = await post({ dashboard_key: TEST_DASHBOARD_KEY, next: "/" }, { "x-forwarded-proto": "https" });
     expect(sessionOf(res)!.header).toMatch(/Secure/i);
+    // A chain of proxies lists the client-facing scheme first, as publicOrigin reads it.
+    const chained = await post({ dashboard_key: TEST_DASHBOARD_KEY, next: "/" }, { "x-forwarded-proto": "https, http" });
+    expect(sessionOf(chained)!.header).toMatch(/Secure/i);
   });
 
   it("refuses a wrong token: back to the form with an error, the destination kept, no cookie", async () => {

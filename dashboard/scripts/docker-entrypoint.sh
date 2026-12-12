@@ -2,17 +2,74 @@
 set -e
 
 # Runs at container start, never at build: the image must build without any
-# runtime secrets present, but must refuse to serve without the shared token.
-if [ -z "${TEAM_TOKEN:-}" ]; then
+# runtime secrets present, but must refuse to serve without a way to sign in.
+#
+# OIDC is opt-in: all of its variables, or none. Some but not all would leave
+# the app with OIDC sign-in closed, so refuse to start and name what is
+# missing (never the values). Mirrors src/lib/oidc-config.ts.
+oidc_set=""
+oidc_missing=""
+for name in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL; do
+  value=""
+  eval "value=\${$name:-}"
+  # Blank counts as unset, as it does in the app, which trims every value.
+  case "$value" in
+    *[![:space:]]*) oidc_set=1 ;;
+    *) oidc_missing="$oidc_missing $name" ;;
+  esac
+done
+if [ -n "$oidc_set" ] && [ -n "$oidc_missing" ]; then
+  echo "FATAL: OIDC is partially configured — missing:$oidc_missing (set all of them, or none; see .env.example)" >&2
+  exit 1
+fi
+
+# All set: apply the app's shape rules too, so a value it would reject stops
+# the container here instead of booting with sign-in closed.
+trim() { printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
+if [ -n "$oidc_set" ]; then
+  oidc_invalid=""
+  # In these globs `?` is "one more character": something after the scheme.
+  # No whitespace inside either URL, as the deploy workflow's regexes require.
+  issuer="$(trim "$OIDC_ISSUER")"
+  case "$issuer" in
+    *[[:space:]]*) oidc_invalid="$oidc_invalid OIDC_ISSUER" ;;
+    http://?*|https://?*) ;;
+    *) oidc_invalid="$oidc_invalid OIDC_ISSUER" ;;
+  esac
+  # PUBLIC_URL is an origin: scheme and host, at most a trailing slash.
+  origin_url="$(trim "$PUBLIC_URL")"
+  host="${origin_url#http://}"
+  host="${host#https://}"
+  case "$origin_url" in
+    http://?*|https://?*)
+      case "${host%/}" in
+        ""|*/*|*\?*|*#*|*[[:space:]]*) oidc_invalid="$oidc_invalid PUBLIC_URL" ;;
+      esac ;;
+    *) oidc_invalid="$oidc_invalid PUBLIC_URL" ;;
+  esac
+  case "$OIDC_ALLOWED_DOMAINS" in
+    *[!,[:space:]]*) ;;
+    *) oidc_invalid="$oidc_invalid OIDC_ALLOWED_DOMAINS" ;;
+  esac
+  if [ -n "$oidc_invalid" ]; then
+    echo "FATAL: OIDC is misconfigured — invalid:$oidc_invalid (see .env.example)" >&2
+    exit 1
+  fi
+fi
+
+# Without OIDC, TEAM_TOKEN is the only thing standing between the internet and
+# uploads. With OIDC the provider proves who uploads, and TEAM_TOKEN is optional.
+if [ -z "$oidc_set" ] && [ -z "${TEAM_TOKEN:-}" ]; then
   echo "FATAL: TEAM_TOKEN env var is required — set it in .env (see .env.example)" >&2
   exit 1
 fi
 
-# DASHBOARD_KEY is the only secret that opens the dashboard pages. Without a
-# usable one the app keeps them closed while uploads keep working, so this
-# only warns; the value itself is never printed.
+# DASHBOARD_KEY opens the whole team's pages; with OIDC, so does signing in
+# under an email in OIDC_MANAGER_EMAILS. Without a usable key the key form
+# stays closed while uploads keep working, so this only warns; the value
+# itself is never printed.
 if [ -z "${DASHBOARD_KEY:-}" ] || [ "${DASHBOARD_KEY}" = "${TEAM_TOKEN}" ]; then
-  echo "WARNING: DASHBOARD_KEY is unset or equal to TEAM_TOKEN — the dashboard pages stay closed until it is set to a different secret (see .env.example). Uploads keep working." >&2
+  echo "WARNING: DASHBOARD_KEY is unset or equal to TEAM_TOKEN — the dashboard key sign-in stays closed until it is set to a different secret (see .env.example); only emails in OIDC_MANAGER_EMAILS, with OIDC on, can see the whole team. Uploads keep working." >&2
 fi
 
 # The image declares no VOLUME (Railway refuses to build one), so a container

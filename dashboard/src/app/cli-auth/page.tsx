@@ -1,4 +1,6 @@
-import { isLoopbackRedirect } from "@/lib/auth";
+import { isLoopbackRedirect, teamTokenConfigured } from "@/lib/auth";
+import { oidcState } from "@/lib/oidc-config";
+import { cliAuthErrorMessage } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
 
 // Styled like the landing (gnomon.xmartlabs.com): one white rounded card on the
@@ -16,6 +18,11 @@ export default async function CliAuthPage({
   // Refuse the form outright rather than let someone fill it in for a callback
   // the route will reject — this page is the layer that knows a human is here.
   const validCallback = isLoopbackRedirect(redirect_uri);
+  const oidc = oidcState();
+  // With OIDC on, TEAM_TOKEN is optional; unset, the page never mentions it.
+  const askToken = oidc.mode === "off" || teamTokenConfigured();
+  // A fixed message per code, never text from the URL.
+  const message = cliAuthErrorMessage(error);
 
   return (
     // The sign-in card stays light in either theme, so pin the accent and focus
@@ -34,13 +41,22 @@ export default async function CliAuthPage({
         </div>
 
         <h1 className="serif mt-8 mb-2.5 text-[34px] leading-[1.1] font-bold tracking-[-0.01em]">
-          {validCallback ? "Authorize upload" : "Nothing to authorize"}
+          {!validCallback ? "Nothing to authorize" : oidc.mode === "misconfigured" ? "Sign-in closed" : "Authorize upload"}
         </h1>
 
-        {validCallback ? (
+        {validCallback && oidc.mode === "misconfigured" ? (
+          <p className="my-6 max-w-[38ch] rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
+            Sign-in is not configured: some of the <span className="num text-ink">OIDC_*</span> settings
+            are missing. Ask whoever runs this dashboard to finish setting them.
+          </p>
+        ) : validCallback ? (
           <>
             <p className="max-w-[38ch] text-sm text-ink-60">
-              Enter your team token to let the gnomon CLI upload your build profile.
+              {oidc.mode === "on"
+                ? askToken
+                  ? "Enter your team token and sign in to let the gnomon CLI upload your build profile."
+                  : "Sign in to let the gnomon CLI upload your build profile."
+                : "Enter your team token to let the gnomon CLI upload your build profile."}
             </p>
 
             <div className="my-6 flex gap-[11px] rounded-[12px] bg-paper-2 px-4 py-3.5 text-[13px] text-ink-60">
@@ -51,26 +67,32 @@ export default async function CliAuthPage({
               </span>
             </div>
 
-            {error && <p className="mb-5 text-[13px] font-medium text-accent">{error}</p>}
+            {message && <p className="mb-5 text-[13px] font-medium text-accent">{message}</p>}
 
             <form method="POST" action="/api/cli-auth">
               <input type="hidden" name="redirect_uri" value={redirect_uri} />
               <input type="hidden" name="count" value={count} />
-              <Field name="name" label="Name" type="text" placeholder="Grace Hopper" />
-              <Field name="email" label="Email" type="email" placeholder="grace@company.com" />
-              <Field
-                name="team_token"
-                label="Team token"
-                type="password"
-                placeholder="••••••••••••"
-                defaultValue={team_token || undefined}
-                inputClassName="num tracking-[.18em]"
-              />
+              {oidc.mode === "off" && (
+                <>
+                  <Field name="name" label="Name" type="text" placeholder="Grace Hopper" />
+                  <Field name="email" label="Email" type="email" placeholder="grace@company.com" />
+                </>
+              )}
+              {askToken && (
+                <Field
+                  name="team_token"
+                  label="Team token"
+                  type="password"
+                  placeholder="••••••••••••"
+                  defaultValue={team_token || undefined}
+                  inputClassName="num tracking-[.18em]"
+                />
+              )}
               <button
                 type="submit"
                 className="mt-2 min-h-[52px] w-full cursor-pointer rounded-[10px] bg-[var(--pink-600)] text-base font-bold text-paper transition-colors hover:bg-[var(--pink-700)]"
               >
-                Authorize
+                {oidc.mode === "on" ? `Sign in with ${oidc.settings.providerName}` : "Authorize"}
               </button>
             </form>
           </>

@@ -1,6 +1,11 @@
-import { dashboardKey } from "@/lib/auth";
+import { headers } from "next/headers";
+import { dashboardKey, teamTokenConfigured } from "@/lib/auth";
+import { oidcSettings } from "@/lib/oidc-config";
+import { publicOrigin, uploadCommand } from "@/lib/public-origin";
 import { loginErrorMessage, safeNext } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
+import { RunCommand, SignInStep } from "@/components/UploadSteps";
+import type { UploadSignIn } from "@/lib/viewer";
 
 // Same card as /cli-auth, so both sign-in forms read as one product: one
 // white rounded card on the grey page, the gnomon mark and a Space Grotesk
@@ -14,10 +19,18 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; error?: string }>;
 }) {
   const { next, error: errorCode } = await searchParams;
-  // Without a usable DASHBOARD_KEY nothing can sign in, so the page says why
+  // The manager signs in with DASHBOARD_KEY; with OIDC on, members sign in
+  // with the provider. With neither, nothing can sign in, so the page says why
   // instead of offering a form that can only fail.
-  const configured = dashboardKey() !== null;
+  const keyForm = dashboardKey() !== null;
+  const oidc = oidcSettings();
+  const configured = keyForm || oidc !== null;
   const error = configured ? loginErrorMessage(errorCode) : null;
+  const target = safeNext(next);
+  // Without OIDC a teammate never gets past this page, so it is where they
+  // learn how to upload. With OIDC they sign in and find it in the header.
+  // Without TEAM_TOKEN as well, every upload is refused, so say nothing.
+  const uploadHint = !oidc && teamTokenConfigured() ? uploadCommand(publicOrigin(await headers())) : null;
 
   return (
     // The card stays light in either theme, so pin the accent and focus ring to
@@ -38,7 +51,12 @@ export default async function LoginPage({
         <h1 className="serif mt-8 mb-2.5 text-[34px] leading-[1.1] font-bold tracking-[-0.01em]">
           {configured ? "Sign in" : "Dashboard closed"}
         </h1>
-        {configured ? (
+        {oidc ? (
+          <p className="mb-6 max-w-[38ch] text-sm text-ink-60">
+            Sign in to see your own metrics.
+            {keyForm && " Whoever runs this dashboard can use the dashboard key to see the whole team."}
+          </p>
+        ) : configured ? (
           <p className="mb-6 max-w-[38ch] text-sm text-ink-60">
             Enter the dashboard key to see the team&apos;s metrics. It is not the team token the gnomon
             CLI asks for; whoever runs this dashboard holds it.
@@ -53,9 +71,26 @@ export default async function LoginPage({
 
         {error && <p className="mb-5 text-[13px] font-medium text-accent">{error}</p>}
 
-        {configured && (
+        {oidc && (
+          <a
+            href={`/api/oidc/login?${new URLSearchParams({ next: target })}`}
+            className="mt-2 flex min-h-[52px] w-full items-center justify-center rounded-[10px] bg-[var(--pink-600)] text-base font-bold text-paper transition-colors hover:bg-[var(--pink-700)]"
+          >
+            Sign in with {oidc.providerName}
+          </a>
+        )}
+
+        {oidc && keyForm && (
+          <p className="my-6 flex items-center gap-3 text-[12px] font-semibold tracking-[.12em] text-ink-60 uppercase">
+            <span className="h-px flex-1 bg-[var(--slate-400)]" aria-hidden="true" />
+            or
+            <span className="h-px flex-1 bg-[var(--slate-400)]" aria-hidden="true" />
+          </p>
+        )}
+
+        {keyForm && (
           <form method="POST" action="/api/login">
-            <input type="hidden" name="next" value={safeNext(next)} />
+            <input type="hidden" name="next" value={target} />
             <div className="mb-5">
               <label
                 htmlFor="dashboard_key"
@@ -68,7 +103,7 @@ export default async function LoginPage({
                 name="dashboard_key"
                 type="password"
                 required
-                autoFocus
+                autoFocus={!oidc}
                 placeholder="••••••••••••"
                 // The /cli-auth input: slate-500 placeholder (about 5:1 on white)
                 // and a 2px ring so keyboard focus clears 3:1.
@@ -84,7 +119,34 @@ export default async function LoginPage({
             </button>
           </form>
         )}
+
+        {uploadHint && <UploadHint command={uploadHint} />}
       </div>
     </main>
+  );
+}
+
+/**
+ * The hint shows only with OIDC off and TEAM_TOKEN set, to a visitor who is
+ * nobody yet, so its sign-in step reads as a member's: paste the token the
+ * manager gave you, then name and email. SignInStep renders that branch as
+ * inline text, which is what lets it sit inside the <p> below.
+ */
+const TEAMMATE_WITHOUT_OIDC: UploadSignIn = { provider: null, token: "ask-manager" };
+
+/** How a teammate uploads from here; the token itself comes from the manager, never this public page. */
+function UploadHint({ command }: { command: string }) {
+  return (
+    <section aria-labelledby="upload-hint" className="mt-8 border-t border-hairline pt-6">
+      <h2 id="upload-hint" className="mb-1 text-[15px] font-semibold">
+        Upload your metrics
+      </h2>
+      <p className="mb-4 text-sm text-ink-60">No dashboard key needed. Run this in a terminal:</p>
+      <RunCommand command={command} />
+      <p className="mt-4 text-sm text-ink-60" style={{ textWrap: "pretty" }}>
+        <SignInStep signIn={TEAMMATE_WITHOUT_OIDC} /> Your results show in the terminal and in the
+        profile.html it writes.
+      </p>
+    </section>
   );
 }
