@@ -36,14 +36,14 @@ export default async function UploadedPage({
           Profile uploaded
         </h1>
         <p className="max-w-[42ch] text-sm text-ink-60">
-          Your build profile reached the team dashboard. You can close this tab.
+          Your build profile is on the team dashboard. You can close this tab.
         </p>
 
         <div className="my-6 flex gap-[11px] rounded-[12px] bg-paper-2 px-4 py-3.5 text-[13px] text-ink-60">
           <span className="flex-none font-semibold text-gain" aria-hidden="true">§</span>
           <span>
-            Your full profile is also on your machine: open <code className="num text-ink">profile.html</code> in
-            the folder the CLI printed.
+            A full copy of your profile is on your machine. Open <code className="num text-ink">profile.html</code> in
+            the folder printed by the CLI.
           </span>
         </div>
 

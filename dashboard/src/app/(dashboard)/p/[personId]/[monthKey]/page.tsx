@@ -185,7 +185,7 @@ export default async function PersonProfilePage({
 
         <div style={autoGrid(420)}>
           <Card as="section">
-            <SectionLabel as="h2" size="lg" hint="Deterministic counters: they don't judge, they just count.">
+            <SectionLabel as="h2" size="lg" hint="Deterministic counters: they count without judging.">
               Explore
             </SectionLabel>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: "var(--space-8) var(--space-6)" }}>

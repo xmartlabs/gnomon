@@ -60,7 +60,7 @@ export function AppHeader({
             paddingBottom: "var(--space-4)",
           }}
         >
-          <Link href="/" aria-label="gnomon — back to the team dashboard" style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }}>
+          <Link href="/" aria-label="gnomon home" style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }}>
             <Wordmark />
           </Link>
           <div style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center", gap: "var(--space-5)" }}>

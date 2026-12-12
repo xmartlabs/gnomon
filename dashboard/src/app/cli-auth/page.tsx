@@ -63,7 +63,7 @@ export default async function CliAuthPage({
               <span className="flex-none font-semibold text-gain" aria-hidden="true">§</span>
               <span>
                 Only <strong className="font-semibold text-ink">summary statistics</strong> are
-                uploaded — prompts and file contents never leave your machine.
+                uploaded. Prompts and file contents never leave your machine.
               </span>
             </div>
 
@@ -98,9 +98,8 @@ export default async function CliAuthPage({
           </>
         ) : (
           <p className="my-6 max-w-[38ch] rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
-            This page signs the gnomon CLI in. Start it from your terminal — run{" "}
-            <span className="num text-ink">xl-ai-insights</span> and it will open this page with a
-            local callback attached.
+            To sign in the gnomon CLI, run <span className="num text-ink">xl-ai-insights</span> in your
+            terminal. It opens this page with a local callback attached.
           </p>
         )}
 
