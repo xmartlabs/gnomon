@@ -680,7 +680,7 @@ def main(argv=None, output_dir=None):
     print(f"  autonomy={autonomy_score}/100  planning_ratio={planning_ratio:.2f}")
     if "--tools" in argv:
         _tlines, _trec = tools_diagnostic(stats)
-        print("\n  tool usage (per session — self-check + rate calibration):")
+        print("\n  tool usage (per session, for self-check and rate calibration):")
         for _l in _tlines:
             print("    " + _l)
         print("  json: " + json.dumps(_trec))

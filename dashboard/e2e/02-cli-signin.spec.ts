@@ -48,7 +48,7 @@ test.describe("Flow 2 · an engineer signs the CLI in", () => {
 
     await expect(page.getByRole("heading", { name: "Authorize upload" })).toBeVisible();
     // The privacy claim is the reason anyone agrees to this at all.
-    await expect(page.getByText(/Only summary statistics are uploaded/)).toBeVisible();
+    await expect(page.getByText(/Only summary statistics are uploaded\. Prompts and file contents never leave your machine\./)).toBeVisible();
     // The page shows which loopback port it will hand the tokens back to.
     await expect(page.getByText(`127.0.0.1:${callbackPort}`)).toBeVisible();
 

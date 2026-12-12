@@ -16,8 +16,8 @@ def write_report(s, output_dir=None):
     A = L.append
     c = s["corpus"]; v = s["volume"]; t = s["tools"]; vel = s["velocity"]
     b = s["behavior"]; r = s["rhythm"]; st = s["stack"]; au = s["autonomy"]
-    A("# Local Paxel — Builder Stats Report\n")
-    A(f"_Scope: {s['scope']}. Generated entirely on-device — nothing uploaded._\n")
+    A("# Local Paxel: Builder Stats Report\n")
+    A(f"_Scope: {s['scope']}. Generated entirely on-device. Nothing uploaded._\n")
     A("## Corpus")
     if c.get("sources"):
         A("- Sources: " + ", ".join(
@@ -55,12 +55,12 @@ def write_report(s, output_dir=None):
     _gtot, _ttot = vel['git_churn_total'], max(vel['tool_churn_edit_write'], 1)
     _missing = vel['git_repos_seen'] - vel['git_repos_with_commits']
     if _missing > 0:
-        _cov = (f" — note this is **partial**: only {vel['git_repos_with_commits']} of "
+        _cov = (f". This is **partial**: only {vel['git_repos_with_commits']} of "
                 f"{vel['git_repos_seen']} repos were counted (the rest are missing from disk, have no "
-                f"commits under your git email, or were too large to scan in time)")
+                f"commits under your git email, or were too large to scan in time).")
     else:
         _cov = ""
-    A(f"- Tool-only churn (Edit/Write — what most profilers see): {vel['tool_churn_edit_write']:,} lines. "
+    A(f"- Tool-only churn (Edit/Write): {vel['tool_churn_edit_write']:,} lines. "
       f"Git/tool ratio: **{_gtot/_ttot:.1f}×**{_cov}")
     A(f"- Shell-authored work the Edit/Write path misses entirely: {vel['shell_write_calls']:,} file-writing Bash "
       f"calls, ~{vel['shell_authored_lines_est']:,} lines of heredoc/redirect content\n")
@@ -87,7 +87,7 @@ def write_report(s, output_dir=None):
     else:
         A(f"- Iteration depth (edits/file before commit): mean **{_idm:.1f}**, "
           f"median {_idmed:.0f}, p90 {_idp90}, "
-          f"**max {_idmax}** — {_heavy} files hammered >15× in one session")
+          f"**max {_idmax}**, {_heavy} files with >15× edits in one session")
     A(f"- Actions per prompt: **{b['actions_per_prompt']:.1f}** · "
       f"questions asked: {b['questions_asked']} · background: {b['background_tasks']} · scheduled: {b['scheduled_actions']}\n")
     A("## Rhythm")
@@ -107,7 +107,7 @@ def write_report(s, output_dir=None):
     prog = s.get("progression", {}).get("monthly") or []
     if len(prog) >= 2:
         A("## Progression (monthly)")
-        A("_Month-over-month evolution — the slope matters more than the totals when "
+        A("_Month-over-month change. The trend matters more than totals when "
           "plan limits cap any single month._")
         pmx = max(p["prompts"] for p in prog) or 1
         tmx = max(p["tool_calls"] for p in prog) or 1
@@ -131,9 +131,9 @@ def write_report(s, output_dir=None):
     A(f"- Components: {au['components']}")
     aq = s.get("agentic")
     if aq:
-        A("\n## Agentic Quotient (AQ) — how you operate agents")
+        A("\n## Agentic Quotient (AQ): how you operate agents")
         A("_The scorecard above grades how you **build** (gstack); AQ grades how you **operate agents**._")
-        A(f"- **AQ: {aq['aq_0_100']}/100 — {aq['tier']}** "
+        A(f"- **AQ: {aq['aq_0_100']}/100, {aq['tier']}** "
           "_(custom metric, not from paxel; Breadth · Craft · Efficiency · Savvy)_")
         for pillar in aq["pillars"]:
             A(f"  - **{pillar['name']}** ({pillar['weight']}%): **{pillar['score']}**")

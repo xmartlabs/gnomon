@@ -3,14 +3,10 @@ import { oidcSettings } from "@/lib/oidc-config";
 import { safeNext } from "@/lib/session";
 
 // Where the CLI lands after an upload. It is public and shows no metrics. The
-// CLI sign-in leaves no page session, so the link on to the profile asks for a
-// sign-in: the provider's with OIDC on (a teammate may see their own profile),
-// else the dashboard key, which most uploaders do not hold.
-
-// Where the CLI lands after an upload. It is public and shows no metrics: the
-// profile needs DASHBOARD_KEY, which most uploaders do not hold, so this page
-// confirms the upload and links on to the profile for those who do. Same card
-// as /login and /cli-auth.
+// CLI sign-in leaves no browser session, so the profile link still asks for a
+// sign-in: the provider's when OIDC is on (it opens the teammate's own
+// profile), otherwise DASHBOARD_KEY, which most uploaders do not hold. Same
+// card as /login and /cli-auth.
 
 export const dynamic = "force-dynamic";
 
@@ -40,14 +36,14 @@ export default async function UploadedPage({
           Profile uploaded
         </h1>
         <p className="max-w-[42ch] text-sm text-ink-60">
-          Your build profile reached the team dashboard. You can close this tab.
+          Your build profile is on the team dashboard. You can close this tab.
         </p>
 
         <div className="my-6 flex gap-[11px] rounded-[12px] bg-paper-2 px-4 py-3.5 text-[13px] text-ink-60">
           <span className="flex-none font-semibold text-gain" aria-hidden="true">§</span>
           <span>
-            Your full profile is also on your machine: open <code className="num text-ink">profile.html</code> in
-            the folder the CLI printed.
+            A full copy of your profile is on your machine. Open <code className="num text-ink">profile.html</code> in
+            the folder printed by the CLI.
           </span>
         </div>
 

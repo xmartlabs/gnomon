@@ -128,7 +128,7 @@ The eight measured signals that read best month over month, in order:
 | `behavior.planning_ratio_explore_to_doing` | Whether the agent explores and plans before it produces, or edits blind |
 | `behavior.error_recovery_ratio` and `error_rate_per_100_tools` | Resilience: does the work get stuck or recover |
 | `behavior.iteration_depth_*` | Edits per file before the work settles; a low mean with a high p90 means knowing when to persist |
-| `velocity.git_churn_total` against `tool_churn` | What actually reached git compared with what the agent touched |
+| `velocity.git_churn_total` against `tool_churn` | What reached git compared with what the agent touched |
 | `behavior.fanout_median` and `delegate_actions` | Whether work is orchestrated across agents in parallel or done in series |
 | `stack.compounding_writes` | Investment in agent instructions, memory and decision records |
 | `stack.skills_*` and `tools.mcp_servers_distinct` | Breadth of the agent toolkit in use |

@@ -1,7 +1,7 @@
 # Contributing to gnomon
 
 Thanks for considering a contribution. This repo hosts both the CLI (Python,
-stdlib-only) and the self-hosted team dashboard (Next.js) — see the root
+stdlib-only) and the self-hosted team dashboard (Next.js). See the root
 [README](https://github.com/xmartlabs/gnomon/blob/main/README.md) for what each does.
 
 A Code of Conduct and a security-reporting policy are coming soon; this file
@@ -20,7 +20,7 @@ will link them once they exist.
 
 - **Hard rule: the CLI has zero runtime dependencies** (`dependencies = []` in
   `pyproject.toml`). "No dependencies, stdlib only" is a headline product
-  claim, not an accident — a PR that adds one needs an explicit justification
+  claim, not an accident. A PR that adds one needs an explicit justification
   in the PR description.
 - Dashboard (`dashboard/`): Node 22 + pnpm.
 
@@ -51,7 +51,7 @@ Both suites gate every PR via `.github/workflows/ci.yml`.
 reads three pages of the [docs site](https://xmartlabs.github.io/gnomon/get-started/why-gnomon/) at
 runtime, `docs/get-started/usage.md`, `docs/project/privacy.md`, and
 `docs/metrics/scoring-reference.md`, and asserts exact substrings are present
-(and a few are absent). Docs and code ship together here — editing docs prose
+(and a few are absent). Docs and code ship together here. Editing docs prose
 can break CI just like editing code can. If you touch the scoring contract or its documentation,
 run this test explicitly before opening a PR:
 
@@ -68,7 +68,7 @@ new measure, appending the computed calibration fingerprint (never rewriting his
 updating the version strings in `docs/metrics/scoring-reference.md` and the metrics data.
 ([Scoring reference](https://xmartlabs.github.io/gnomon/metrics/scoring-reference/))
 that `test_documentation_contract.py` checks. Scores are only comparable across
-matching contract IDs — that's the entire point of the ID, so silent
+matching contract IDs. That's the point of the ID, so silent
 recalibration isn't acceptable.
 
 Before proposing a recalibration, load the `metrics-research` skill
@@ -85,14 +85,14 @@ measurement for `skills/miraudit`, or a practice gap.
 ## Code style
 
 No linter or formatter is configured in this repo (no ruff/black/eslint/prettier
-config exists) — match the surrounding style rather than assume one:
+config exists). Match the surrounding style rather than assume one:
 
 - 4-space indent, roughly 88-100 column wrap.
 - Python 3.8 compatibility in package code: no `match` statements, no PEP 604
   `X | Y` annotations, no `tomllib` (the release workflow uses it, but only
   under 3.11 in CI, not in package code).
 - Comments in this codebase explain *why* a rule exists, often citing the bug
-  or decision that motivated it — keep that habit rather than describing *what*
+  or decision that motivated it. Keep that habit rather than describing *what*
   the code does.
 
 ## Commit and PR conventions

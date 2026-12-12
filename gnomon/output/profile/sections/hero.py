@@ -315,7 +315,7 @@ def render(ctx) -> str:
         limited = (
             '<div id="hero-limited" class="hero-limited" role="note">'
             '<span class="hero-limited-badge"><span aria-hidden="true">!</span>Limited data</span>'
-            '<p>Just {sessions:,} sessions and {calls:,} tool calls here — not enough to read '
+            '<p>{sessions:,} sessions and {calls:,} tool calls are not enough to read '
             'your habits with confidence, so these scores lean toward the middle. '
             'Run more and check back.</p></div>'
         ).format(sessions=int(volume.get("total_sessions") or 0),

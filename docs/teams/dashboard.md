@@ -78,7 +78,7 @@ This is for a dashboard without OIDC. With [sign-in with your company account](#
 
 Prefer the environment variable for the token: a flag stays in your shell history. A prefilled form carries the token in its URL (`/cli-auth?team_token=...`), so it also reaches your browser history and the server's request logs. `TEAM_TOKEN` only uploads, but anyone holding it can upload under any name, so rotate it if it leaks.
 
-After an upload, the CLI opens a confirmation page that anyone can see. It shows no metrics; its link to your profile asks for `DASHBOARD_KEY`, or, with [OIDC](#signing-in-with-your-company-account) on, for a sign-in with your company account, which opens your own profile.
+After an upload, the CLI opens a confirmation page that anyone can see. It shows no metrics. Its link to your profile asks for `DASHBOARD_KEY`. With [OIDC](#signing-in-with-your-company-account) on, it asks you to sign in with your company account instead, and that opens your own profile.
 
 The config file lives outside the repository, so it is never committed. Without any of these, `xl-ai-insights` keeps using the default server, so a self-hosted dashboard is entirely opt-in. Without a URL, `gnomon` still runs the local analysis and then exits with `dashboard URL required to upload; use --local or --dashboard-url=URL`; `gnomon --local` behaves like `xl-ai-insights --local`.
 
@@ -134,7 +134,7 @@ A month selector offers the three most recent months with uploads. Every team fi
 - **Tier distribution.** How many people are at each of the six AQ levels, from Novice to Elite. Levels with nobody in them are still shown.
 - **People table.** One row per person from their latest upload: AQ, level, change from the previous upload, an AQ sparkline, their strongest pillar, tokens and cost. The strongest pillar is the one with the highest 0-100 score. A pillar's weight is only its share of AQ, so it doesn't factor into the pick.
 
-Cost is an estimate, not a bill. Tokens are priced per model from approximate list prices in [`dashboard/src/lib/pricing.ts`](https://github.com/xmartlabs/gnomon/blob/main/dashboard/src/lib/pricing.ts): input, output, cache reads and cache writes each have their own price per million tokens. The price is picked by matching the model name (`opus`, `sonnet`, `haiku`, `gpt`, `gemini`), and an unknown model gets the mid-tier price. Edit that file to match what your team actually pays.
+Cost is an estimate, not a bill. Tokens are priced per model from approximate list prices in [`dashboard/src/lib/pricing.ts`](https://github.com/xmartlabs/gnomon/blob/main/dashboard/src/lib/pricing.ts): input, output, cache reads and cache writes each have their own price per million tokens. The price is picked by matching the model name (`opus`, `sonnet`, `haiku`, `gpt`, `gemini`), and an unknown model gets the mid-tier price. Edit that file to match your team's prices.
 
 ### Person page
 
@@ -165,7 +165,7 @@ While nobody has uploaded yet, the dashboard shows the upload steps with a **Rev
 Turn on OpenID Connect (OIDC) and your identity provider (Google Workspace, Okta, Keycloak, Auth0, Microsoft Entra and others) proves who everyone is:
 
 - **Uploads carry a proven identity.** The CLI sign-in no longer asks for a name and email; the person signs in with the provider, and the upload is filed under the email the provider verified. Nobody can upload as somebody else.
-- **Each teammate sees their own metrics.** On `/login`, "Sign in with …" opens the dashboard on the person's own latest month. "My metrics" in the header brings them back to it. Other people's profiles and the team page are not found for them. Signing in does not add anyone to the team page; their first upload does.
+- **Each teammate sees their own metrics.** On `/login`, "Sign in with …" opens the dashboard on the person's own latest month. "My metrics" in the header takes them back to their profile. Other people's profiles and the team page are not found for them. Signing in does not add anyone to the team page; their first upload does.
 - **Managers can sign in with their own account.** List their emails in `OIDC_MANAGER_EMAILS` and, signed in with the provider, they see everyone, as the `DASHBOARD_KEY` holder does. The list is checked on every page load, so removing an email takes the team view away right away. `DASHBOARD_KEY` keeps working and stays optional: keep it for a dashboard without OIDC, or as a way in when the provider is down.
 - **`TEAM_TOKEN` becomes optional.** Set, the CLI asks for it and the provider sign-in, so only people you gave it to can upload, and only the manager can reveal it. Unset, the provider alone decides, and no page mentions a team token.
 
