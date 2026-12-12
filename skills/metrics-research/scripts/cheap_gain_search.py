@@ -1,9 +1,11 @@
-"""Search for the cheapest way to raise the AQ without doing better work.
+"""Search for the largest AQ gain a few low-effort calls can buy, without doing better work.
+
+It audits the formula for gameable rules before a release. Its output is never advice to a person.
 
 An evolutionary search over the invented month in tests/_synthetic_month.py: candidates add
 low-effort calls (invoke a skill and do nothing, an empty delegation, a plan-mode toggle...)
 within a budget; the best are kept, mixed and mutated, and the loop repeats. It prints the
-cheapest combination found and the effect of each cheap call on its own. Run it before a
+best combination found within the budget and the effect of each cheap call on its own. Run it before a
 scoring release: a new rule that pays for a call nobody needed shows up at the top.
 
 Run from a gnomon checkout (stdlib only, about a minute):
@@ -76,14 +78,17 @@ def search(seed, generations, budget):
             children.append(mutate((a[1][:i] + b[1][j:])[:budget]))
         scored = elite + [(fit(c), c) for c in children]
     best_gain, best = max(scored, key=lambda x: x[0])
-    for g in list(best):  # drop calls that add nothing, so the list shows only what pays
-        trial = [x for x in best if x is not g]
+    i = 0
+    while i < len(best):  # drop calls that add nothing, so the list shows only what pays
+        trial = best[:i] + best[i + 1:]
         if fit(trial) >= best_gain - 0.05:
             best = trial
+        else:
+            i += 1
 
     calls = score(base)[2]["volume"]["tool_calls_total"]
     print(f"base month: {calls} tool calls, AQ {base_aq:.2f}")
-    print(f"cheapest found: {fit(best):+.2f} AQ with {len(best)} added low-effort calls")
+    print(f"best found within {budget} calls: {fit(best):+.2f} AQ with {len(best)} added low-effort calls")
     counts = collections.Counter(_label(g) for _, g in best)
     print("  " + ", ".join(f"{name} x{n}" for name, n in counts.most_common()))
     print("\neach cheap call on its own:")
@@ -102,6 +107,8 @@ def main():
     ap.add_argument("--generations", type=int, default=25)
     ap.add_argument("--budget", type=int, default=30)
     a = ap.parse_args()
+    if a.budget < 1 or a.generations < 0:
+        ap.error("--budget must be at least 1 and --generations at least 0")
     search(a.seed, a.generations, a.budget)
 
 
