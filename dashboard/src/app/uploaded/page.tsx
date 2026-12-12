@@ -1,5 +1,11 @@
 import { Mark } from "@/components/ds/Mark";
+import { oidcSettings } from "@/lib/oidc-config";
 import { safeNext } from "@/lib/session";
+
+// Where the CLI lands after an upload. It is public and shows no metrics. The
+// CLI sign-in leaves no page session, so the link on to the profile asks for a
+// sign-in: the provider's with OIDC on (a teammate may see their own profile),
+// else the dashboard key, which most uploaders do not hold.
 
 // Where the CLI lands after an upload. It is public and shows no metrics: the
 // profile needs DASHBOARD_KEY, which most uploaders do not hold, so this page
@@ -14,6 +20,7 @@ export default async function UploadedPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const { next } = await searchParams;
+  const oidc = oidcSettings();
 
   return (
     <main
@@ -48,9 +55,11 @@ export default async function UploadedPage({
           href={safeNext(next)}
           className="flex min-h-[52px] w-full items-center justify-center rounded-[10px] border border-[var(--slate-400)] text-base font-bold text-ink transition-colors hover:border-accent"
         >
-          Open the team dashboard
+          {oidc ? "Open your profile" : "Open the team dashboard"}
         </a>
-        <p className="mt-2.5 text-center text-[12px] text-ink-60">Needs the dashboard key.</p>
+        <p className="mt-2.5 text-center text-[12px] text-ink-60">
+          {oidc ? `Sign in with ${oidc.providerName} to see it.` : "Needs the dashboard key."}
+        </p>
       </div>
     </main>
   );
