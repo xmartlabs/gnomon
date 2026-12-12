@@ -218,20 +218,19 @@ POSTER_JS = r'''<script>
     ctx.textBaseline = "alphabetic";
 
     // Header: the gnomon mark (64-unit glyph drawn at 36px), wordmark, period label.
-    // The mark is the C1a "g": a dial bowl and a stem in ink, with one quarter read in pink.
+    // The mark is the sun angle: the gnomon's style over its ground line in ink, the angle read in pink.
     var k = 36 / 64;
     ctx.save();
     ctx.translate(LEFT, 72);
     ctx.scale(k, k);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.strokeStyle = P.text;
     ctx.lineWidth = 7;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.arc(28, 26, 15, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.stroke(new Path2D("M43 11v31c0 10-7 14-15 14-6 0-11-2-14-6"));
-    ctx.fillStyle = P.mark_accent;
-    ctx.fill(new Path2D("M28 26V14.5A11.5 11.5 0 0 1 39.5 26z"));
+    ctx.stroke(new Path2D("M32 13.6L11 50H53"));
+    ctx.strokeStyle = P.mark_accent;
+    ctx.lineWidth = 4.5;
+    ctx.stroke(new Path2D("M37.2 43.5A27 27 0 0 0 29.8 30.6"));
     ctx.restore();
     ctx.fillStyle = P.text;
     setFont(ctx, "600 32px " + UI, -0.96);

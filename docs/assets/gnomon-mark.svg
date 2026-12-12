@@ -1,13 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="32" height="32" role="img" aria-label="gnomon">
   <style>
     .ink { stroke: #222831; }
-    .reading { fill: #EE1A64; }
+    .reading { stroke: #EE1A64; }
     @media (prefers-color-scheme: dark) {
       .ink { stroke: #E3E5E8; }
-      .reading { fill: #F4508A; }
+      .reading { stroke: #F4508A; }
     }
   </style>
-  <circle class="ink" cx="28" cy="26" r="15" fill="none" stroke-width="7"/>
-  <path class="reading" d="M28 26V14.5A11.5 11.5 0 0 1 39.5 26z"/>
-  <path class="ink" d="M43 11v31c0 10-7 14-15 14-6 0-11-2-14-6" fill="none" stroke-width="7" stroke-linecap="round"/>
+  <path class="ink" d="M32 13.6L11 50H53" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="reading" d="M37.2 43.5A27 27 0 0 0 29.8 30.6" fill="none" stroke-width="4.5" stroke-linecap="round"/>
 </svg>
