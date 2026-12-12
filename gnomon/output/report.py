@@ -55,9 +55,9 @@ def write_report(s, output_dir=None):
     _gtot, _ttot = vel['git_churn_total'], max(vel['tool_churn_edit_write'], 1)
     _missing = vel['git_repos_seen'] - vel['git_repos_with_commits']
     if _missing > 0:
-        _cov = (f" This is **partial**: only {vel['git_repos_with_commits']} of "
+        _cov = (f". This is **partial**: only {vel['git_repos_with_commits']} of "
                 f"{vel['git_repos_seen']} repos were counted (the rest are missing from disk, have no "
-                f"commits under your git email, or were too large to scan in time)")
+                f"commits under your git email, or were too large to scan in time).")
     else:
         _cov = ""
     A(f"- Tool-only churn (Edit/Write): {vel['tool_churn_edit_write']:,} lines. "

@@ -5,7 +5,7 @@ REPO_LABEL = "github.com/xmartlabs/gnomon"
 BUILT_BY_URL = "https://xmartlabs.com"
 BUILT_BY_LABEL = "Built by Xmartlabs"
 CAPTION = ("My “how I work with AI agents” profile, computed 100% locally with gnomon. "
-           "nothing uploaded. Run your own: https://github.com/xmartlabs/gnomon")
+           "Nothing uploaded. Run your own: https://github.com/xmartlabs/gnomon")
 
 MARK_SVG = (
     '<svg class="gn-mark" viewBox="0 0 64 64" aria-hidden="true" '

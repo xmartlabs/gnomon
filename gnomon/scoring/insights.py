@@ -277,8 +277,8 @@ def _growth_edges_pool(stats, scores):
             raw.append((9.0, "Go deeper",
                 "Balanced scores: go for depth",
                 'Your scores are even across the build sprint. Focus on depth rather than patching a weak spot. '
-            'Add a short retro after each session and apply what you learn next time. '
-            '(gstack names this <code>/retro</code>, the Reflect stage.)',
+                'Add a short retro after each session and apply what you learn next time. '
+                '(gstack names this <code>/retro</code>, the Reflect stage.)',
                 None, None))
 
     raw.sort(key=lambda x: x[0])
