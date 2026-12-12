@@ -189,6 +189,8 @@ for bad in https://gnomon.example.com/base "https://gnomon.example.com/?x=1" gno
 done
 out="$(oidc_run "${full_oidc[@]}" PUBLIC_URL=https://gnomon.example.com/)"
 quiet "accepts PUBLIC_URL with a trailing slash" "$out"
+out="$(oidc_run "${full_oidc[@]}" "OIDC_ALLOWED_DOMAINS=*")"
+quiet "accepts OIDC_ALLOWED_DOMAINS=*, which opens sign-in to any domain" "$out"
 out="$(oidc_run "${full_oidc[@]}" "OIDC_ALLOWED_DOMAINS= , ,")"
 check "refuses an allowlist with no domain" "$out" "invalid: OIDC_ALLOWED_DOMAINS" match
 

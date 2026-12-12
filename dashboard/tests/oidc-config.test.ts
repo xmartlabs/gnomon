@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { OIDC_REQUIRED, _resetOidcConfigForTests, emailDomainAllowed, oidcState } from "@/lib/oidc-config";
+import {
+  OIDC_REQUIRED,
+  _resetOidcConfigForTests,
+  allowsAnyDomain,
+  emailDomainAllowed,
+  isCompanyAddress,
+  oidcState,
+} from "@/lib/oidc-config";
 
 const FULL = {
   OIDC_ISSUER: "https://accounts.example.com",
@@ -48,6 +55,17 @@ describe("oidcState", () => {
       providerName: "your company account",
       managerEmails: [],
     });
+  });
+
+  it("is on with OIDC_ALLOWED_DOMAINS=*, which lets any domain sign in", () => {
+    Object.assign(process.env, FULL, { OIDC_ALLOWED_DOMAINS: " * " });
+    const state = oidcState();
+    expect(state.mode === "on" && state.settings.allowedDomains).toEqual(["*"]);
+  });
+
+  it("still counts an empty OIDC_ALLOWED_DOMAINS as missing, never as any domain", () => {
+    Object.assign(process.env, FULL, { OIDC_ALLOWED_DOMAINS: " " });
+    expect(oidcState()).toEqual({ mode: "misconfigured", missing: ["OIDC_ALLOWED_DOMAINS"] });
   });
 
   it("uses OIDC_PROVIDER_NAME as the button label when set", () => {
@@ -138,5 +156,33 @@ describe("emailDomainAllowed", () => {
   it("refuses an address without a domain", () => {
     expect(emailDomainAllowed("grace", domains)).toBe(false);
     expect(emailDomainAllowed("grace@", domains)).toBe(false);
+  });
+});
+
+describe("OIDC_ALLOWED_DOMAINS=*", () => {
+  it("allows a verified email on any domain", () => {
+    expect(allowsAnyDomain(["*"])).toBe(true);
+    expect(emailDomainAllowed("grace@gmail.com", ["*"])).toBe(true);
+    expect(emailDomainAllowed("Ana@Some-Company.io", ["*"])).toBe(true);
+  });
+
+  it("still refuses lookalikes, a second @ and an address without a domain", () => {
+    expect(emailDomainAllowed("g@\u212Aelvin.com", ["*"])).toBe(false);
+    expect(emailDomainAllowed("a@b@example.com", ["*"])).toBe(false);
+    expect(emailDomainAllowed("grace@", ["*"])).toBe(false);
+  });
+
+  it("treats every typed email as a company address, so the team token sign-in has no outsiders", () => {
+    expect(isCompanyAddress("grace@gmail.com", ["*"])).toBe(true);
+  });
+
+  it("is only the bare *: a pattern like *.example.com matches nothing", () => {
+    expect(allowsAnyDomain(["*.example.com"])).toBe(false);
+    expect(emailDomainAllowed("grace@eng.example.com", ["*.example.com"])).toBe(false);
+  });
+
+  it("leaves a plain domain list exact, as before", () => {
+    expect(allowsAnyDomain(["example.com"])).toBe(false);
+    expect(emailDomainAllowed("grace@gmail.com", ["example.com"])).toBe(false);
   });
 });

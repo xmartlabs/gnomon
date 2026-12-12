@@ -78,6 +78,17 @@ function parseManagerEmails(raw: string): string[] {
     .map((e) => e.toLowerCase());
 }
 
+/**
+ * The OIDC_ALLOWED_DOMAINS entry that lets a verified email on any domain sign
+ * in. Only the bare "*": an empty value still counts as unset, so a forgotten
+ * variable stops the container instead of opening sign-in to everyone.
+ */
+export const ANY_DOMAIN = "*";
+
+export function allowsAnyDomain(allowedDomains: string[]): boolean {
+  return allowedDomains.includes(ANY_DOMAIN);
+}
+
 /** OIDC_ALLOWED_DOMAINS: comma-separated, trimmed, lowercased, empty entries dropped. */
 export function parseDomains(raw: string): string[] {
   return raw.split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
@@ -144,12 +155,14 @@ export function isPlainEmail(email: string): boolean {
  * "ana@eng.example.com" would pass for a teammate on the team page.
  */
 export function isCompanyAddress(email: string, allowedDomains: string[]): boolean {
+  if (allowsAnyDomain(allowedDomains)) return true;
   const domain = email.trim().slice(email.trim().lastIndexOf("@") + 1).toLowerCase();
   return allowedDomains.some((d) => domain === d || domain.endsWith(`.${d}`));
 }
 
 /**
- * Exact match on the domain: no subdomains, no suffixes. Only plain ASCII
+ * Exact match on the domain: no subdomains, no suffixes, unless the list holds
+ * ANY_DOMAIN, which takes any domain. Only plain ASCII
  * addresses with a single @: lowercasing folds some other characters onto
  * ASCII (U+212A KELVIN SIGN becomes "k"), which could land a lookalike
  * address on an allowed domain or on someone else's person.
@@ -160,5 +173,5 @@ export function emailDomainAllowed(email: string, allowedDomains: string[]): boo
   const at = address.indexOf("@");
   if (at < 1 || at !== address.lastIndexOf("@")) return false;
   const domain = address.slice(at + 1).toLowerCase();
-  return domain !== "" && allowedDomains.includes(domain);
+  return domain !== "" && (allowsAnyDomain(allowedDomains) || allowedDomains.includes(domain));
 }

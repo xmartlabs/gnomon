@@ -72,7 +72,7 @@ On Railway, open your gnomon service, then the **Variables** tab, and add each o
 | `OIDC_ISSUER` | Your provider's issuer URL. See [Finding your issuer](#finding-your-issuer) |
 | `OIDC_CLIENT_ID` | The client ID from step 2 |
 | `OIDC_CLIENT_SECRET` | The client secret from step 2 |
-| `OIDC_ALLOWED_DOMAINS` | Your company's email domain, such as `example.com`. Several go comma-separated: `example.com,example.org` |
+| `OIDC_ALLOWED_DOMAINS` | Your company's email domain, such as `example.com`. Several go comma-separated: `example.com,example.org`. `*` lets anyone in, see [Open sign-in to any account](#open-sign-in-to-any-account) |
 | `PUBLIC_URL` | The dashboard URL from step 1 |
 | `OIDC_PROVIDER_NAME` | The name your team knows the provider by, such as `Google` or `Okta`. The button then reads "Sign in with Google". Optional: without it, the button reads "Sign in with your company account" |
 | `OIDC_MANAGER_EMAILS` | The emails that should see the whole team, comma-separated: `ana@example.com,bo@example.com`. Optional, but without it only the `DASHBOARD_KEY` holder sees the team |
@@ -144,6 +144,24 @@ The token sign-in only takes emails **outside** `OIDC_ALLOWED_DOMAINS`. A compan
 What these people get is the same as on a dashboard without company sign-in: they upload under the email they typed, and they read their results in the CLI and its `profile.html`. They can't sign in to the dashboard, because the provider doesn't know them. Their uploads show on the team page like everyone else's.
 
 Without `TEAM_TOKEN`, `OIDC_ALLOW_TEAM_TOKEN` does nothing: there is no token to check, and the log warns about it at start.
+
+## Open sign-in to any account
+
+To let anyone with an account on the provider sign in, such as every Gmail user, set:
+
+```text
+OIDC_ALLOWED_DOMAINS=*
+```
+
+Only the bare `*` works. A pattern like `*.example.com` matches nothing, and an empty value still counts as unset, so a forgotten variable stops the container instead of opening the dashboard to everyone. The provider must still mark the email as verified.
+
+With Google, the client must also accept accounts outside your Workspace: choose **External** as the audience instead of **Internal**, then **Publish app** so it leaves testing mode. While in testing, only the test users you list can sign in.
+
+Know what you are opening up:
+
+- Anyone who signs in can upload their profile. Their uploads use space on the volume and count in the team's averages.
+- Each person still sees only their own profile. Seeing the whole team still takes `DASHBOARD_KEY` or an email in `OIDC_MANAGER_EMAILS`.
+- Nobody is outside the allowed domains, so `OIDC_ALLOW_TEAM_TOKEN` does nothing and the token sign-in stays closed.
 
 ## When something goes wrong
 
