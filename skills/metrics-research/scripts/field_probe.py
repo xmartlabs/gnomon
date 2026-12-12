@@ -22,14 +22,9 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-RUNNER_HEADS = {
-    "pytest", "py.test", "tox", "nox", "nosetests", "coverage", "hatch", "pdm", "poetry", "uv", "uvx",
-    "python", "python3", "jest", "vitest", "mocha", "jasmine", "ava", "cypress", "playwright", "karma",
-    "npm", "npx", "yarn", "pnpm", "bun", "bunx", "node", "tsx", "deno", "go", "gotestsum", "cargo",
-    "rspec", "bundle", "rails", "rake", "phpunit", "pest", "paratest", "php", "composer", "codecept",
-    "ctest", "make", "gradle", "gradlew", "mvn", "mvnw", "sbt", "lein", "scala-cli", "dotnet",
-    "bazel", "mix", "elixir", "swift", "flutter", "dart", "just", "behat",
-}
+# Commands that print or search text. A test name in their arguments is not a test run.
+TEXT_HEADS = {"git", "gh", "grep", "rg", "ag", "ack", "echo", "printf", "cat", "sed", "awk", "head",
+              "tail", "less", "more", "ls", "find", "jq", "tee", "wc", "sort"}
 TRUNK = {"main", "master", "development", "develop", "staging", "uat", "production", "HEAD", ""}
 PR_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 REVIEW_NUMBER = re.compile(r"(?:review-pr|tribunal-engine\s+run|gh\s+pr\s+review)\D{0,40}?(\d{1,5})\b")
@@ -83,6 +78,25 @@ def session_rows(since, until, root, out):
     return captured["rows"]
 
 
+def runs_a_test(acc, bash_runs_tests, cmd):
+    """A test runs when some command matches gnomon's test pattern on its own words: not inside a
+    quoted argument, not as the argument of a text command, not in a heredoc body."""
+    delim = None
+    for seg in acc._shell_commands(cmd):
+        if delim is not None:
+            if [x.strip() for x in seg] == [delim]:
+                delim = None
+            continue
+        toks = list(acc._strip_launch_prefix(seg))
+        doc = next((x for x in seg if x.startswith("<<")), None)
+        if doc:
+            delim = doc.lstrip("<-").strip("'\"") or None
+        if (toks and os.path.basename(toks[0]) not in TEXT_HEADS
+                and bash_runs_tests(" ".join(x for x in toks if not any(c.isspace() for c in x)))):
+            return True
+    return False
+
+
 def text_of(c):
     if isinstance(c, str):
         return c
@@ -121,8 +135,8 @@ def scan_transcripts(since, until, root):
                 if not sid or when.tzinfo is None or not (lo <= when < hi):
                     continue
                 s = info[sid]
-                if not s["first"] or ts < s["first"]:
-                    s["first"] = ts
+                if not s["first"] or when < s["first"]:
+                    s["first"] = when
                 repo = os.path.basename((ev.get("cwd") or "").split("/.claude/worktrees/")[0].rstrip("/"))
                 branch = ev.get("gitBranch") or ""
                 if branch not in TRUNK:
@@ -136,21 +150,18 @@ def scan_transcripts(since, until, root):
                         cmd = str(inp.get("command", ""))
                         if b.get("name") == "Bash" and bash_runs_tests(cmd):
                             s["test_calls"].add(b.get("id"))
-                            for seg in acc._shell_commands(cmd):
-                                toks = acc._strip_launch_prefix(seg)
-                                if (toks and os.path.basename(toks[0]) in RUNNER_HEADS
-                                        and bash_runs_tests(" ".join(toks))):
-                                    s["runner_calls"].add(b.get("id"))
+                            if runs_a_test(acc, bash_runs_tests, cmd):
+                                s["runner_calls"].add(b.get("id"))
                         if re.search(r"\bgh\s+pr\s+create\b", cmd):
                             s["pending"].add(b.get("id"))
                         if acc._is_review_call(b.get("name"), inp, cmd):
                             blob = json.dumps(inp)
-                            for m in PR_URL.finditer(blob):
-                                s["reviewed"].append(((m.group(1).split("/")[-1], m.group(2)), ts))
+                            urls = [((m.group(1).split("/")[-1], m.group(2)), when) for m in PR_URL.finditer(blob)]
+                            s["reviewed"].extend(urls)
                             m, r = REVIEW_NUMBER.search(blob), REVIEW_REPO.search(blob)
-                            if m:
+                            if m and not urls:
                                 name = (r.group(1) if r else repo).split("/")[-1]
-                                s["reviewed"].append(((name, m.group(1)), ts))
+                                s["reviewed"].append(((name, m.group(1)), when))
                     elif b.get("type") == "tool_result" and b.get("tool_use_id") in s["pending"]:
                         for m in PR_URL.finditer(text_of(b.get("content"))[:5000]):
                             s["created"].add((m.group(1).split("/")[-1], m.group(2)))

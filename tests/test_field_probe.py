@@ -166,6 +166,8 @@ class Scan(unittest.TestCase):
         t.session("on-trunk", "main", 0, [])
         t.session("by-number", "feat/x", 1, [
             ("Bash", {"command": "gh pr review 12 --repo acme/shop --comment -b ok"}, "ok", False)])
+        t.session("by-url", "feat/x", 2, [
+            ("Bash", {"command": "gh pr review https://github.com/acme2/shop/pull/7 --approve"}, "ok", False)])
         with open(os.path.join(t.dir, "late.jsonl"), "w") as fh:
             fh.write(json.dumps({"type": "user", "sessionId": "late", "timestamp": "2026-07-02T10:00:00Z",
                                  "message": {"content": "go"}}) + "\n")
@@ -177,6 +179,9 @@ class Scan(unittest.TestCase):
 
     def test_a_review_by_number_names_the_repo(self):
         self.assertEqual([pr for pr, _ in self.info["by-number"]["reviewed"]], [("shop", "12")])
+
+    def test_digits_in_a_pr_url_are_not_read_as_another_pr(self):
+        self.assertEqual([pr for pr, _ in self.info["by-url"]["reviewed"]], [("shop", "7")])
 
     def test_sessions_outside_the_window_are_left_out(self):
         self.assertNotIn("late", self.info)
@@ -195,6 +200,25 @@ class Scan(unittest.TestCase):
         info = probe.scan_transcripts("2026-06-01", "2026-06-30", os.path.dirname(os.path.dirname(t.dir)))
         self.assertIn("last-minute", info)
         self.assertNotIn("next-day", info)
+
+
+class RunsATest(unittest.TestCase):
+    def check(self, cmd):
+        import gnomon.cli.accumulator as acc
+        from gnomon.taxonomy import bash_runs_tests
+        self.assertTrue(bash_runs_tests(cmd), cmd)
+        return probe.runs_a_test(acc, bash_runs_tests, cmd)
+
+    def test_test_runs_in_any_form(self):
+        for cmd in ("pytest -q", "npm test", "FOO=1 pytest -q", "./manage.py test", "sudo pytest",
+                    "docker compose run web pytest", "cd api && go test ./..."):
+            self.assertTrue(self.check(cmd), cmd)
+
+    def test_a_test_name_inside_text_is_not_a_run(self):
+        for cmd in ('git commit -am "make pytest happy"', "grep -rn pytest .", 'echo "run pytest later"',
+                    "cat <<EOF\npytest\nEOF", "cat <<'EOF' > notes.md\nnpm test\nEOF",
+                    './release.sh "after pytest passes"'):
+            self.assertFalse(self.check(cmd), cmd)
 
 
 def _info(first, created=(), reviewed=(), branches=()):
