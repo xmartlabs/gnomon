@@ -1,4 +1,4 @@
-"""The gnomon mark is the C1a "g" with a dial reading on every surface that shows the logo."""
+"""The gnomon mark is the sun angle (a gnomon's style over its ground line, with the angle read in pink) on every surface that shows the logo."""
 
 import subprocess
 import unittest
@@ -6,13 +6,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The quarter of the dial that reads in pink; only the C1a drawing has it.
-READING = "M28 26V14.5A11.5 11.5 0 0 1 39.5 26z"
-# The bowl and the stem with its tail.
-BOWL = 'r="15"'
-STEM = "M43 11v31"
-# The two-triangle mark this one replaces.
-OLD = "M32 8 L32 52"
+# The arc that reads the sun's angle in pink; only the angle drawing has it.
+READING = "M37.2 43.5A27 27 0 0 0 29.8 30.6"
+# The gnomon's style and the ground line, one ink stroke.
+ANGLE = "M32 13.6L11 50H53"
+# Earlier marks this one replaces: the two-triangle mark and the C1a dial "g".
+OLD_MARKS = ("M32 8 L32 52", "M43 11v31")
 
 SURFACES = [
     "dashboard/src/components/ds/Mark.tsx",
@@ -34,15 +33,14 @@ def _read(rel: str) -> str:
 
 
 class BrandMarkTest(unittest.TestCase):
-    def test_every_surface_draws_the_c1a_mark(self):
+    def test_every_surface_draws_the_angle_mark(self):
         for rel in SURFACES:
             with self.subTest(surface=rel):
                 text = _read(rel)
                 self.assertIn(READING, text)
-                self.assertIn(BOWL, text)
-                self.assertIn(STEM, text)
+                self.assertIn(ANGLE, text)
 
-    def test_no_shipped_file_keeps_the_old_mark(self):
+    def test_no_shipped_file_keeps_an_old_mark(self):
         files = subprocess.run(
             ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
         ).stdout.splitlines()
@@ -51,11 +49,12 @@ class BrandMarkTest(unittest.TestCase):
             if rel.startswith(ARCHIVES) or rel == "tests/test_brand_mark.py":
                 continue
             try:
-                if OLD in (ROOT / rel).read_text(encoding="utf-8"):
-                    offenders.append(rel)
+                text = (ROOT / rel).read_text(encoding="utf-8")
             except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
                 continue
-        self.assertEqual(offenders, [], "files still drawing the two-triangle mark")
+            if any(old in text for old in OLD_MARKS):
+                offenders.append(rel)
+        self.assertEqual(offenders, [], "files still drawing an old mark")
 
     def test_favicons_switch_to_the_dark_pair(self):
         for rel in FAVICONS:
@@ -78,11 +77,10 @@ class BrandMarkTest(unittest.TestCase):
 class SharePosterMarkTest(unittest.TestCase):
     """The profile's share card is drawn on a canvas, so it carries the mark as paths, not SVG."""
 
-    def test_poster_draws_the_c1a_mark_on_its_light_card(self):
+    def test_poster_draws_the_angle_mark_on_its_light_card(self):
         source = _read("gnomon/output/profile/poster.py")
         self.assertIn(f'new Path2D("{READING}")', source)
-        self.assertIn('new Path2D("M43 11v31c0 10-7 14-15 14-6 0-11-2-14-6")', source)
-        self.assertIn("ctx.arc(28, 26, 15, 0, Math.PI * 2)", source)
+        self.assertIn(f'new Path2D("{ANGLE}")', source)
         # The poster is always light, so the reading uses the light accent.
         self.assertIn('"mark_accent": "#EE1A64"', source)
         self.assertNotIn("mark_shadow", source)

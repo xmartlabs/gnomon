@@ -23,7 +23,7 @@ class TestProfileTheme(unittest.TestCase):
         start = colors.index('[data-theme="dark"]')
         expected = colors[start:colors.index("\n}", start) + 2]
         # The archived handoff still draws the two-triangle mark in blues; the profile
-        # now uses the C1a dial with a pink reading, so only the mark tokens differ.
+        # now uses the sun-angle mark with a pink reading, so only the mark tokens differ.
         expected = expected.replace(
             "  --accent-mark: var(--blue-300);\n  --accent-mark-shadow: var(--blue-700);\n",
             "  --accent-mark: #F4508A;\n",
