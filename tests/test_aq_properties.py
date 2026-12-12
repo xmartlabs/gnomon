@@ -3,8 +3,11 @@
 Each test changes the month in a way whose effect on the score is known in advance and asserts
 it. They need no transcripts, so they can run before any scoring release. A property that does
 not hold today is marked expectedFailure with the reason; if a change makes it hold, the run
-reports an unexpected success, which is the cue to drop the marker.
+reports an unexpected success, which is the cue to drop the marker. expectedFailure also
+swallows errors, so test_known_gaps_still_compute runs the same months without the marker:
+if a fixture breaks, that test errors instead of hiding behind an expected failure.
 """
+import math
 import unittest
 
 from tests._synthetic_month import month, replace, score
@@ -37,23 +40,36 @@ class AqPropertiesTests(unittest.TestCase):
         renamed = replace(self.base, "review", ("review", "review-pr"))
         self.assertAlmostEqual(self.delta(renamed), 0, places=2)
 
-    @unittest.expectedFailure
-    def test_same_work_split_across_two_sessions_scores_the_same(self):
-        # Review coverage is credited only inside the change session, so moving the review to a
-        # follow-up session drops Verification by about 12 points (#125).
+    def split_month(self):
         split = []
         for s in self.base:
             if "review" in s:
                 split += [[x for x in s if x != "review"], ["prompt", "review"]]
             else:
                 split.append(s)
-        self.assertLess(abs(self.delta(split)), 0.5)
+        return split
+
+    def commit_month(self):
+        return replace(self.base, "test", "commit_mentioning_jest")
+
+    def no_errors_month(self):
+        return [[x for x in s if x != "failing"] for s in self.base]
+
+    def test_known_gaps_still_compute(self):
+        for build in (self.split_month, self.commit_month, self.no_errors_month):
+            self.assertTrue(math.isfinite(self.delta(build())), build.__name__)
+
+    @unittest.expectedFailure
+    def test_same_work_split_across_two_sessions_scores_the_same(self):
+        # Review coverage is credited only inside the change session, so moving the review to a
+        # follow-up session drops Verification by about 12 points (#125).
+        self.assertLess(abs(self.delta(self.split_month())), 0.5)
 
     @unittest.expectedFailure
     def test_a_commit_message_naming_a_test_runner_is_not_a_test_run(self):
         # bash_runs_tests matches the runner name anywhere in the command, so the commit message
         # counts as a test run. On real corpora this rarely decides a session's coverage.
-        self.assertLess(self.delta(replace(self.base, "test", "commit_mentioning_jest")), -1)
+        self.assertLess(self.delta(self.commit_month()), -1)
 
     @unittest.expectedFailure
     def test_a_month_without_tool_errors_does_not_score_below_one_with_recoveries(self):
@@ -61,8 +77,7 @@ class AqPropertiesTests(unittest.TestCase):
         # scores 0.15. Leaving the axis out is not enough to fix it: Recovery is the only live
         # axis in Efficiency while steering is withheld, and an empty pillar scores 0 at full
         # weight. Real months almost always have errors, so this reaches very light users only.
-        no_errors = [[x for x in s if x != "failing"] for s in self.base]
-        self.assertGreaterEqual(self.delta(no_errors), -0.5)
+        self.assertGreaterEqual(self.delta(self.no_errors_month()), -0.5)
 
 
 if __name__ == "__main__":

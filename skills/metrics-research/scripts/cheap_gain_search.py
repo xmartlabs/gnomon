@@ -10,7 +10,7 @@ scoring release: a new rule that pays for a call nobody needed shows up at the t
 
 Run from a gnomon checkout (stdlib only, about a minute):
 
-    python3 -I skills/metrics-research/scripts/cheap_gain_search.py [--seed 1] [--generations 25] [--budget 30]
+    python3 skills/metrics-research/scripts/cheap_gain_search.py [--seed 1] [--generations 25] [--budget 30]
 """
 import argparse, collections, copy, os, random, sys
 
