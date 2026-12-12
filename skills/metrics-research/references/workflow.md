@@ -54,6 +54,47 @@ Apply each proposal in a `git worktree` of the checkout under `$SCRATCH`, with e
 
 That gives corpus-level deltas only. For deltas per source, rerun the month command from the worktree and compare `profiles_by_source` with the unpatched run. Originator is not a scoring partition, so report it as drift evidence (session and signal counts per originator), not as a simulated delta.
 
+## Population evidence for a target
+
+Simulation shows what a change does to one corpus. Before moving a target, also check where people sit against it. Collect the uploaded `summary.json` payloads the dashboard stores (no transcripts) into one directory and run:
+
+```bash
+python3 -I skills/metrics-research/scripts/calibration_kit.py <payload-dir>
+```
+
+It replays each payload with `gnomon.scoring.replay` and prints three tables:
+
+- **Population vs target**: p25, p50 and p75 of the signal each target is compared with, and how many people already clear it. Use it to set a target from real mass (for example the p40-50 the comment on `CONTEXT_INTELLIGENCE_TARGET` asks for) and to spot targets that everyone clears, which measure nothing.
+- **Sensitivity**: each target's share of the AQ variance when all targets move between x0.5 and x2 at once. Calibrate first the targets that move scores; the script prints the estimator's noise floor.
+- **Sampling noise**: each person's 95% AQ range from resampling their change sessions. A month-over-month change inside it is not evidence of a change in practice.
+
+How to read them, with example rows:
+
+```text
+| target                         | value | signal                    | n  | p25  | p50   | p75  | at or past target |
+| ORCHESTRATION_FREQUENCY_TARGET | 0.78  | Orchestration / frequency | 5  | 0.49 | 0.562 | 0.75 | 1/5               |
+| CONTEXT_INTELLIGENCE_TARGET    | 0.6   | Context Intelligence / coverage | 5 | 0.99 | 0.99 | 0.99 | 5/5           |
+```
+
+Half the people delegate in 56% of their orchestratable sessions and one in five reaches 78%, so the target sits above most of them. Everyone clears 60% Context Intelligence, so that target separates no one.
+
+```text
+| OFFLOAD_SHARE_TARGET     | 26.8% | 5/5 |
+| PLANNING_PRACTICE_TARGET |  2.3% | 0/5 |
+Noise floor: a target with no effect still shows about 1.2% ...
+```
+
+The offload target moves everyone's AQ most, so it is the first to calibrate; the planning target sits near the noise floor for these people.
+
+```text
+| person | AQ | 95% range    |
+| 1      | 85 | 84.1 to 85.3 |
+```
+
+Person 1's 85 could have come out anywhere from 84.1 to 85.3 with the same practice, so a move to 86 next month is not evidence of a change.
+
+Payloads that `replay` refuses are counted and skipped. Multi-source payloads replay as approximate, so their per-person AQ is not exact. The tables say where people are, not where they should be: the target is still the user's decision (class B).
+
 ## Acceptance for class A fixes
 
 Before committing a fix, measure it on a real month: count the affected records with the base code and with the fix, in-process, using a probe that patches nothing but the measurement. Report both counts. A fix with green synthetic tests and no real-data movement is not accepted.
