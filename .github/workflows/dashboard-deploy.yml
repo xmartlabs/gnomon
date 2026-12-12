@@ -68,6 +68,7 @@ jobs:
           PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
           OIDC_PROVIDER_NAME: ${{ secrets.OIDC_PROVIDER_NAME }}
           OIDC_MANAGER_EMAILS: ${{ secrets.OIDC_MANAGER_EMAILS }}
+          OIDC_ALLOW_TEAM_TOKEN: ${{ secrets.OIDC_ALLOW_TEAM_TOKEN }}
         run: |
           # The container's own boot rules (scripts/docker-entrypoint.sh),
           # checked here so a bad secret set fails the run, not the box.
@@ -106,7 +107,8 @@ jobs:
           # Only non-empty values are written: an unset optional key must read
           # as unset, not as an empty string the app has to defend against.
           for key in TEAM_TOKEN DASHBOARD_KEY JWT_SECRET LLM_API_KEY LLM_MODEL MAX_INGEST_BYTES \
-            OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL OIDC_PROVIDER_NAME OIDC_MANAGER_EMAILS; do
+            OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_ALLOWED_DOMAINS PUBLIC_URL OIDC_PROVIDER_NAME OIDC_MANAGER_EMAILS \
+            OIDC_ALLOW_TEAM_TOKEN; do
             value="${!key}"
             [ -n "$value" ] || continue
             printf '%s=%s\n' "$key" "$value" >> app.env

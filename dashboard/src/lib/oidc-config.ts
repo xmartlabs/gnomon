@@ -127,6 +127,17 @@ export function oidcSettings(): OidcSettings | null {
 }
 
 /**
+ * A typed email plain enough to file an upload under when nobody vouched for
+ * it: printable ASCII, one @, and a domain of dot-separated labels with no
+ * trailing dot. Anything looser could pass for a teammate's company address
+ * on the team page ("grace@example.com." or a lookalike character) while
+ * slipping past emailDomainAllowed.
+ */
+export function isPlainEmail(email: string): boolean {
+  return /^[\x21-\x3f\x41-\x7e]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(email.trim());
+}
+
+/**
  * Exact match on the domain: no subdomains, no suffixes. Only plain ASCII
  * addresses with a single @: lowercasing folds some other characters onto
  * ASCII (U+212A KELVIN SIGN becomes "k"), which could land a lookalike
