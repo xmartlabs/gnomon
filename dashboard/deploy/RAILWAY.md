@@ -69,9 +69,6 @@ In Railway, open **Templates → New Template** and add one service:
    `https://raw.githubusercontent.com/xmartlabs/gnomon/main/dashboard/src/app/icon.svg`,
    description (75 characters at most)
    `Self-hosted gnomon dashboard for your team's AI-assisted coding profiles.`
-   In the template's overview, the longer text on its deploy page, add a line
-   so people know sign-in is there:
-   `Optional: after the deploy, let your team sign in with their company account (Google Workspace, Okta, Microsoft Entra and other OIDC providers). See https://xmartlabs.github.io/gnomon/teams/company-sign-in/`
 
 Then **Create** the template. Its **Share** link, or the address of its
 "Deploy Gnomon" page, is what the buttons in `README.md` and
