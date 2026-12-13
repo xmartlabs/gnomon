@@ -591,19 +591,25 @@ _LAUNCHERS = {"npx": 1, "pnpx": 1, "bunx": 1, "uvx": 1, "time": 1, "command": 1,
               "yarn": ("exec", "dlx"), "bun": ("x",), "uv": ("run",), "poetry": ("run",),
               "pipenv": ("run",), "pipx": ("run",), "pdm": ("run",), "hatch": ("run",), "bundle": ("exec",),
               "python": ("-m",), "python3": ("-m",)}
-# Launcher flags that take the next word as their value (`nice -n 10`, `npx -p pkg`).
-_LAUNCHER_VALUE_FLAGS = frozenset({"-n", "-p", "--package", "-u", "--user", "-c", "-I"})
+# Per launcher, the flags that take the next word as their value (`nice -n 10`,
+# `npx -p pkg`). The same letter is boolean elsewhere (`sudo -n`, `time -p`).
+_LAUNCHER_VALUE_FLAGS = {
+    "nice": {"-n"}, "npx": {"-p", "--package"}, "pnpx": {"-p", "--package"},
+    "sudo": {"-u", "--user", "-g", "--group"}, "env": {"-u", "--unset"},
+    "xargs": {"-I", "-n", "-P", "-L", "-d"}, "time": {"-o", "-f"},
+}
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _SEGMENT_SPLIT_RE = re.compile(r"[\n;|()]+|&&|(?<![>&])&(?![>&])")
 
 
-def _skip_launcher_args(words):
+def _skip_launcher_args(words, launcher):
     """Drop the flags (and their values) and env assignments a launcher takes before
     the command it runs."""
+    value_flags = _LAUNCHER_VALUE_FLAGS.get(launcher, ())
     while words:
         if words[0] == "--" or _ASSIGNMENT_RE.match(words[0]):
             words = words[1:]
-        elif words[0] in _LAUNCHER_VALUE_FLAGS:
+        elif words[0] in value_flags:
             words = words[2:]
         elif words[0].startswith("-"):
             words = words[1:]
@@ -633,11 +639,12 @@ def _static_check_segment(segment):
     while words:
         if _is_static_command(words):
             return True
-        launcher = _LAUNCHERS.get(os.path.basename(words[0]))
+        name = os.path.basename(words[0])
+        launcher = _LAUNCHERS.get(name)
         if launcher == 1:
-            words = _skip_launcher_args(words[1:])
+            words = _skip_launcher_args(words[1:], name)
         elif launcher and len(words) > 1 and words[1] in launcher:
-            words = _skip_launcher_args(words[2:])
+            words = _skip_launcher_args(words[2:], name)
         else:
             return False
     return False

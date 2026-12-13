@@ -130,7 +130,9 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "cd web && pnpm lint", "time pnpm typecheck", "env CI=1 npm run lint",
                     "time cargo clippy", "nice -n 10 mypy .", "npx -p typescript tsc",
                     "env NODE_ENV=ci eslint src", "npm exec -- eslint src", "npm x eslint src",
-                    "sudo -E ruff check .", "uvx ruff check .", "pipx run mypy ."):
+                    "sudo -E ruff check .", "uvx ruff check .", "pipx run mypy .",
+                    "sudo -n ruff check .", "time -p mypy .", "xargs -n 1 eslint",
+                    "sudo -u ci eslint src"):
             self.assertTrue(bash_runs_static_check(cmd), cmd)
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
@@ -139,7 +141,9 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "echo typecheck", "cargo build", "go build ./...", "ruff format .",
                     "pnpm --filter lint build", "orca orchestration check", "ls eslint.config.js",
                     "npm install -D eslint", "pip install mypy", "which tsc",
-                    "brew install swiftlint", "uv add pyright", "git log --grep=eslint"):
+                    "brew install swiftlint", "uv add pyright", "git log --grep=eslint",
+                    "sudo rm -rf build", "xargs rm", "uvx cowsay hi", "pipx run black .",
+                    "npm exec -- prettier --write .", "time -p pnpm build", "nice -n 10 make"):
             self.assertFalse(bash_runs_static_check(cmd), cmd)
 
 
