@@ -76,7 +76,8 @@ AQ_AXIS_NOTES = {
     "Discipline": "Structured work: planning practice (how often you lay out a plan before "
                   "building) and ordered planning (whether that plan came before your first edit).",
     "Verification": "Whether work gets checked: per-session test coverage (the share of "
-                    "eligible change-sessions with a successful test run after the change) "
+                    "eligible change-sessions verified after the change: a test run or a browser "
+                    "or simulator check, or half credit for a typecheck or lint alone) "
                     "and per-session review coverage (the share with a review after the first "
                     "code write: a review skill, a review subagent, or a review lifecycle command).",
     "Context Intelligence": "Consulting external context before you write. We count the share of "
