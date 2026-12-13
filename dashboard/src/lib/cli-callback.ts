@@ -5,11 +5,6 @@ import { DEMO_VISITOR_COOKIE, DEMO_VISITOR_MAX_AGE_S, demoMode, visitorId } from
 import { uploadHistory } from "@/lib/history";
 
 /**
- * Hands a signed-in uploader back to the CLI's loopback listener: upload
- * tokens plus what this person already uploaded. Shared by the typed-email
- * sign-in and the OIDC callback, so both speak the same contract.
- */
-/**
  * backToCli for a browser sign-in, typed or through the provider. In demo mode
  * the upload belongs to this browser: keep the visitor it already has, so a
  * second upload joins the first, or start a new one, and bind the tokens and
@@ -44,6 +39,11 @@ function cookieValue(req: Request, name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Hands a signed-in uploader back to the CLI's loopback listener: upload
+ * tokens plus what this person already uploaded. Shared by the typed-email
+ * sign-in and the OIDC callback, so both speak the same contract.
+ */
 export async function backToCli(
   redirectUri: string,
   identity: { email: string; name: string },
