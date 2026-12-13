@@ -245,7 +245,7 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     }
   });
 
-  it("never falls back to demo.db for an upload, even if the visitor's file vanishes mid-request", async () => {
+  it("opens no database for an upload whose visitor file is gone or whose id is malformed, never demo.db", async () => {
     const { openVisitorDb, _resetDemoDbForTests } = await import("@/lib/demo-db");
     const visitor = visitorCookie(await signIn("visitor@gmail.com"))!;
     _resetDemoDbForTests();
