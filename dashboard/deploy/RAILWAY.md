@@ -93,21 +93,26 @@ Deploy from an account that has never deployed it, then:
 ## Running the public demo
 
 The demo is its own Railway project, deployed from this repository with
-`DEMO_MODE=1`. Make the project public so anyone can see its builds and logs;
-variables stay private, and the demo has no secret to hide anyway.
+`DEMO_MODE=1`. Anyone can open it, read the whole team and upload their own
+profile with the team token it shows. Make the project public too, so its
+builds and logs are visible; variables stay private.
 
 1. Create a project from the GitHub repository and set **Root Directory** to
    `dashboard`, as in the template.
-2. Add one variable, `DEMO_MODE=1`. Leave out `TEAM_TOKEN`, `DASHBOARD_KEY`
-   and the volume: the deploy log shows `Demo mode: serving a fictional team
-   from demo.db` and no warnings. Without a volume the fictional team is
-   rebuilt on every deploy, which is what you want.
-3. Open **Settings → Networking → Generate Domain** on port 3000.
-4. In the project's settings, set its visibility to public.
-5. In the template's settings, pick this project as its demo.
+2. Add `DEMO_MODE=1` and a `TEAM_TOKEN` (any random value: the demo shows it
+   to everyone). Leave out `DASHBOARD_KEY`.
+3. Add a volume mounted on `/data`, so visitors' uploads survive a redeploy.
+   The deploy log shows `Demo mode: a fictional team plus whatever visitors
+   upload` and no warnings.
+4. Open **Settings → Networking → Generate Domain** on port 3000.
+5. In the project's settings, set its visibility to public.
+6. In the template's settings, pick this project as its demo.
 
 To check it, open the public URL: the team page shows without signing in,
-under the demo banner, and `/cli-auth` says uploads are closed.
+under the demo banner. Then run
+`uvx gnomon-cli --dashboard-url=https://<the-domain>`: the sign-in page
+comes with the token filled in and the public-data notice, and the upload
+shows on the team page.
 
 ## When a deploy goes wrong
 

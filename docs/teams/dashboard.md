@@ -120,17 +120,19 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 | `LLM_API_KEY` | No | An Anthropic API key. Turns on the AI coach: short written suggestions on each profile and for the team. Without it the coach is hidden, and a coach failure never breaks a page |
 | `LLM_MODEL` | No | The coach's model. Defaults to `claude-haiku-4-5` |
 | `MAX_INGEST_BYTES` | No | Largest accepted upload, in bytes. Defaults to 900 KiB, the same limit the CLI applies before sending |
-| `DEMO_MODE` | No | Set to `1` to serve a fictional team instead of yours, read-only and open to anyone. Needs no other setting. See [Run a public demo](#run-a-public-demo) |
+| `DEMO_MODE` | No | Set to `1` to run a public demo: a fictional team plus whatever visitors upload, open to anyone as the manager view, with the team token shown to everyone. Needs `TEAM_TOKEN`, not `DASHBOARD_KEY`. See [Run a public demo](#run-a-public-demo) |
 
 ## Run a public demo
 
-To show the dashboard to people outside your team, run a second copy with `DEMO_MODE=1` and nothing else. No `TEAM_TOKEN`, no `DASHBOARD_KEY`, no volume.
+To let people outside your team try gnomon, run a second copy with `DEMO_MODE=1` and its own `TEAM_TOKEN`. It needs no `DASHBOARD_KEY`: in demo mode everyone sees the whole team.
 
-It serves a team of made-up people whose months follow the calendar, so the demo never looks stale. Every page opens without signing in, under a banner that says the numbers are made up. Uploads, the CLI sign-in and the team token reveal are closed, so nobody can add data to it.
+It starts with a team of made-up people whose months follow the calendar, so the demo never looks stale. Every page opens without signing in, as the manager view, under a banner that says the numbers are made up and that anything uploaded is public. Visitors can upload their own profile: the team token is shown to everyone, filled in on the CLI sign-in page and in the copied upload command, and that page warns that their name, email and metrics will be public before they authorize.
 
-The fictional team lives in `demo.db`, a separate file next to the real database. If you set `DEMO_MODE=1` on your real dashboard by mistake, your team's data is hidden, not shown and not deleted: unset it and the data is back.
+Anyone can upload under any name and email, so treat everything in the demo as public and unverified. When the month changes, the made-up people move forward; visitors' uploads stay. Mount a volume as for any dashboard, or the uploads are lost on the next deploy.
 
-To try it locally, run `DEMO_MODE=1 pnpm dev` in `dashboard/`.
+The demo keeps its data in `demo.db`, a separate file next to the real database. If you set `DEMO_MODE=1` on your real dashboard by mistake, your team's data is hidden, not shown and not deleted: unset it and the data is back.
+
+To try it locally, run `DEMO_MODE=1 TEAM_TOKEN=demo pnpm dev` in `dashboard/`.
 
 ## What the dashboard shows
 
