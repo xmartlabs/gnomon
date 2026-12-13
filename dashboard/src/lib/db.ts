@@ -41,6 +41,13 @@ const _visitorDbs = new Map<string, Db>();
 const VISITOR_DBS_OPEN = 64;
 /** How long an evicted handle stays open for the requests still holding it. */
 const EVICTED_CLOSE_DELAY_MS = 60_000;
+/** Evicted handles waiting to close, oldest first. */
+const _evicted: Db[] = [];
+/**
+ * At most this many wait: a flood of new visitors closes the oldest at once,
+ * so open handles (and file descriptors) stay bounded under any load.
+ */
+const EVICTED_OPEN = 64;
 
 function dbFile(): string {
   const custom = process.env.GNOMON_DB_PATH;
@@ -98,10 +105,18 @@ function visitorDb(id: string, create: boolean): Db | null {
     _visitorDbs.delete(oldest);
     // A page that already holds this handle may still be rendering across an
     // await, so it closes later instead of under that request.
-    setTimeout(() => handle.close(), EVICTED_CLOSE_DELAY_MS).unref();
+    _evicted.push(handle);
+    setTimeout(() => closeEvicted(handle), EVICTED_CLOSE_DELAY_MS).unref();
+    if (_evicted.length > EVICTED_OPEN) closeEvicted(_evicted[0]);
   }
   keepDemoTeamCurrent(db);
   return db;
+}
+
+function closeEvicted(handle: Db): void {
+  const i = _evicted.indexOf(handle);
+  if (i !== -1) _evicted.splice(i, 1);
+  if (handle.open) handle.close();
 }
 
 /**
@@ -132,12 +147,18 @@ export function ensureDemoTeam(db: Db, monthKey: string): void {
   _demoMonths.set(db, monthKey);
 }
 
+/** Test-only: how many visitor database handles are open, evicted ones included. */
+export function _openVisitorDbsForTests(): number {
+  return [..._visitorDbs.values(), ..._evicted].filter((db) => db.open).length;
+}
+
 /** Test-only: drop the singleton so the next getDb() honors a new GNOMON_DB_PATH. */
 export function _resetDbForTests(): void {
   _db = null;
   _demoMonths = new WeakMap();
   for (const handle of _visitorDbs.values()) handle.close();
   _visitorDbs.clear();
+  for (const handle of [..._evicted]) closeEvicted(handle);
 }
 
 export function upsertPerson(db: Db, email: string, name: string) {

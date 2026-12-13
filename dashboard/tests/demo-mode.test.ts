@@ -192,6 +192,12 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     expect(latestUploads(held).map((u) => u.email)).toContain("visitor@gmail.com");
   });
 
+  it("keeps the open visitor databases bounded however many visitors sign in at once", async () => {
+    const { getDb, _openVisitorDbsForTests } = await import("@/lib/db");
+    for (let i = 0; i < 300; i++) getDb(crypto.randomUUID(), { create: true });
+    expect(_openVisitorDbsForTests()).toBeLessThanOrEqual(128);
+  });
+
   it("refuses an upload token without a visitor", async () => {
     const { issueTokens } = await import("@/lib/auth");
     const [token] = await issueTokens({ id: 1, email: "ada@example.com", name: "Ada" }, 1);
