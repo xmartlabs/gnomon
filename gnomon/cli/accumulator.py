@@ -1335,7 +1335,7 @@ class Accumulator:
                                     name == "Bash"
                                     and bash_runs_tests(_bash_cmd)),
                                 # A browser or simulator tool that read the result back.
-                                "browser_check": mcp_inspects_result(name),
+                                "browser_check": mcp_inspects_result(name, inp),
                                 # A typecheck or lint run (half credit when it is the
                                 # session's only verification).
                                 "static_check": bool(

@@ -37,8 +37,17 @@ class BrowserCheckNameTest(unittest.TestCase):
                      "mcp__chrome-devtools__evaluate_script",
                      "mcp__mobile-mcp__mobile_take_screenshot",
                      "mcp__mobile-mcp__mobile_list_elements_on_screen",
-                     "mcp__argent__describe_ui"):
+                     "mcp__argent__describe_ui", "mcp__claude-in-chrome__javascript_tool",
+                     "mcp__ios-simulator__screenshot", "mcp__ios-simulator__ui_describe_all",
+                     "mcp__XcodeBuildMCP__screenshot", "mcp__XcodeBuildMCP__describe_ui"):
             self.assertTrue(mcp_inspects_result(name), name)
+
+    def test_the_computer_tool_counts_only_when_it_reads_the_screen(self):
+        name = "mcp__claude-in-chrome__computer"
+        for action in ("screenshot", "zoom"):
+            self.assertTrue(mcp_inspects_result(name, {"action": action}), action)
+        for inp in ({"action": "left_click"}, {"action": "type"}, {}, None):
+            self.assertFalse(mcp_inspects_result(name, inp), inp)
 
     def test_navigating_clicking_and_other_servers_are_not_checks(self):
         for name in ("mcp__playwright__browser_navigate", "mcp__playwright__browser_click",
@@ -85,14 +94,14 @@ class BrowserCheckCoverageTest(unittest.TestCase):
 
 
 class BrowserCheckThroughTheAccumulatorTest(unittest.TestCase):
-    def _session(self, result_flag, source="claude"):
+    def _session(self, result_flag, source="claude",
+                 tool=("mcp__playwright__browser_take_screenshot", {})):
         acc = Accumulator()
         acc.begin_file(source, "f.jsonl")
         for i, path in enumerate(("src/a.tsx", "src/b.tsx")):
             acc.observe(_fact_event("s1", "2026-01-01T00:00:0%dZ" % i, "Write",
                                     {"file_path": path, "content": "x\n"}), None, None)
-        acc.observe(_fact_event("s1", "2026-01-01T00:00:02Z",
-                                "mcp__playwright__browser_take_screenshot", {},
+        acc.observe(_fact_event("s1", "2026-01-01T00:00:02Z", tool[0], tool[1],
                                 tool_use_id="shot"), None, None)
         result = _tool_result_event("s1", "2026-01-01T00:00:03Z", "shot")
         if result_flag == "missing":
@@ -110,6 +119,12 @@ class BrowserCheckThroughTheAccumulatorTest(unittest.TestCase):
     def test_an_mcp_screenshot_that_errored_does_not(self):
         agg = self._session(True)
         self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
+
+    def test_a_computer_screenshot_covers_the_session_and_a_click_does_not(self):
+        shot = ("mcp__claude-in-chrome__computer", {"action": "screenshot"})
+        click = ("mcp__claude-in-chrome__computer", {"action": "left_click"})
+        self.assertEqual(self._session("missing", tool=shot)["browser_checked"], 1)
+        self.assertEqual(self._session("missing", tool=click)["browser_checked"], 0)
 
     def test_outside_claude_a_result_without_a_flag_is_unknown_not_success(self):
         # Codex sets is_error only when the output parses with a boolean `success`.

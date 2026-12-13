@@ -715,13 +715,19 @@ def bash_runs_static_check(cmd):
 # clicking or typing changes the page; these read it back.
 _BROWSER_INSPECT_HINTS = ("screenshot", "snapshot", "console", "network", "evaluate",
                           "page_text", "read_page", "get_text", "elements", "describe",
-                          "dump", "accessibility", "inspect", "assert", "expect", "verify")
+                          "dump", "accessibility", "inspect", "assert", "expect", "verify",
+                          "javascript")
+# Simulator servers that `MCP_SERVER_HINTS` does not file as `browser` (kept out of it so
+# the Tool command categories do not move), and the `computer` actions that read the screen.
+_SIMULATOR_SERVER_HINTS = ("simulator", "xcodebuild")
+_SCREEN_READING_ACTIONS = frozenset({"screenshot", "zoom"})
 
 
-def mcp_inspects_result(name):
-    """Whether an MCP call is a browser or simulator check: a `browser` server (Chrome,
-    Playwright, a mobile simulator) and a tool name that reads the result. Only the server
-    name decides: the tool-name fallback would let `describe_table` pass as a browser."""
+def mcp_inspects_result(name, inp=None):
+    """Whether an MCP call is a browser or simulator check: a `browser` or simulator server
+    (Chrome, Playwright, a mobile or iOS simulator) and a tool name that reads the result,
+    or a `computer` call whose action reads the screen. Only the server name decides: the
+    tool-name fallback would let `describe_table` pass as a browser."""
     parts = (name or "").split("__")
     if len(parts) < 3 or parts[0] != "mcp":
         return False
@@ -729,8 +735,11 @@ def mcp_inspects_result(name):
     # A scraper or crawler reads someone else's site, not the app under change.
     if any(hint in server.lower() for hint in ("scraper", "crawl")):
         return False
-    if classify_mcp_subcategory(server) != "browser":
+    if (classify_mcp_subcategory(server) != "browser"
+            and not any(hint in server.lower() for hint in _SIMULATOR_SERVER_HINTS)):
         return False
+    if tool == "computer":
+        return isinstance(inp, dict) and inp.get("action") in _SCREEN_READING_ACTIONS
     return any(hint in tool.lower() for hint in _BROWSER_INSPECT_HINTS)
 
 _SHELL_KNOWLEDGE_RE = re.compile(
