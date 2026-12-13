@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { issueTokens } from "@/lib/auth";
 import { upsertPerson, uploadedMonths } from "@/lib/db";
 import { DEMO_VISITOR_COOKIE, DEMO_VISITOR_MAX_AGE_S, demoMode, visitorId } from "@/lib/demo";
-import { dbFor } from "@/lib/demo-db";
+import { admitNewVisitor, dbFor, visitorDbExists } from "@/lib/demo-db";
+import { clientIp } from "@/lib/rate-limit";
 import { uploadHistory } from "@/lib/history";
 
 /**
@@ -17,9 +18,15 @@ export async function backToCliFromBrowser(
   identity: { email: string; name: string },
   count: number,
   secure: boolean
-): Promise<NextResponse> {
+): Promise<Response> {
   if (!demoMode()) return backToCli(redirectUri, identity, count);
-  const visitor = visitorId(cookieValue(req, DEMO_VISITOR_COOKIE)) ?? crypto.randomUUID();
+  let visitor = visitorId(cookieValue(req, DEMO_VISITOR_COOKIE));
+  if (!visitor || !visitorDbExists(visitor)) {
+    // This sign-in creates a database file: it counts against the guards.
+    const refusal = admitNewVisitor(clientIp(req), Date.now());
+    if (refusal) return backToCliForm(refusal, redirectUri, count);
+    visitor ??= crypto.randomUUID();
+  }
   const res = await backToCli(redirectUri, identity, count, visitor);
   res.cookies.set(DEMO_VISITOR_COOKIE, visitor, {
     httpOnly: true,

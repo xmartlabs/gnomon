@@ -41,6 +41,55 @@ export function dbFor(visitor?: string | null, { create = false }: { create?: bo
   return db;
 }
 
+/** New visitors one throttle bucket may start per minute (one bucket for everyone behind Railway's proxy). */
+const NEW_VISITORS_PER_MINUTE = 30;
+const NEW_VISITOR_WINDOW_MS = 60_000;
+/** When each bucket's recent new visitors started, oldest first. */
+let _newVisitors = new Map<string, number[]>();
+const DEFAULT_MAX_VISITOR_MB = 1024;
+
+/**
+ * Whether a sign-in may start a new visitor, and so a new database file. The
+ * team token is public in demo mode and a correct token never counts as a
+ * failed attempt, so without this a script could fill the volume. Returns the
+ * refusal code for the sign-in form, or null to go ahead.
+ */
+export function admitNewVisitor(bucket: string, now: number): "demo-busy" | "demo-full" | null {
+  if (visitorsFull()) return "demo-full";
+  const recent = (_newVisitors.get(bucket) ?? []).filter((t) => now - t < NEW_VISITOR_WINDOW_MS);
+  if (recent.length >= NEW_VISITORS_PER_MINUTE) {
+    _newVisitors.set(bucket, recent);
+    return "demo-busy";
+  }
+  recent.push(now);
+  _newVisitors.delete(bucket); // re-insert: most recently active last
+  _newVisitors.set(bucket, recent);
+  if (_newVisitors.size > 10_000) _newVisitors.delete(_newVisitors.keys().next().value!);
+  return null;
+}
+
+/** Whether the visitors' databases use up DEMO_MAX_VISITOR_MB (default 1024) on the volume. */
+export function visitorsFull(): boolean {
+  const raw = Number((process.env.DEMO_MAX_VISITOR_MB ?? "").trim() || DEFAULT_MAX_VISITOR_MB);
+  const budget = (Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_MAX_VISITOR_MB) * 1024 * 1024;
+  let used = 0;
+  let names: string[];
+  try {
+    names = fs.readdirSync(visitorDir());
+  } catch {
+    return budget <= 0;
+  }
+  for (const name of names) {
+    try {
+      used += fs.statSync(path.join(visitorDir(), name)).size;
+    } catch {
+      // removed meanwhile
+    }
+    if (used >= budget) return true;
+  }
+  return used >= budget;
+}
+
 /** Whether this visitor already has a database on disk. */
 export function visitorDbExists(visitor: string): boolean {
   const id = visitorId(visitor);
@@ -127,6 +176,7 @@ export function _openVisitorDbsForTests(): number {
 /** Test-only: close every visitor database and forget which months were seeded. */
 export function _resetDemoDbForTests(): void {
   _demoMonths = new WeakMap();
+  _newVisitors = new Map();
   for (const handle of _visitorDbs.values()) handle.close();
   _visitorDbs.clear();
   for (const handle of [..._evicted]) closeEvicted(handle);

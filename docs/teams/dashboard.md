@@ -121,6 +121,7 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 | `LLM_MODEL` | No | The coach's model. Defaults to `claude-haiku-4-5` |
 | `MAX_INGEST_BYTES` | No | Largest accepted upload, in bytes. Defaults to 900 KiB, the same limit the CLI applies before sending |
 | `DEMO_MODE` | No | Set to `1` to run a public demo: a fictional team, open to anyone as the manager view, with the team token shown to everyone. Each visitor sees only their own uploads, in their own browser. Needs `TEAM_TOKEN`, not `DASHBOARD_KEY`. See [Run a public demo](#run-a-public-demo) |
+| `DEMO_MAX_VISITOR_MB` | No | Demo mode only: how much space the visitors' databases may use before the demo takes no new visitors or uploads. Default `1024` |
 
 ## Run a public demo
 
@@ -130,11 +131,11 @@ It shows a team of made-up people whose months follow the calendar, so the demo 
 
 Each visitor's upload is private to their browser. Signing in from the browser gives it a visitor cookie, the upload is stored in a database of that visitor's own, and the pages show the fictional team plus that visitor's uploads, nobody else's. So nobody can deface the demo or overwrite someone else's data. The CLI sign-in page and the banner say so. Clearing cookies or switching browsers hides the upload. The sign-in without a browser (`--team-token`, `--name`, `--email`) is refused in demo mode, since it has no browser to keep the visitor.
 
-When the month changes, the made-up people move forward and the visitors' uploads stay. Mount a volume as for any dashboard, or the uploads are lost on the next deploy. Each visitor who signs in adds a small database under `demo-visitors/` on it.
+When the month changes, the made-up people move forward and the visitors' uploads stay. Mount a volume as for any dashboard, or the uploads are lost on the next deploy. Each visitor who signs in adds a small database under `demo-visitors/` on it. Since the token is public, two guards keep a script from filling the volume: at most 30 new visitors a minute (one count for everyone behind Railway's proxy), and once `demo-visitors/` reaches `DEMO_MAX_VISITOR_MB` (1024 by default) the demo takes no new visitors or uploads. Returning visitors still see what they uploaded.
 
-The demo keeps its data next to the real database, in `demo.db` and `demo-visitors/`. If you set `DEMO_MODE=1` on your real dashboard by mistake, your team's data is hidden, not shown and not deleted: unset it and the data is back.
+The demo keeps its data next to the real database, in `demo.db` and `demo-visitors/`. If you set `DEMO_MODE=1` on your real dashboard by mistake, your team's data is hidden, not shown and not deleted: unset it and the data is back. Its `TEAM_TOKEN` is another matter: the demo shows the team token to every visitor, so while the flag was on anyone could copy your real one. Rotate `TEAM_TOKEN` after you turn the flag off, and give a demo a token of its own.
 
-To try it locally, run `DEMO_MODE=1 TEAM_TOKEN=demo pnpm dev` in `dashboard/`.
+To try it locally, run `DATA_DIR=/tmp/gnomon-demo DEMO_MODE=1 TEAM_TOKEN=demo pnpm dev` in `dashboard/`. `DATA_DIR` points the databases at a folder you can write to; without it the dashboard uses `/data`, which only exists in the container.
 
 ## What the dashboard shows
 

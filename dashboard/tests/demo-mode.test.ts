@@ -189,7 +189,8 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     const { requestDb } = await import("@/lib/viewer");
     const { latestUploads } = await import("@/lib/db");
     const held = await requestDb();
-    for (let i = 0; i < 70; i++) await signIn(`v${i}@gmail.com`);
+    const { dbFor } = await import("@/lib/demo-db");
+    for (let i = 0; i < 70; i++) dbFor(crypto.randomUUID(), { create: true });
     expect(latestUploads(held).map((u) => u.email)).toContain("visitor@gmail.com");
   });
 
@@ -197,6 +198,57 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     const { dbFor, _openVisitorDbsForTests } = await import("@/lib/demo-db");
     for (let i = 0; i < 300; i++) dbFor(crypto.randomUUID(), { create: true });
     expect(_openVisitorDbsForTests()).toBeLessThanOrEqual(128);
+  });
+
+  it("asks to sign in again when the visitor's database is gone, and does not recreate it", async () => {
+    const res = await signIn("visitor@gmail.com");
+    const visitor = visitorCookie(res)!;
+    const { _resetDemoDbForTests } = await import("@/lib/demo-db");
+    _resetDemoDbForTests(); // a restart: no handle stays open on the file
+    const file = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors", `${visitor}.db`);
+    fs.rmSync(file);
+    const up = await upload(tokenFrom(res));
+    expect(up.status).toBe(403);
+    expect((await up.json()).error).toMatch(/sign in again/);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("turns away new visitors past 30 a minute, so a script cannot mint databases without limit", async () => {
+    for (let i = 0; i < 30; i++) expect(visitorCookie(await signIn(`v${i}@gmail.com`))).not.toBeNull();
+    const res = await signIn("late@gmail.com");
+    expect(visitorCookie(res)).toBeNull();
+    expect(new URL(res.headers.get("location")!, "http://demo.example.com").searchParams.get("error")).toBe("demo-busy");
+    const dir = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors");
+    expect(fs.readdirSync(dir).filter((f) => f.endsWith(".db"))).toHaveLength(30);
+  });
+
+  it("still lets a returning visitor in when new ones are turned away", async () => {
+    const mine = visitorCookie(await signIn("visitor@gmail.com"))!;
+    for (let i = 0; i < 30; i++) await signIn(`v${i}@gmail.com`);
+    const again = await signIn("visitor@gmail.com", `gnomon_demo_visitor=${mine}`);
+    expect(again.status).toBe(302);
+    expect(new URL(again.headers.get("location")!).origin).toBe("http://127.0.0.1:8799");
+  });
+
+  it("refuses new visitors and uploads once the visitors' databases use up DEMO_MAX_VISITOR_MB", async () => {
+    const first = await signIn("visitor@gmail.com");
+    process.env.DEMO_MAX_VISITOR_MB = "0";
+    try {
+      const res = await signIn("new@gmail.com");
+      expect(visitorCookie(res)).toBeNull();
+      expect(new URL(res.headers.get("location")!, "http://demo.example.com").searchParams.get("error")).toBe("demo-full");
+      const up = await upload(tokenFrom(first));
+      expect(up.status).toBe(507);
+      expect((await up.json()).error).toMatch(/demo is full/);
+    } finally {
+      delete process.env.DEMO_MAX_VISITOR_MB;
+    }
+  });
+
+  it("shows the refusals on the sign-in form in plain words", async () => {
+    const { cliAuthErrorMessage } = await import("@/lib/session");
+    expect(cliAuthErrorMessage("demo-busy")).toMatch(/try again in a minute/);
+    expect(cliAuthErrorMessage("demo-full")).toMatch(/demo is full/);
   });
 
   it("refuses an upload token without a visitor", async () => {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
-import { dbFor } from "@/lib/demo-db";
+import { dbFor, visitorDbExists, visitorsFull } from "@/lib/demo-db";
 import { demoMode } from "@/lib/demo";
 import { ingestSummary, IngestError } from "@/lib/ingest";
 
@@ -11,10 +11,14 @@ export async function POST(req: Request): Promise<Response> {
   if (!claims) {
     return NextResponse.json({ error: "invalid or missing token" }, { status: 401 });
   }
-  // A demo upload belongs to the visitor who signed in; without one it would
-  // land in demo.db, which every visitor reads.
-  if (demoMode() && !claims.visitor) {
+  // A demo upload belongs to the visitor who signed in: without one it would
+  // land in demo.db, which every visitor reads, and once that visitor's file
+  // is gone the token's person no longer exists anywhere to upload to.
+  if (demoMode() && !(claims.visitor && visitorDbExists(claims.visitor))) {
     return NextResponse.json({ error: "sign in again from the browser to upload to this demo" }, { status: 403 });
+  }
+  if (demoMode() && visitorsFull()) {
+    return NextResponse.json({ error: "this demo is full and takes no new uploads for now" }, { status: 507 });
   }
 
   // Matches the CLI's own pre-POST refusal (_INGEST_MAX_BYTES in
@@ -40,7 +44,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    const { reportUrl, stored } = ingestSummary(dbFor(claims.visitor, { create: true }), claims.personId, body, raw);
+    const { reportUrl, stored } = ingestSummary(dbFor(claims.visitor), claims.personId, body, raw);
     if (!stored) {
       console.info(`[ingest] kept stored month for person ${claims.personId} — upload was less complete`);
     }
