@@ -68,26 +68,51 @@ export function admitNewVisitor(bucket: string, now: number): "demo-busy" | "dem
   return null;
 }
 
+/** The visitors' total bytes on disk, measured at most once per USAGE_TTL_MS. */
+let _usage: { bytes: number; at: number } | null = null;
+const USAGE_TTL_MS = 5_000;
+
 /** Whether the visitors' databases use up DEMO_MAX_VISITOR_MB (default 1024) on the volume. */
 export function visitorsFull(): boolean {
   const raw = Number((process.env.DEMO_MAX_VISITOR_MB ?? "").trim() || DEFAULT_MAX_VISITOR_MB);
   const budget = (Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_MAX_VISITOR_MB) * 1024 * 1024;
-  let used = 0;
-  let names: string[];
+  return visitorBytes(Date.now()) >= budget;
+}
+
+/**
+ * Walking the directory costs one stat per file, so uploads and sign-ins share
+ * one measurement for a few seconds instead of each paying for it.
+ */
+function visitorBytes(now: number): number {
+  if (_usage && now - _usage.at < USAGE_TTL_MS) return _usage.bytes;
+  let bytes = 0;
+  let names: string[] = [];
   try {
     names = fs.readdirSync(visitorDir());
   } catch {
-    return budget <= 0;
+    // no visitor yet
   }
   for (const name of names) {
     try {
-      used += fs.statSync(path.join(visitorDir(), name)).size;
+      bytes += fs.statSync(path.join(visitorDir(), name)).size;
     } catch {
       // removed meanwhile
     }
-    if (used >= budget) return true;
   }
-  return used >= budget;
+  _usage = { bytes, at: now };
+  return bytes;
+}
+
+/**
+ * The visitor's own database, or null when it has no file. Unlike dbFor() it
+ * never falls back to demo.db: an upload must land in the visitor's database
+ * or nowhere, since demo.db is what every visitor reads.
+ */
+export function openVisitorDb(visitor: string | null | undefined): Db | null {
+  const id = visitorId(visitor);
+  const db = id ? visitorDb(id, false) : null;
+  if (db) keepDemoTeamCurrent(db);
+  return db;
 }
 
 /** Whether this visitor already has a database on disk. */
@@ -177,6 +202,7 @@ export function _openVisitorDbsForTests(): number {
 export function _resetDemoDbForTests(): void {
   _demoMonths = new WeakMap();
   _newVisitors = new Map();
+  _usage = null;
   for (const handle of _visitorDbs.values()) handle.close();
   _visitorDbs.clear();
   for (const handle of [..._evicted]) closeEvicted(handle);

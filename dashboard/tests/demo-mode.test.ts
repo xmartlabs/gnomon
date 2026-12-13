@@ -245,6 +245,38 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     }
   });
 
+  it("never falls back to demo.db for an upload, even if the visitor's file vanishes mid-request", async () => {
+    const { openVisitorDb, _resetDemoDbForTests } = await import("@/lib/demo-db");
+    const visitor = visitorCookie(await signIn("visitor@gmail.com"))!;
+    _resetDemoDbForTests();
+    fs.rmSync(path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors", `${visitor}.db`));
+    expect(openVisitorDb(visitor)).toBeNull();
+    expect(openVisitorDb("../demo")).toBeNull();
+  });
+
+  it("fills up once a non-zero budget is crossed, and falls back to the default for a value it can't read", async () => {
+    process.env.DEMO_MAX_VISITOR_MB = "0.01"; // 10 KB: less than one visitor's database
+    try {
+      expect(visitorCookie(await signIn("first@gmail.com"))).not.toBeNull();
+      const { _resetDemoDbForTests } = await import("@/lib/demo-db");
+      _resetDemoDbForTests(); // drop the cached total
+      expect(visitorCookie(await signIn("second@gmail.com"))).toBeNull();
+      process.env.DEMO_MAX_VISITOR_MB = "lots";
+      _resetDemoDbForTests();
+      expect(visitorCookie(await signIn("third@gmail.com"))).not.toBeNull();
+    } finally {
+      delete process.env.DEMO_MAX_VISITOR_MB;
+    }
+  });
+
+  it("lets new visitors in again once the minute has passed", async () => {
+    const { admitNewVisitor } = await import("@/lib/demo-db");
+    const t0 = 1_000_000;
+    for (let i = 0; i < 30; i++) expect(admitNewVisitor("bucket", t0 + i)).toBeNull();
+    expect(admitNewVisitor("bucket", t0 + 59_000)).toBe("demo-busy");
+    expect(admitNewVisitor("bucket", t0 + 60_030)).toBeNull();
+  });
+
   it("shows the refusals on the sign-in form in plain words", async () => {
     const { cliAuthErrorMessage } = await import("@/lib/session");
     expect(cliAuthErrorMessage("demo-busy")).toMatch(/try again in a minute/);
