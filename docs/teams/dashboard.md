@@ -124,7 +124,7 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 
 ## Run a public demo
 
-To let people outside your team try gnomon, run a second copy with `DEMO_MODE=1` and its own `TEAM_TOKEN`. It needs no `DASHBOARD_KEY`: in demo mode every page opens without signing in, as the manager view.
+To let people outside your team try gnomon, run a second copy with `DEMO_MODE=1` and its own `TEAM_TOKEN`. It needs no `DASHBOARD_KEY`: in demo mode every page opens without signing in, as the manager view. Company sign-in works in the demo too: set the OIDC variables with `OIDC_ALLOWED_DOMAINS=*` and visitors can upload through the provider instead of the team token. Either way the upload stays in the browser that signed in.
 
 It shows a team of made-up people whose months follow the calendar, so the demo never looks stale. Visitors can upload their own profile: the team token is shown to everyone, filled in on the CLI sign-in page and in the copied upload command.
 

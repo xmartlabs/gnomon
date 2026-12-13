@@ -31,8 +31,9 @@ export function resolveViewer(db: Db, session: Session): Viewer {
  * forgets the option stays closed to members rather than open to them.
  */
 export async function requireViewer(opts: { members?: boolean } = {}): Promise<Viewer> {
-  // Demo mode serves only demo.db's fictional team, so every visitor reads it
-  // as the team view; every write is closed at its own route.
+  // Demo mode: every visitor gets the team view of the fictional team plus
+  // their own uploads (requestDb picks the visitor's database), so no page
+  // needs a session there.
   if (demoMode()) return { kind: "manager" };
   const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) redirect("/login");

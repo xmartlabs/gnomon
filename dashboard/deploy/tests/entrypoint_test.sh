@@ -220,5 +220,8 @@ out="$(demo_run "$work/mounted" DEMO_MODE=true TEAM_TOKEN=dummy)"
 check "any other DEMO_MODE value is not demo mode" "$out" "WARNING: DASHBOARD_KEY" match
 out="$(demo_run "$work/mounted" DEMO_MODE=1 TEAM_TOKEN=dummy OIDC_CLIENT_ID=client-1)"
 check "still refuses a partial OIDC setup in demo mode" "$out" "FATAL: OIDC is partially configured" match
+out="$(demo_run "$work/mounted" DEMO_MODE=1 TEAM_TOKEN=dummy "${full_oidc[@]}")"
+quiet "starts demo mode with OIDC too, so visitors can try the provider sign-in" "$out"
+check "says it is serving the demo with OIDC" "$out" "Demo mode" match
 
 exit "$fail"

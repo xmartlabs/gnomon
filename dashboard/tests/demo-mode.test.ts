@@ -166,12 +166,13 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
   });
 
   it("refuses a sign-in posted from another site, leaving the browser's visitor alone", async () => {
-    const mine = visitorCookie(await signIn("visitor@gmail.com"))!;
+    const first = await signIn("visitor@gmail.com");
+    await upload(tokenFrom(first));
     const res = await signIn("visitor@gmail.com", undefined, "cross-site");
     expect(res.status).toBe(403);
     expect(visitorCookie(res)).toBeNull();
     expect(res.headers.get("location")).toBeNull();
-    expect(mine).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await emailsSeenBy(visitorCookie(first)!)).toContain("visitor@gmail.com");
   });
 
   it("creates no database for a visitor cookie it never issued", async () => {
@@ -315,7 +316,7 @@ describe("DEMO_MODE unset: the token stays behind a manager session", () => {
       await CliAuthPage({ searchParams: Promise.resolve({ redirect_uri: "http://127.0.0.1:8799/cb" }) })
     );
     expect(html).not.toContain(process.env.TEAM_TOKEN!);
-    expect(html).not.toContain("public demo");
+    expect(html).not.toContain("only visible in this browser");
   });
 
   it("sets no visitor cookie and ignores one sent", async () => {
