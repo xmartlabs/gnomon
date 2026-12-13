@@ -11,13 +11,15 @@ Branch `dhaka/verification-evidence` off main 29deb6c. Delivery: one PR, one com
 
 ## Tasks
 
-- T1 S1 inline: e2e runner forms in `_SHELL_TEST_RE`. status: pending
-- T2 S2 inline: browser/simulator check fact, coverage, diagnostic count. status: pending
-- T3 S3 inline: static check fact, half-credit numerator through corpus, per-source and monthly paths. status: pending
-- T4 S4 inline: docs. status: pending
+- T1 S1 inline: e2e runner forms in `_SHELL_TEST_RE`. status: done, commit b926c89
+- T2 S2 inline: browser/simulator check fact, coverage, diagnostic count. status: done, commit d3ce55f
+- T3 S3 inline: static check fact, half-credit numerator through corpus, per-source and monthly paths. status: done, commits 4548724, e282d73, 8237c78, ce58071, b689a9b
+- T4 S4 inline: docs. status: done, commit 95ad61b
 
 ## Log
 
 - L1 (2026-12-13) User: "Usando ODD arreglemos todo" after the triage of Nico's Verification report.
 - L2 (2026-12-13) Decisions: browser "Inspect after write"; typecheck "Porque no cuenta? En realidad esta verificando, para mi tendria que contar", then "Capaz que podemos contarlo menos, pero tendria que contar algo"; target "Explicame mas" (explained, deferred to #127); orca "La incluimos en ottro pr"; inspect definition "Si, hacelo"; error rule "3 ok"; e2e list "4. ok".
 - L3 Routing: all tasks inline (one unit of behavior per task, no parallel writer reason).
+- L4 (2026-12-13) RED/GREEN per task; suite 2127 OK. MCP results omit is_error on success (1867/2003 Edit, ~all MCP in a 300-file sample; Bash 2/37430), so a seen result without the flag is recorded as None; shell tests still need explicit False.
+- L5 RDD: branch review approved; R3-001 (static regex matched installs) fixed in e282d73; launcher follow-ups fixed in 8237c78, ce58071, b689a9b; last review clean. STATIC_CHECK_CREDIT registered, 21:21:21 fingerprint 060e95a0e111b665 -> 5c64ab879810f6e1 (unreleased).
