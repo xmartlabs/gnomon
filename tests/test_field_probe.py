@@ -170,6 +170,8 @@ class Scan(unittest.TestCase):
         t.session("on-trunk", "main", 0, [])
         t.session("by-number", "feat/x", 1, [
             ("Bash", {"command": "gh pr review 12 --repo acme/shop --comment -b ok"}, "ok", False)])
+        t.session("repo-first", "feat/x", 3, [
+            ("Bash", {"command": "gh pr review --repo acme/shop2 31 --approve"}, "ok", False)])
         t.session("by-url", "feat/x", 2, [
             ("Bash", {"command": "gh pr review https://github.com/acme2/shop/pull/7 --approve"}, "ok", False)])
         with open(os.path.join(t.dir, "late.jsonl"), "w") as fh:
@@ -191,6 +193,9 @@ class Scan(unittest.TestCase):
 
     def test_a_review_by_number_names_the_repo(self):
         self.assertEqual([pr for pr, _ in self.info["by-number"]["reviewed"]], [("shop", "12")])
+
+    def test_digits_in_the_repo_name_are_not_the_pr_number(self):
+        self.assertEqual([pr for pr, _ in self.info["repo-first"]["reviewed"]], [("shop2", "31")])
 
     def test_digits_in_a_pr_url_are_not_read_as_another_pr(self):
         self.assertEqual([pr for pr, _ in self.info["by-url"]["reviewed"]], [("shop", "7")])
@@ -219,6 +224,18 @@ class Scan(unittest.TestCase):
         info, _late = probe.scan_transcripts("2026-06-01", "2026-06-30", os.path.dirname(os.path.dirname(t.dir)))
         self.assertIn("last-minute", info)
         self.assertNotIn("next-day", info)
+
+
+class TestDetection(unittest.TestCase):
+    def test_a_line_that_cannot_be_split_is_undetermined_not_suspect(self):
+        import gnomon.cli.accumulator as acc
+        from gnomon.taxonomy import bash_runs_tests
+        self.assertIsNone(probe.runs_a_test(acc, bash_runs_tests, "pytest tests/ && cat > notes <<'EOF'\ndon't\nEOF"))
+        rows = {"a": (True, False, True, {"t1"}), "b": (True, False, True, {"t2"})}
+        info = {"a": {**_info("x"), "test_calls": {"t1"}, "unknown_calls": {"t1"}},
+                "b": {**_info("x"), "test_calls": {"t2"}}}
+        result = probe.test_detection(rows, info)
+        self.assertEqual((result["only_suspect_matches"], result["undetermined_matches"]), (1, 1))
 
 
 class RepoName(unittest.TestCase):
@@ -260,7 +277,7 @@ class RunsATest(unittest.TestCase):
 
 def _info(first, created=(), reviewed=(), branches=()):
     return {"first": first, "created": set(created), "reviewed": list(reviewed),
-            "branches": set(branches), "test_calls": set(), "runner_calls": set()}
+            "branches": set(branches), "test_calls": set(), "runner_calls": set(), "unknown_calls": set()}
 
 
 class ReviewLink(unittest.TestCase):

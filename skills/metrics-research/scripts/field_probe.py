@@ -27,7 +27,8 @@ TEXT_HEADS = {"git", "gh", "grep", "rg", "ag", "ack", "echo", "printf", "cat", "
               "tail", "less", "more", "ls", "find", "jq", "tee", "wc", "sort"}
 TRUNK = {"main", "master", "development", "develop", "staging", "uat", "production", "HEAD", ""}
 PR_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
-REVIEW_NUMBER = re.compile(r"(?:review-pr|tribunal-engine\s+run|gh\s+pr\s+review)\D{0,40}?(\d{1,5})\b")
+REVIEW_NUMBER = re.compile(
+    r"(?:review-pr|tribunal-engine\s+run|gh\s+pr\s+review)[^\n]{0,60}?(?<![\w./-])(\d{1,5})\b")
 REVIEW_REPO = re.compile(r"--repo[= ]+([\w.-]+/[\w.-]+)")
 
 
@@ -81,9 +82,13 @@ def session_rows(since, until, root, out):
 
 def runs_a_test(acc, bash_runs_tests, cmd):
     """A test runs when some command matches gnomon's test pattern on its own words: not inside a
-    quoted argument, not as the argument of a text command, not in a heredoc body."""
+    quoted argument, not as the argument of a text command, not in a heredoc body. None when the
+    line cannot be split into commands (gnomon's tokenizer gives up on unbalanced quotes)."""
+    segments = list(acc._shell_commands(cmd))
+    if not segments:
+        return None
     delim = None
-    for seg in acc._shell_commands(cmd):
+    for seg in segments:
         if delim is not None:
             if [x.strip() for x in seg] == [delim]:
                 delim = None
@@ -132,7 +137,8 @@ def scan_transcripts(since, until, root):
     from gnomon.sources.discovery import parse_window
     from gnomon.taxonomy import bash_runs_tests
     lo, hi = parse_window([f"--since={since}", f"--until={until}"])
-    info = collections.defaultdict(lambda: {"test_calls": set(), "runner_calls": set(), "created": set(),
+    info = collections.defaultdict(lambda: {"test_calls": set(), "runner_calls": set(), "unknown_calls": set(),
+                                            "created": set(),
                                             "reviewed": [], "branches": set(), "first": None,
                                             "pending": set()})
     late, repos = [], {}
@@ -179,8 +185,9 @@ def scan_transcripts(since, until, root):
                             continue
                         if b.get("name") == "Bash" and bash_runs_tests(cmd):
                             s["test_calls"].add(b.get("id"))
-                            if runs_a_test(acc, bash_runs_tests, cmd):
-                                s["runner_calls"].add(b.get("id"))
+                            ran = runs_a_test(acc, bash_runs_tests, cmd)
+                            if ran is not False:
+                                s["runner_calls" if ran else "unknown_calls"].add(b.get("id"))
                         if re.search(r"\bgh\s+pr\s+create\b", cmd):
                             s["pending"].add(b.get("id"))
                         if acc._is_review_call(b.get("name"), inp, cmd):
@@ -210,9 +217,13 @@ def test_detection(rows, info):
 
     def found(s):
         return rows[s][3] & info[s]["test_calls"]
+
+    def no_runner(s):
+        return found(s) and not found(s) & info[s]["runner_calls"]
     return {"test_covered_change_sessions": len(covered),
             "seen_in_claude_transcripts": len(seen),
-            "only_suspect_matches": sum(1 for s in seen if found(s) and not found(s) & info[s]["runner_calls"]),
+            "only_suspect_matches": sum(1 for s in seen if no_runner(s) and not found(s) & info[s]["unknown_calls"]),
+            "undetermined_matches": sum(1 for s in seen if no_runner(s) and found(s) & info[s]["unknown_calls"]),
             "covered_without_bash_test": sum(1 for s in seen if not found(s))}
 
 
