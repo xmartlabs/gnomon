@@ -59,9 +59,10 @@ export function getDb(): Db {
 }
 
 /**
- * Demo mode: the fictional team, ending at `monthKey`. Rewritten whole when the
- * month changes, so the demo always shows the last three months. demo.db holds
- * nothing else, which is what makes wiping it safe.
+ * Demo mode: the fictional team, ending at `monthKey`. Its uploads are
+ * rewritten when the month changes, so the demo always shows the last three
+ * months. Visitors upload to the demo too, so only the fictional people's rows
+ * are replaced: everyone else's uploads and the stored settings stay.
  */
 export function ensureDemoTeam(db: Db, monthKey: string): void {
   const seeded = db.prepare(`SELECT value FROM settings WHERE key = 'demo-month'`).get() as
@@ -71,13 +72,16 @@ export function ensureDemoTeam(db: Db, monthKey: string): void {
     _demoMonth = monthKey;
     return;
   }
+  const rows = demoUploads(monthKey);
+  const emails = [...new Set(rows.map((r) => r.email))];
   db.transaction(() => {
-    db.exec(`DELETE FROM uploads; DELETE FROM people; DELETE FROM settings;`);
-    for (const row of demoUploads(monthKey)) {
+    const forget = db.prepare(`DELETE FROM uploads WHERE person_id IN (SELECT id FROM people WHERE email = ?)`);
+    for (const email of emails) forget.run(email);
+    for (const row of rows) {
       const person = upsertPerson(db, row.email, row.name);
       upsertUpload(db, { personId: person.id, monthKey: row.monthKey, windowMonths: 6, summaryJson: row.summaryJson });
     }
-    db.prepare(`INSERT INTO settings (key, value) VALUES ('demo-month', ?)`).run(monthKey);
+    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('demo-month', ?)`).run(monthKey);
   })();
   _demoMonth = monthKey;
 }

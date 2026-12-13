@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { getDb, listPeople, uploadedMonths, distinctMonthKeys, upsertPerson, ensureDemoTeam, _resetDbForTests } from "@/lib/db";
+import { getDb, listPeople, uploadedMonths, distinctMonthKeys, upsertPerson, upsertUpload, ensureDemoTeam, _resetDbForTests } from "@/lib/db";
 import { demoUploads } from "@/lib/demo-team";
 import { currentMonthKey } from "@/lib/demo";
 import { useTempDbEnv } from "./helpers/env";
@@ -82,5 +82,19 @@ describe("getDb in demo mode", () => {
     const grace = listPeople(db).find((p) => p.email === "grace@example.com")!;
     expect(uploadedMonths(db, grace.id).map((m) => m.monthKey)).toEqual(["2026-12", "2027-01", "2027-02"]);
     expect(listPeople(db)).toHaveLength(5);
+  });
+
+  it("keeps visitors' uploads and the stored settings when it moves the team forward", () => {
+    process.env.DEMO_MODE = "1";
+    const db = getDb();
+    const visitor = upsertPerson(db, "visitor@gmail.com", "Visitor");
+    upsertUpload(db, { personId: visitor.id, monthKey: "2026-11", windowMonths: 6, summaryJson: demoUploads("2026-11")[0].summaryJson });
+    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('some-secret', 'kept')`).run();
+    ensureDemoTeam(db, "2027-01");
+    expect(uploadedMonths(db, visitor.id).map((m) => m.monthKey)).toEqual(["2026-11"]);
+    expect(db.prepare(`SELECT value FROM settings WHERE key = 'some-secret'`).get()).toEqual({ value: "kept" });
+    expect(listPeople(db)).toHaveLength(6);
+    const grace = listPeople(db).find((p) => p.email === "grace@example.com")!;
+    expect(uploadedMonths(db, grace.id).map((m) => m.monthKey)).toEqual(["2026-11", "2026-12", "2027-01"]);
   });
 });
