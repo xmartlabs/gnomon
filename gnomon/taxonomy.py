@@ -515,7 +515,10 @@ _SHELL_TEST_RE = re.compile(
     r'pytest|py\.test|tox|nox|nosetests?|unittest|coverage\s+run|hypothesis'
     r'|hatch\s+(?:run\s+)?test|pdm\s+run\s+test|manage\.py\s+test'   # hatch test, pdm scripts, Django
     # JS/TS
-    r'|jest|vitest|mocha|jasmine|ava|cypress|playwright\s+test|wtr|web-test-runner|karma'
+    r'|jest|vitest|mocha|jasmine|ava|playwright\s+test|wtr|web-test-runner|karma'
+    # e2e runners: `cypress open` is the interactive app, `detox build` and `maestro studio`
+    # are setup, so only the run subcommands count.
+    r'|cypress\s+run|detox\s+test|maestro\s+test'
     r'|(?:node|tsx)\s+(?:[^\s;&|)]+\s+)*?--test'                     # node/tsx built-in runner
     # Go / Rust
     # cargo: a toolchain (+nightly) or flags may come first; nextest, insta, llvm-cov and
@@ -547,7 +550,8 @@ _SHELL_TEST_RE = re.compile(
     r'(?:=[^\s;&|)]+|\s+[^\s;&|)]+)'
     r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
     r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
-    r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?(?:test|t)'
+    # An `e2e` script runs the e2e suite; `e2e:stack up` and other `e2e:` scripts are setup.
+    r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?(?:test|t|e2e(?!:))'
     r'|just\s+test'
     # misc
     r'|bazel\s+test|elixir\s+test|mix\s+test|swift\s+test|flutter\s+test|deno\s+test|dart\s+test'
