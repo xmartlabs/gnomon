@@ -673,6 +673,10 @@ def _skip_launcher_args(words, launcher):
 def _is_static_command(words):
     if any(word in _INFO_FLAGS for word in words[1:]):
         return False
+    # Yarn 1's built-in `yarn check` verifies the lockfile and wins over a `check`
+    # script; `yarn run check` runs the script.
+    if os.path.basename(words[0]) == "yarn" and words[1:2] == ["check"]:
+        return False
     joined = " ".join(words)
     if _PM_STATIC_SCRIPT_RE.match(joined) or _CARGO_STATIC_RE.match(joined):
         return True
@@ -721,6 +725,10 @@ _BROWSER_INSPECT_HINTS = ("screenshot", "snapshot", "console", "network", "evalu
 # the Tool command categories do not move), and the `computer` actions that read the screen.
 _SIMULATOR_SERVER_HINTS = ("simulator", "xcodebuild")
 _SCREEN_READING_ACTIONS = frozenset({"screenshot", "zoom"})
+# A tool-name part that changes the browser's state rather than reading it
+# (`emulate_network`, `browser_network_state_set`, `clear_console`).
+_STATE_CHANGING_PARTS = frozenset({"emulate", "set", "clear", "reset", "throttle",
+                                   "toggle", "override"})
 
 
 def mcp_inspects_result(name, inp=None):
@@ -740,6 +748,8 @@ def mcp_inspects_result(name, inp=None):
         return False
     if tool == "computer":
         return isinstance(inp, dict) and inp.get("action") in _SCREEN_READING_ACTIONS
+    if _STATE_CHANGING_PARTS.intersection(re.split(r"[_-]", tool.lower())):
+        return False
     return any(hint in tool.lower() for hint in _BROWSER_INSPECT_HINTS)
 
 _SHELL_KNOWLEDGE_RE = re.compile(

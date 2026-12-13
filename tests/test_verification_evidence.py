@@ -39,7 +39,9 @@ class BrowserCheckNameTest(unittest.TestCase):
                      "mcp__mobile-mcp__mobile_list_elements_on_screen",
                      "mcp__argent__describe_ui", "mcp__claude-in-chrome__javascript_tool",
                      "mcp__ios-simulator__screenshot", "mcp__ios-simulator__ui_describe_all",
-                     "mcp__XcodeBuildMCP__screenshot", "mcp__XcodeBuildMCP__describe_ui"):
+                     "mcp__XcodeBuildMCP__screenshot", "mcp__XcodeBuildMCP__describe_ui",
+                     "mcp__playwright__browser_network_requests",
+                     "mcp__chrome-devtools__list_console_messages"):
             self.assertTrue(mcp_inspects_result(name), name)
 
     def test_the_computer_tool_counts_only_when_it_reads_the_screen(self):
@@ -56,7 +58,10 @@ class BrowserCheckNameTest(unittest.TestCase):
                      "mcp__figma__get_screenshot", "mcp__engram__mem_search",
                      "Bash", "mcp__playwright", "mcp__clickhouse__describe_table",
                      "mcp__docs__read_page", "mcp__firecrawl-scraper__scrape_page_text",
-                     "mcp__web-scraper__get_text", "mcp__browser-crawl__get_page_text"):
+                     "mcp__web-scraper__get_text", "mcp__browser-crawl__get_page_text",
+                     "mcp__chrome-devtools__emulate_network",
+                     "mcp__playwright__browser_network_state_set",
+                     "mcp__chrome-devtools__clear_console"):
             self.assertFalse(mcp_inspects_result(name), name)
 
 
@@ -163,7 +168,7 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "pnpm eslint .", "yarn tsc --noEmit", "bun eslint src",
                     "eslint --fix src", "ruff check --fix .", "mypy -v gnomon",
                     "cd web\npnpm lint", "git add -A && eslint src", "pnpm typecheck:watch",
-                    "npm run check:types"):
+                    "npm run check:types", "yarn run check", "pnpm check", "npm run check"):
             self.assertTrue(bash_runs_static_check(cmd), cmd)
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
@@ -178,7 +183,7 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "command -v eslint", "command -V tsc", "tsc --init", "eslint --version", "tsc --help",
                     "mypy --help", 'git commit -m "fix; eslint ."', "pnpm types:generate",
                     "npm run check:updates", "pnpm lint:init", "yarn typecheck:clean",
-                    "tsc -v", "eslint -v", "mypy -V",
+                    "tsc -v", "eslint -v", "mypy -V", "yarn check", "yarn check --integrity",
                     "cat <<'EOF' > notes.md\nrun eslint .\neslint .\nEOF",
                     'echo "a | tsc"'):
             self.assertFalse(bash_runs_static_check(cmd), cmd)
