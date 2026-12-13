@@ -82,7 +82,8 @@ class EndToEnd(unittest.TestCase):
         cls.work = os.path.join(cls.root, "gnomon-out")
         os.makedirs(cls.work)
         cls.hooks = [acc.Accumulator.__dict__["to_corpus_stats"]]
-        with mock.patch.object(probe.tempfile, "mkdtemp", return_value=cls.work):
+        with mock.patch.object(probe.tempfile, "mkdtemp", return_value=cls.work), \
+                mock.patch.object(probe, "credited_tests", wraps=probe.credited_tests) as cls.credited:
             cls.result = _probe(cls.root, out=cls.out)
         cls.hooks.append(acc.Accumulator.__dict__["to_corpus_stats"])
 
@@ -101,6 +102,9 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(link["reviewed_later_one_hop"], 1)
         self.assertEqual(link["reviewed_later_two_hop"], 2)
         self.assertEqual(link["no_pr_found"], 1)
+
+    def test_credit_is_traced_only_for_the_window_not_the_trend_months(self):
+        self.assertEqual(self.credited.call_count, 2)
 
     def test_gnomon_is_left_as_it_was(self):
         self.assertIs(self.hooks[1], self.hooks[0])
@@ -170,8 +174,16 @@ class Scan(unittest.TestCase):
             ("Bash", {"command": "gh pr review https://github.com/acme2/shop/pull/7 --approve"}, "ok", False)])
         with open(os.path.join(t.dir, "late.jsonl"), "w") as fh:
             fh.write(json.dumps({"type": "user", "sessionId": "late", "timestamp": "2026-07-02T10:00:00Z",
-                                 "message": {"content": "go"}}) + "\n")
-        self.info = probe.scan_transcripts("2026-06-01", "2026-06-30", self.root)
+                                 "message": {"content": [{"type": "tool_use", "id": "t-late", "name": "Bash",
+                                                          "input": {"command": f"gh pr review {PR}"}}]}}) + "\n")
+        with open(os.path.join(t.dir, "early.jsonl"), "w") as fh:
+            fh.write(json.dumps({"type": "user", "sessionId": "early", "timestamp": "2026-05-20T10:00:00Z",
+                                 "message": {"content": [{"type": "tool_use", "id": "t-early", "name": "Bash",
+                                                          "input": {"command": f"gh pr review {PR}"}}]}}) + "\n")
+        with open(os.path.join(t.dir, "odd.jsonl"), "w") as fh:
+            fh.write("null\n3\n\"text\"\n" + json.dumps({"sessionId": "odd", "timestamp": "2026-06-10T10:00:00Z",
+                                                          "message": "plain text"}) + "\n")
+        self.info, self.late = probe.scan_transcripts("2026-06-01", "2026-06-30", self.root)
 
     def test_trunk_branches_are_not_linked(self):
         self.assertEqual(self.info["on-trunk"]["branches"], set())
@@ -185,6 +197,13 @@ class Scan(unittest.TestCase):
 
     def test_sessions_outside_the_window_are_left_out(self):
         self.assertNotIn("late", self.info)
+        self.assertNotIn("early", self.info)
+
+    def test_a_review_after_the_window_is_kept_apart(self):
+        self.assertEqual([(pr, who) for pr, who, _ in self.late], [(("shop", "7"), "late")])
+
+    def test_lines_of_another_shape_are_skipped(self):
+        self.assertIn("odd", self.info)
 
     def test_the_window_ends_at_local_midnight_as_in_gnomon(self):
         from datetime import timedelta, timezone
@@ -197,9 +216,27 @@ class Scan(unittest.TestCase):
             with open(os.path.join(t.dir, f"{sid}.jsonl"), "w") as fh:
                 fh.write(json.dumps({"type": "user", "sessionId": sid, "timestamp": stamp,
                                      "message": {"content": "go"}}) + "\n")
-        info = probe.scan_transcripts("2026-06-01", "2026-06-30", os.path.dirname(os.path.dirname(t.dir)))
+        info, _late = probe.scan_transcripts("2026-06-01", "2026-06-30", os.path.dirname(os.path.dirname(t.dir)))
         self.assertIn("last-minute", info)
         self.assertNotIn("next-day", info)
+
+
+class RepoName(unittest.TestCase):
+    def test_the_origin_remote_names_the_repo_from_any_directory_inside_it(self):
+        import subprocess
+        root = tempfile.mkdtemp(prefix="probe-repo-")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        checkout = os.path.join(root, "shop-wt-155")
+        os.makedirs(os.path.join(checkout, "web"))
+        subprocess.run(["git", "init", "-q", checkout], check=True)
+        subprocess.run(["git", "-C", checkout, "remote", "add", "origin", "https://github.com/acme/shop.git"], check=True)
+        cache = {}
+        self.assertEqual(probe.repo_name(os.path.join(checkout, "web"), cache), "shop")
+        self.assertEqual(probe.repo_name(checkout, cache), "shop")
+
+    def test_without_a_remote_the_directory_name_is_used(self):
+        self.assertEqual(probe.repo_name("/gone/shop/.claude/worktrees/wt1", {}), "shop")
+        self.assertEqual(probe.repo_name("", {}), "")
 
 
 class RunsATest(unittest.TestCase):
@@ -217,7 +254,7 @@ class RunsATest(unittest.TestCase):
     def test_a_test_name_inside_text_is_not_a_run(self):
         for cmd in ('git commit -am "make pytest happy"', "grep -rn pytest .", 'echo "run pytest later"',
                     "cat <<EOF\npytest\nEOF", "cat <<'EOF' > notes.md\nnpm test\nEOF",
-                    './release.sh "after pytest passes"'):
+                    './release.sh "after pytest passes"', "cat << EOF > run.md\npytest -q\nEOF"):
             self.assertFalse(self.check(cmd), cmd)
 
 
@@ -238,6 +275,12 @@ class ReviewLink(unittest.TestCase):
         info = {"a": _info("2026-06-10T10", created=[("shop", "7")],
                            reviewed=[(("shop", "7"), "2026-06-10T12")])}
         self.assertEqual(probe.review_link(self.rows, info)["reviewed_later_one_hop"], 0)
+
+    def test_a_review_after_the_window_still_links(self):
+        info = {"a": _info("2026-06-30T10", created=[("shop", "7")])}
+        late = [(("shop", "7"), "r", "2026-07-02T10")]
+        self.assertEqual(probe.review_link(self.rows, info)["reviewed_later_one_hop"], 0)
+        self.assertEqual(probe.review_link(self.rows, info, late)["reviewed_later_one_hop"], 1)
 
     def test_a_session_on_two_branches_does_not_lend_its_prs(self):
         x, y = ("shop", "feat/x"), ("shop", "feat/y")

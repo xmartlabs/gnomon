@@ -17,7 +17,7 @@ A check refuses to write the file if any text got in. Run it from a gnomon check
 
     python3 skills/metrics-research/scripts/field_probe.py --since=2026-11-01 --until=2026-11-30
 """
-import argparse, collections, glob, json, os, re, shutil, sys, tempfile
+import argparse, collections, glob, json, os, re, shutil, subprocess, sys, tempfile
 from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
@@ -52,14 +52,15 @@ def session_rows(since, until, root, out):
 
     def wrapped(self, *a, **k):
         res = orig(self, *a, **k)
+        if "rows" in captured:  # local.main scores the window first, then each trend month
+            return res
         rows = {}
         for (_src, sid), facts in self.session_ordered_tools.items():
             d = acc.derive_session_ordered_facts(facts, self._tool_result_is_error)
             ran = bool(d.get("ran_test"))
             credited = credited_tests(acc, facts, self._tool_result_is_error) if ran else set()
             rows[sid] = (bool(d["eligible"]), bool(d.get("reviewed")), ran, credited)
-        # local.main scores the window first, then one accumulator per trend month.
-        captured.setdefault("rows", rows)
+        captured["rows"] = rows
         return res
 
     acc.Accumulator.to_corpus_stats = wrapped
@@ -88,9 +89,10 @@ def runs_a_test(acc, bash_runs_tests, cmd):
                 delim = None
             continue
         toks = list(acc._strip_launch_prefix(seg))
-        doc = next((x for x in seg if x.startswith("<<")), None)
-        if doc:
-            delim = doc.lstrip("<-").strip("'\"") or None
+        at = next((i for i, x in enumerate(seg) if x.startswith("<<")), None)
+        if at is not None:
+            word = seg[at].lstrip("<-") or (seg[at + 1] if at + 1 < len(seg) else "")
+            delim = word.strip("'\"") or None
         if (toks and os.path.basename(toks[0]) not in TEXT_HEADS
                 and bash_runs_tests(" ".join(x for x in toks if not any(c.isspace() for c in x)))):
             return True
@@ -105,9 +107,27 @@ def text_of(c):
     return ""
 
 
+def repo_name(cwd, cache):
+    """The GitHub repo name of a working directory, from its origin remote; the directory name
+    when there is none. Worktree and subdirectory paths resolve to the same repo."""
+    if cwd not in cache:
+        name = os.path.basename(cwd.split("/.claude/worktrees/")[0].rstrip("/"))
+        url = ""
+        if cwd and os.path.isdir(cwd):
+            try:
+                url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True,
+                                     text=True, timeout=10).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                pass
+        m = re.search(r"[:/]([\w.-]+?)(?:\.git)?/?$", url)
+        cache[cwd] = m.group(1) if m else name
+    return cache[cwd]
+
+
 def scan_transcripts(since, until, root):
     """Per session, subagent transcripts included: test calls whose head is a runner, PRs
-    created, PRs reviewed (with time), branches. The window is gnomon's: local midnights."""
+    created, PRs reviewed (with time), branches. The window is gnomon's: local midnights.
+    Reviews after the window are returned apart: a PR opened in the window may be reviewed later."""
     import gnomon.cli.accumulator as acc
     from gnomon.sources.discovery import parse_window
     from gnomon.taxonomy import bash_runs_tests
@@ -115,6 +135,7 @@ def scan_transcripts(since, until, root):
     info = collections.defaultdict(lambda: {"test_calls": set(), "runner_calls": set(), "created": set(),
                                             "reviewed": [], "branches": set(), "first": None,
                                             "pending": set()})
+    late, repos = [], {}
     for f in glob.glob(os.path.join(root, "projects", "**", "*.jsonl"), recursive=True):
         try:
             fh = open(f, errors="ignore")
@@ -126,28 +147,36 @@ def scan_transcripts(since, until, root):
                     ev = json.loads(line)
                 except ValueError:
                     continue
+                if not isinstance(ev, dict):
+                    continue
                 ts = str(ev.get("timestamp", ""))
                 sid = ev.get("sessionId")
                 try:
                     when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
                 except ValueError:
                     continue
-                if not sid or when.tzinfo is None or not (lo <= when < hi):
+                if not sid or when.tzinfo is None or when < lo:
                     continue
-                s = info[sid]
-                if not s["first"] or when < s["first"]:
+                after = when >= hi
+                s = {"reviewed": late, "pending": set()} if after else info[sid]
+                if not after and (not s["first"] or when < s["first"]):
                     s["first"] = when
-                repo = os.path.basename((ev.get("cwd") or "").split("/.claude/worktrees/")[0].rstrip("/"))
+                repo = repo_name(str(ev.get("cwd") or ""), repos)
                 branch = ev.get("gitBranch") or ""
-                if branch not in TRUNK:
+                if not after and branch not in TRUNK:
                     s["branches"].add((repo, branch))
-                content = (ev.get("message") or {}).get("content")
+                message = ev.get("message")
+                content = message.get("content") if isinstance(message, dict) else None
                 for b in content if isinstance(content, list) else []:
                     if not isinstance(b, dict):
                         continue
                     if b.get("type") == "tool_use":
                         inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                         cmd = str(inp.get("command", ""))
+                        if after:
+                            if acc._is_review_call(b.get("name"), inp, cmd):
+                                late.extend(reviewed_prs(inp, repo, sid, when))
+                            continue
                         if b.get("name") == "Bash" and bash_runs_tests(cmd):
                             s["test_calls"].add(b.get("id"))
                             if runs_a_test(acc, bash_runs_tests, cmd):
@@ -155,17 +184,22 @@ def scan_transcripts(since, until, root):
                         if re.search(r"\bgh\s+pr\s+create\b", cmd):
                             s["pending"].add(b.get("id"))
                         if acc._is_review_call(b.get("name"), inp, cmd):
-                            blob = json.dumps(inp)
-                            urls = [((m.group(1).split("/")[-1], m.group(2)), when) for m in PR_URL.finditer(blob)]
-                            s["reviewed"].extend(urls)
-                            m, r = REVIEW_NUMBER.search(blob), REVIEW_REPO.search(blob)
-                            if m and not urls:
-                                name = (r.group(1) if r else repo).split("/")[-1]
-                                s["reviewed"].append(((name, m.group(1)), when))
+                            s["reviewed"].extend((pr, when) for pr, _o, when in reviewed_prs(inp, repo, sid, when))
                     elif b.get("type") == "tool_result" and b.get("tool_use_id") in s["pending"]:
                         for m in PR_URL.finditer(text_of(b.get("content"))[:5000]):
                             s["created"].add((m.group(1).split("/")[-1], m.group(2)))
-    return info
+    return info, late
+
+
+def reviewed_prs(inp, repo, sid, when):
+    """(pr, reviewing session, time) for one review call: its PR URLs, else a PR number."""
+    blob = json.dumps(inp)
+    urls = [(m.group(1).split("/")[-1], m.group(2)) for m in PR_URL.finditer(blob)]
+    if not urls:
+        m, r = REVIEW_NUMBER.search(blob), REVIEW_REPO.search(blob)
+        if m:
+            urls = [((r.group(1) if r else repo).split("/")[-1], m.group(1))]
+    return [(pr, sid, when) for pr in urls]
 
 
 def test_detection(rows, info):
@@ -182,7 +216,7 @@ def test_detection(rows, info):
             "covered_without_bash_test": sum(1 for s in seen if not found(s))}
 
 
-def review_link(rows, info):
+def review_link(rows, info, late=()):
     """One hop: a PR this session opened was reviewed later elsewhere. Two hops: also a PR opened
     from the same branch by a session that worked on only that branch."""
     unreviewed = [s for s, (eligible, reviewed, _t, _c) in rows.items() if eligible and not reviewed]
@@ -190,6 +224,8 @@ def review_link(rows, info):
     for owner, s in info.items():
         for pr, ts in s["reviewed"]:
             reviews_of[pr].append((owner, ts))
+    for pr, owner, ts in late:
+        reviews_of[pr].append((owner, ts))
     pr_by_branch = collections.defaultdict(set)
     for s in info.values():
         if s["created"] and len(s["branches"]) == 1:
@@ -248,10 +284,10 @@ def main(argv=None):
         rows = session_rows(args.since, args.until, root, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    info = scan_transcripts(args.since, args.until, root)
+    info, late = scan_transcripts(args.since, args.until, root)
     result = {"since": args.since, "until": args.until, "contract": SCORE_CONTRACT_ID,
               "sessions_scored": len(rows), "claude_sessions_scanned": len(info),
-              "test_detection": test_detection(rows, info), "review_link": review_link(rows, info)}
+              "test_detection": test_detection(rows, info), "review_link": review_link(rows, info, late)}
     assert_private(result)
     with open(args.out, "w") as fh:
         json.dump(result, fh, indent=2)
