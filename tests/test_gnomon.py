@@ -1967,7 +1967,8 @@ class TestEndToEndRunners(unittest.TestCase):
                     "pnpm --filter web e2e", "pnpm e2e --project chromium",
                     "npx cypress run", "cypress run --spec a.cy.ts", "detox test -c ios.sim",
                     "maestro test flows/login.yaml", "npm run cypress:run", "pnpm cypress:ci",
-                    "yarn cypress:headless"):
+                    "yarn cypress:headless", "pnpm e2e:ci", "npm run e2e:run", "yarn e2e:headless",
+                    "pnpm --filter web e2e:test"):
             self.assertTrue(bash_runs_tests(cmd), cmd)
 
     def test_e2e_setup_and_project_tools_stay_out(self):

@@ -552,8 +552,9 @@ _SHELL_TEST_RE = re.compile(
     r'(?:=[^\s;&|)]+|\s+[^\s;&|)]+)'
     r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
     r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
-    # An `e2e` script runs the e2e suite; `e2e:stack up` and other `e2e:` scripts are setup.
-    r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?(?:test|t|e2e(?!:))'
+    # An `e2e` script runs the e2e suite, and so do `e2e:run`, `:ci`, `:headless` and
+    # `:test`; `e2e:stack up`, `e2e:setup` and other `e2e:` scripts are setup.
+    r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?(?:test|t|e2e(?::(?:run|ci|headless|test)\b|(?!:)))'
     r'|just\s+test'
     # misc
     r'|bazel\s+test|elixir\s+test|mix\s+test|swift\s+test|flutter\s+test|deno\s+test|dart\s+test'
