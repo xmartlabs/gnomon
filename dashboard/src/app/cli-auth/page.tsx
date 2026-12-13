@@ -48,15 +48,10 @@ export default async function CliAuthPage({
         </div>
 
         <h1 className="serif mt-8 mb-2.5 text-[34px] leading-[1.1] font-bold tracking-[-0.01em]">
-          {demo ? "Uploads are closed" : !validCallback ? "Nothing to authorize" : oidc.mode === "misconfigured" ? "Sign-in closed" : "Authorize upload"}
+          {!validCallback ? "Nothing to authorize" : oidc.mode === "misconfigured" ? "Sign-in closed" : "Authorize upload"}
         </h1>
 
-        {demo ? (
-          <p className="my-6 max-w-[38ch] rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
-            This is a demo dashboard with a fictional team. To upload your own profile, run gnomon against
-            your team&apos;s dashboard.
-          </p>
-        ) : validCallback && oidc.mode === "misconfigured" ? (
+        {validCallback && oidc.mode === "misconfigured" ? (
           <p className="my-6 max-w-[38ch] rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
             Sign-in is not configured: some of the <span className="num text-ink">OIDC_*</span> settings
             are missing. Ask whoever runs this dashboard to finish setting them.
@@ -79,6 +74,13 @@ export default async function CliAuthPage({
               </span>
             </div>
 
+            {demo && (
+              <p role="note" className="mb-6 max-w-[38ch] rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
+                This is a <strong className="font-semibold">public demo</strong>. What you upload here, with
+                your name and email, is visible to anyone who opens this dashboard.
+              </p>
+            )}
+
             {message && <p className="mb-5 text-[13px] font-medium text-accent">{message}</p>}
 
             <form method="POST" action="/api/cli-auth">
@@ -94,9 +96,10 @@ export default async function CliAuthPage({
                 <Field
                   name="team_token"
                   label="Team token"
-                  type="password"
+                  type={demo ? "text" : "password"}
                   placeholder="••••••••••••"
-                  defaultValue={team_token || undefined}
+                  // The demo's token is public, so the field comes filled in.
+                  defaultValue={team_token || (demo ? process.env.TEAM_TOKEN : undefined) || undefined}
                   inputClassName="num tracking-[.18em]"
                 />
               )}

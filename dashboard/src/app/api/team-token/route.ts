@@ -30,9 +30,9 @@ function sessionCookie(req: Request): string | undefined {
  * reveal.
  */
 export async function POST(req: Request): Promise<Response> {
-  // A demo dashboard has no token to hand out, whatever TEAM_TOKEN holds.
-  if (demoMode()) return Response.json({ error: "not found" }, { status: 404, headers: NO_STORE });
-  if ((await readSession(sessionCookie(req)))?.kind !== "manager") {
+  // A demo dashboard is public: every visitor is a manager and the token is
+  // shown to all of them, so only the same-site check below still applies.
+  if (!demoMode() && (await readSession(sessionCookie(req)))?.kind !== "manager") {
     return Response.json({ error: "unauthorized" }, { status: 401, headers: NO_STORE });
   }
   if (!fromThisSite(req)) {

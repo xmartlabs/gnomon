@@ -11,8 +11,9 @@ type State = { kind: "hidden" } | { kind: "loading" } | { kind: "shown"; token: 
 
 /**
  * The team token, masked until asked for. The token is fetched on click from
- * /api/team-token (page session + same site only) and never rendered into the
- * page, so it stays out of the HTML and anything that captures it.
+ * /api/team-token (page session + same site only; in demo mode any visitor) and
+ * never rendered into the page, so it stays out of the HTML and anything that
+ * captures it.
  */
 export function RevealToken() {
   const [state, setState] = useState<State>({ kind: "hidden" });

@@ -75,7 +75,7 @@ describe("DEMO_MODE unset: pages stay closed", () => {
   });
 });
 
-describe("DEMO_MODE=1: every write closed", () => {
+describe("DEMO_MODE=1: a working dashboard, with a public token", () => {
   beforeEach(() => {
     useTempDbEnv();
     process.env.DEMO_MODE = "1";
@@ -84,27 +84,25 @@ describe("DEMO_MODE=1: every write closed", () => {
     delete process.env.DEMO_MODE;
   });
 
-  it("refuses uploads, even with a valid upload token", async () => {
+  it("takes uploads into demo.db, next to the fictional team", async () => {
     const { POST: ingest } = await import("@/app/api/gnomon/ingest/route");
     const { issueTokens } = await import("@/lib/auth");
-    const { getDb, latestUploads } = await import("@/lib/db");
-    const before = latestUploads(getDb()).length;
-    const [token] = await issueTokens({ id: 1, email: "ada@example.com", name: "Ada" }, 1);
-    const res = await ingest(
-      new Request("http://demo.example.com/api/gnomon/ingest", {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ month_key: "2026-12", window_months: 1, summary: {} }),
-      })
-    );
-    expect(res.status).toBe(403);
-    expect((await res.json()).error).toContain("demo");
-    expect(latestUploads(getDb())).toHaveLength(before);
+    const { getDb, latestUploads, upsertPerson } = await import("@/lib/db");
+    const { makeSummary } = await import("./fixtures/summary");
+    const { postJson } = await import("./helpers/request");
+    const db = getDb();
+    const before = latestUploads(db).length;
+    const person = upsertPerson(db, "visitor@gmail.com", "Visitor");
+    const [token] = await issueTokens(person, 1);
+    const res = await ingest(postJson("http://demo.example.com/api/gnomon/ingest", makeSummary(), token));
+    expect(res.status).toBe(200);
+    expect(latestUploads(getDb()).map((u) => u.email)).toContain("visitor@gmail.com");
+    expect(latestUploads(getDb()).length).toBe(before + 1);
   });
 
-  it("refuses the CLI sign-in, from the browser form and from the headless CLI", async () => {
+  it("signs the CLI in with the team token, from the browser form and from the headless CLI", async () => {
     const { POST: cliAuth } = await import("@/app/api/cli-auth/route");
-    const fields = { team_token: process.env.TEAM_TOKEN!, name: "Ada", email: "ada@gmail.com", redirect_uri: "http://127.0.0.1:8799/cb", count: "1" };
+    const fields = { team_token: process.env.TEAM_TOKEN!, name: "Visitor", email: "visitor@gmail.com", redirect_uri: "http://127.0.0.1:8799/cb", count: "1" };
     const form = await cliAuth(
       new Request("http://demo.example.com/api/cli-auth", {
         method: "POST",
@@ -112,8 +110,8 @@ describe("DEMO_MODE=1: every write closed", () => {
         body: new URLSearchParams(fields).toString(),
       })
     );
-    expect(form.status).toBe(403);
-    expect(form.headers.get("location")).toBeNull();
+    expect(form.status).toBe(302);
+    expect(form.headers.get("location")).toContain("http://127.0.0.1:8799/cb");
     const json = await cliAuth(
       new Request("http://demo.example.com/api/cli-auth", {
         method: "POST",
@@ -121,37 +119,66 @@ describe("DEMO_MODE=1: every write closed", () => {
         body: new URLSearchParams(fields).toString(),
       })
     );
-    expect(json.status).toBe(403);
-    const body = await json.json();
-    expect(body.tokens).toBeUndefined();
-    expect(body.error).toContain("demo");
+    expect(json.status).toBe(200);
+    expect((await json.json()).tokens).toHaveLength(1);
   });
 
-  it("shows on /cli-auth that uploads are closed, with no form", async () => {
+  it("still refuses a wrong team token", async () => {
+    const { POST: cliAuth } = await import("@/app/api/cli-auth/route");
+    const res = await cliAuth(
+      new Request("http://demo.example.com/api/cli-auth", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+        body: new URLSearchParams({ team_token: "wrong", name: "V", email: "v@gmail.com", count: "1" }).toString(),
+      })
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("fills the token in on /cli-auth and says, before authorizing, that uploads are public", async () => {
     const { default: CliAuthPage } = await import("@/app/cli-auth/page");
     const html = renderToStaticMarkup(
       await CliAuthPage({ searchParams: Promise.resolve({ redirect_uri: "http://127.0.0.1:8799/cb" }) })
     );
-    expect(html).toContain("Uploads are closed");
-    expect(html).not.toContain("<form");
+    expect(html).toContain("<form");
+    expect(html).toContain(`value="${process.env.TEAM_TOKEN}"`);
+    expect(html).toContain("public demo");
+    expect(html).not.toContain("Uploads are closed");
+    expect(html.indexOf("public demo")).toBeLessThan(html.indexOf('type="submit"'));
   });
 
-  it("never reveals the team token", async () => {
+  it("reveals the team token to a visitor without a session", async () => {
     const { POST: reveal } = await import("@/app/api/team-token/route");
-    const { SESSION_COOKIE, issueViewerSession } = await import("@/lib/session");
     const res = await reveal(
       new Request("http://demo.example.com/api/team-token", {
         method: "POST",
-        headers: { cookie: `${SESSION_COOKIE}=${await issueViewerSession()}`, origin: "http://demo.example.com", host: "demo.example.com" },
+        headers: { origin: "http://demo.example.com", host: "demo.example.com" },
       })
     );
-    expect(res.status).toBe(404);
-    expect(JSON.stringify(await res.json())).not.toContain(process.env.TEAM_TOKEN!);
+    expect(res.status).toBe(200);
+    expect((await res.json()).token).toBe(process.env.TEAM_TOKEN);
   });
 
-  it("offers no team token step in the upload guide", async () => {
+  it("still refuses to reveal it to another site", async () => {
+    const { POST: reveal } = await import("@/app/api/team-token/route");
+    const res = await reveal(
+      new Request("http://demo.example.com/api/team-token", {
+        method: "POST",
+        headers: { origin: "https://evil.example.org", host: "demo.example.com" },
+      })
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("puts the token in the upload guide's copied command, as for a manager", async () => {
     const { uploadSignIn } = await import("@/lib/viewer");
-    expect(uploadSignIn({ kind: "manager" }).token).toBe("none");
+    expect(uploadSignIn({ kind: "manager" }).token).toBe("in-command");
+  });
+
+  it("says in the banner that anything uploaded is public", async () => {
+    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+    expect(html).toContain("Anything you upload here is public");
+    expect(html).not.toContain("Uploads are closed");
   });
 
   it("sends the key sign-in form to the dashboard without checking anything", async () => {
@@ -166,5 +193,29 @@ describe("DEMO_MODE=1: every write closed", () => {
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/");
     expect(res.headers.getSetCookie()).toEqual([]);
+  });
+});
+
+describe("DEMO_MODE unset: the token stays behind a manager session", () => {
+  beforeEach(useTempDbEnv);
+
+  it("refuses to reveal the team token without a session", async () => {
+    const { POST: reveal } = await import("@/app/api/team-token/route");
+    const res = await reveal(
+      new Request("http://demo.example.com/api/team-token", {
+        method: "POST",
+        headers: { origin: "http://demo.example.com", host: "demo.example.com" },
+      })
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("leaves the token out of /cli-auth", async () => {
+    const { default: CliAuthPage } = await import("@/app/cli-auth/page");
+    const html = renderToStaticMarkup(
+      await CliAuthPage({ searchParams: Promise.resolve({ redirect_uri: "http://127.0.0.1:8799/cb" }) })
+    );
+    expect(html).not.toContain(process.env.TEAM_TOKEN!);
+    expect(html).not.toContain("public demo");
   });
 });
