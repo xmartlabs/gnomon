@@ -45,6 +45,7 @@ CALIBRATION_CONSTANT_NAMES = (
     "OFFLOAD_SHARE_TARGET",
     "CLI_SHARE_TARGET",
     "CHURN_MIN",
+    "STATIC_CHECK_CREDIT",
     "WINDOW",
     "PLAN_MIN_LINES",
     "PLAN_MIN_STEPS",
@@ -183,8 +184,9 @@ CALIBRATION_FINGERPRINTS = {
     # calibration-governance decision. The digest therefore equals v19's, following v18.
     "20:20:20": "8359e20e5f0fce17",
     # v21 changes Verification to per-change-session review coverage; this target no longer
-    # affects a score and leaves the registered calibration surface.
-    "21:21:21": "060e95a0e111b665",
+    # affects a score and leaves the registered calibration surface. STATIC_CHECK_CREDIT
+    # (a typecheck- or lint-only change session counts half) joins it before 21 ships.
+    "21:21:21": "5c64ab879810f6e1",
 }
 
 # Contract IDs whose fingerprint is a DOCUMENTED, deliberate duplicate of the contract

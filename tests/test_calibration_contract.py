@@ -232,7 +232,7 @@ class TestV20CalibrationGovernanceContract(unittest.TestCase):
 
 class TestV21CalibrationGovernanceContract(unittest.TestCase):
     CONTRACT_ID = "21:21:21"
-    EXPECTED_FINGERPRINT = "060e95a0e111b665"
+    EXPECTED_FINGERPRINT = "5c64ab879810f6e1"
 
     def test_twenty_one_is_registered_with_computed_digest(self):
         self.assertEqual(calibration_fingerprint(), self.EXPECTED_FINGERPRINT)
@@ -245,6 +245,9 @@ class TestV21CalibrationGovernanceContract(unittest.TestCase):
                          [fp for cid, fp in CALIBRATION_FINGERPRINTS.items()
                           if int(cid.split(":")[0]) < 21])
         self.assertEqual(SCORE_CONTRACT_ID, self.CONTRACT_ID)
+
+    def test_static_check_credit_is_score_calibration(self):
+        self.assertIn("STATIC_CHECK_CREDIT", CALIBRATION_CONSTANT_NAMES)
 
     def test_review_per_call_target_is_not_score_calibration(self):
         self.assertNotIn("REVIEW_SKILLS_PER_CALL_TARGET", CALIBRATION_CONSTANT_NAMES)

@@ -1,5 +1,6 @@
 import os
 import re
+import shlex
 
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
@@ -515,7 +516,11 @@ _SHELL_TEST_RE = re.compile(
     r'pytest|py\.test|tox|nox|nosetests?|unittest|coverage\s+run|hypothesis'
     r'|hatch\s+(?:run\s+)?test|pdm\s+run\s+test|manage\.py\s+test'   # hatch test, pdm scripts, Django
     # JS/TS
-    r'|jest|vitest|mocha|jasmine|ava|cypress|playwright\s+test|wtr|web-test-runner|karma'
+    r'|jest|vitest|mocha|jasmine|ava|playwright\s+test|wtr|web-test-runner|karma'
+    # e2e runners: `cypress open` is the interactive app, `detox build` and `maestro studio`
+    # are setup, so only the run subcommands count, and only the `cypress:<name>` package
+    # scripts that run specs (not `cypress:open`, `:install` or `:verify`).
+    r'|cypress(?:\s+run|:(?:run|ci|headless|test|e2e|component)(?![\w:-]))|detox\s+test|maestro\s+test'
     r'|(?:node|tsx)\s+(?:[^\s;&|)]+\s+)*?--test'                     # node/tsx built-in runner
     # Go / Rust
     # cargo: a toolchain (+nightly) or flags may come first; nextest, insta, llvm-cov and
@@ -547,7 +552,9 @@ _SHELL_TEST_RE = re.compile(
     r'(?:=[^\s;&|)]+|\s+[^\s;&|)]+)'
     r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
     r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
-    r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?(?:test|t)'
+    # An `e2e` script runs the e2e suite, and so do `e2e:run`, `:ci`, `:headless` and
+    # `:test`; `e2e:stack up`, `e2e:setup` and other `e2e:` scripts are setup.
+    r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?(?:test|t|e2e(?::(?:run|ci|headless|test)(?![\w:-])|(?!:)))'
     r'|just\s+test'
     # misc
     r'|bazel\s+test|elixir\s+test|mix\s+test|swift\s+test|flutter\s+test|deno\s+test|dart\s+test'
@@ -557,6 +564,194 @@ _SHELL_TEST_RE = re.compile(
 def bash_runs_tests(cmd):
     return bool(_SHELL_TEST_RE.search(cmd or ""))
 
+
+
+
+# Static checks: a typecheck or a linter. They prove the code compiles and follows its
+# rules, not that it behaves, so a session verified only this way earns half credit.
+# Package-manager scripts reuse the test regex's flag/filter prefix.
+_PM_PREFIX = (r'(?:npm|yarn|pnpm|bun)(?:\s+(?:(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)'
+              r'(?:=[^\s;&|)]+|\s+[^\s;&|)]+)'
+              r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
+              r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
+              r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?')
+# A `:suffix` script that generates, updates or installs (`types:generate`,
+# `check:updates`) checks nothing; fixers such as `lint:fix` still fail on what they
+# cannot fix, so they count.
+_PM_STATIC_SCRIPT_RE = re.compile(
+    r'^' + _PM_PREFIX + r'(?:typecheck|type-check|types|tsc|lint|check)'
+    r'(?::(?!(?:gen|generate|codegen|update|updates|upgrade|outdated|install|setup|init|clean)\b)'
+    r'[\w-]+)?(?=$|\s)', re.I)
+_CARGO_STATIC_RE = re.compile(
+    r'^cargo(?:\s+(?:\+\S+|-[-\w]*(?:=\S+)?))*?\s+(?:check|clippy)(?=$|\s)', re.I)
+_STATIC_TOOLS = frozenset({
+    "tsc", "vue-tsc", "svelte-check", "eslint", "oxlint", "stylelint", "mypy", "pyright",
+    "flake8", "pylint", "staticcheck", "swiftlint", "ktlint", "rubocop", "phpstan", "psalm",
+})
+# Tools that are a static check only with this subcommand.
+_STATIC_SUBCOMMANDS = {"biome": {"check", "lint", "ci"}, "ruff": {"check"}, "go": {"vet"},
+                       "golangci-lint": {"run"}}
+# Launchers that run the rest of the line as the command (`npx eslint`, `uv run mypy`,
+# `time pnpm typecheck`). A value is the subcommand that must follow; 1 means none.
+_LAUNCHERS = {"npx": 1, "pnpx": 1, "bunx": 1, "uvx": 1, "time": 1, "command": 1, "env": 1, "nice": 1,
+              "sudo": 1, "xargs": 1, "npm": ("exec", "x"), "pnpm": ("exec", "dlx"),
+              "yarn": ("exec", "dlx"), "bun": ("x",), "uv": ("run",), "poetry": ("run",),
+              "pipenv": ("run",), "pipx": ("run",), "pdm": ("run",), "hatch": ("run",), "bundle": ("exec",),
+              "python": ("-m",), "python3": ("-m",)}
+# Per launcher, the flags that take the next word as their value (`nice -n 10`,
+# `npx -p pkg`). The same letter is boolean elsewhere (`sudo -n`, `time -p`).
+_LAUNCHER_VALUE_FLAGS = {
+    "nice": {"-n"}, "npx": {"-p", "--package"}, "pnpx": {"-p", "--package"},
+    "bunx": {"-p", "--package"}, "yarn": {"-p", "--package"}, "pnpm": {"--package"},
+    "sudo": {"-u", "--user", "-g", "--group"}, "env": {"-u", "--unset"},
+    "xargs": {"-I", "-n", "-P", "-L", "-d"}, "time": {"-o", "-f"},
+}
+_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# A heredoc body is data, not commands: `cat <<EOF ... EOF` drops from the scan. The
+# rest of the opener line stays (`cat <<EOF | mypy -`); `<<<` here-strings and `1 << 3`
+# shifts are not heredocs, and `<<-` allows a tab-indented terminator.
+_HEREDOC_RE = re.compile(
+    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n.*?)?(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
+    re.S)
+# Outside quotes, a `#` that starts a word comments out the rest of its line and a
+# newline ends a command. Quoted strings and escapes match first, so a `#` or a newline
+# inside them, or a `#` inside a word, stays; a backslash-newline joins the lines.
+_SHELL_TEXT_RE = re.compile(
+    r"""('[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?:^|(?<=[\s;&|()]))#[^\n]*|\n""", re.M | re.S)
+_SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")"})
+# Flags that only print information: the tool did not check anything.
+_INFO_FLAGS = frozenset({"--init", "--version", "--help", "-h"})
+# `-v`/`-V` print the version only as the sole argument (`tsc -v`, `mypy -V`); with a
+# target they mean verbose (`mypy -v gnomon`), which still checks.
+_VERSION_ONLY = frozenset({"-v", "-V"})
+
+
+def _shell_text_part(match):
+    kept = match.group(1)
+    if kept is not None:
+        return " " if kept == "\\\n" else kept
+    return ";" if match.group(0) == "\n" else ""
+
+
+def _command_segments(cmd):
+    """The word lists of each command in a shell line, split on separators outside
+    quotes; heredoc bodies and comments are skipped."""
+    text = _SHELL_TEXT_RE.sub(_shell_text_part, _HEREDOC_RE.sub(r"\3", cmd or ""))
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
+    lexer.commenters = ""
+    lexer.whitespace_split = True
+    segment = []
+    try:
+        for token in lexer:
+            if token in _SEPARATORS or set(token) <= set(";&|()"):
+                if segment:
+                    yield segment
+                segment = []
+            else:
+                segment.append(token)
+    except ValueError:
+        return
+    if segment:
+        yield segment
+
+
+def _skip_launcher_args(words, launcher):
+    """Drop the flags (and their values) and env assignments a launcher takes before
+    the command it runs."""
+    value_flags = _LAUNCHER_VALUE_FLAGS.get(launcher, ())
+    while words:
+        if words[0] == "--" or _ASSIGNMENT_RE.match(words[0]):
+            words = words[1:]
+        elif words[0] in value_flags:
+            words = words[2:]
+        elif words[0].startswith("-"):
+            words = words[1:]
+        else:
+            break
+    return words
+
+
+def _is_static_command(words):
+    if any(word in _INFO_FLAGS for word in words[1:]):
+        return False
+    # Yarn 1's built-in `yarn check` verifies the lockfile and wins over a `check`
+    # script; `yarn run check` runs the script.
+    if os.path.basename(words[0]) == "yarn" and words[1:2] == ["check"]:
+        return False
+    joined = " ".join(words)
+    if _PM_STATIC_SCRIPT_RE.match(joined) or _CARGO_STATIC_RE.match(joined):
+        return True
+    head = os.path.basename(words[0])
+    if head in ("pnpm", "yarn", "bun") and len(words) > 1:
+        head, words = words[1], words[1:]   # a package manager running a local binary
+    if len(words) == 2 and words[1] in _VERSION_ONLY:
+        return False
+    if head in _STATIC_TOOLS:
+        return True
+    return len(words) > 1 and words[1] in _STATIC_SUBCOMMANDS.get(head, ())
+
+
+def _static_check_segment(words):
+    while words and _ASSIGNMENT_RE.match(words[0]):
+        words = words[1:]
+    # Check the command at every level, then peel one launcher and look again.
+    while words:
+        if _is_static_command(words):
+            return True
+        name = os.path.basename(words[0])
+        if name == "command" and len(words) > 1 and words[1] in ("-v", "-V"):
+            return False   # `command -v eslint` looks the tool up, like `which`
+        launcher = _LAUNCHERS.get(name)
+        if launcher == 1:
+            words = _skip_launcher_args(words[1:], name)
+        elif launcher and len(words) > 1 and words[1] in launcher:
+            words = _skip_launcher_args(words[2:], name)
+        else:
+            return False
+    return False
+
+
+def bash_runs_static_check(cmd):
+    """Whether a shell command runs a typecheck or a linter. The tool must be the command a
+    segment runs, directly or through a launcher: installing it or looking it up is not."""
+    return any(_static_check_segment(words) for words in _command_segments(cmd))
+
+# A browser or simulator tool that looks at the result (Verification evidence). Navigating,
+# clicking or typing changes the page; these read it back.
+_BROWSER_INSPECT_HINTS = ("screenshot", "snapshot", "console", "network", "evaluate",
+                          "page_text", "read_page", "get_text", "elements", "describe",
+                          "dump", "accessibility", "inspect", "assert", "expect", "verify",
+                          "javascript")
+# Simulator servers that `MCP_SERVER_HINTS` does not file as `browser` (kept out of it so
+# the Tool command categories do not move), and the `computer` actions that read the screen.
+_SIMULATOR_SERVER_HINTS = ("simulator", "xcodebuild")
+_SCREEN_READING_ACTIONS = frozenset({"screenshot", "zoom"})
+# A tool-name part that changes the browser's state rather than reading it
+# (`emulate_network`, `browser_network_state_set`, `clear_console`).
+_STATE_CHANGING_PARTS = frozenset({"emulate", "set", "clear", "reset", "throttle",
+                                   "toggle", "override"})
+
+
+def mcp_inspects_result(name, inp=None):
+    """Whether an MCP call is a browser or simulator check: a `browser` or simulator server
+    (Chrome, Playwright, a mobile or iOS simulator) and a tool name that reads the result,
+    or a `computer` call whose action reads the screen. Only the server name decides: the
+    tool-name fallback would let `describe_table` pass as a browser."""
+    parts = (name or "").split("__")
+    if len(parts) < 3 or parts[0] != "mcp":
+        return False
+    server, tool = parts[1], parts[-1]
+    # A scraper or crawler reads someone else's site, not the app under change.
+    if any(hint in server.lower() for hint in ("scraper", "crawl")):
+        return False
+    if (classify_mcp_subcategory(server) != "browser"
+            and not any(hint in server.lower() for hint in _SIMULATOR_SERVER_HINTS)):
+        return False
+    if tool == "computer":
+        return isinstance(inp, dict) and inp.get("action") in _SCREEN_READING_ACTIONS
+    if _STATE_CHANGING_PARTS.intersection(re.split(r"[_-]", tool.lower())):
+        return False
+    return any(hint in tool.lower() for hint in _BROWSER_INSPECT_HINTS)
 
 _SHELL_KNOWLEDGE_RE = re.compile(
     r'(?:^|[\s;&|(/])('

@@ -50,6 +50,7 @@ RATE_MIN_EXPECTED_AT_TARGET = 1.0
 # ---- Ordered-planning calibration -------------------------------------------------
 # These constants define eligibility and ordered-plan evidence. Recalibrate them
 # together because each changes the population used by the others.
+STATIC_CHECK_CREDIT = 0.5    # a change session verified only by a typecheck or lint
 CHURN_MIN = 80              # net changed lines (C2): single-file eligibility via churn
 WINDOW = 72 * 3600           # seconds (C4): cross-session plan-credit lookback window
 PLAN_MIN_LINES = 8          # net lines (C6): minimum substantive plan-file size
@@ -490,7 +491,13 @@ def compute_aq(stats):
             return raw, None
         return raw, raw
 
-    _verif_coverage, verification_coverage = _session_coverage(_test_covered)
+    # A session verified only by a typecheck or lint counts half: it proves the code
+    # compiles and follows its rules, not that it behaves. An older payload without the
+    # field scores test runs alone.
+    _static_only = b.get("static_only_change_sessions")
+    _verification_numerator = (None if _test_covered is None
+                               else _test_covered + STATIC_CHECK_CREDIT * (_static_only or 0))
+    _verif_coverage, verification_coverage = _session_coverage(_verification_numerator)
     # Grounding is descriptive rather than scored because the ratio includes model thinking.
     # Context Intelligence: PURE per-session grounding COVERAGE, not knowledge-MCP call/
     # server volume (the old `<50 calls` gate was gameable by auto-fired knowledge-MCP
@@ -536,6 +543,10 @@ def compute_aq(stats):
         "shell_test_runs": b.get("shell_test_runs", 0),
         "test_covered_change_sessions": _test_covered,
         "review_covered_change_sessions": _review_covered,
+        # Diagnostic: change sessions a browser or simulator check covered (already in
+        # test_covered_change_sessions).
+        "browser_checked_change_sessions": b.get("browser_checked_change_sessions"),
+        "static_only_change_sessions": _static_only,
         "eligible_change_sessions": eligible,
         # None whenever the coverage term was NOT scored (ordered facts unmeasured or no
         # eligible change-sessions), so a consumer never reads a ratio off a refused term.

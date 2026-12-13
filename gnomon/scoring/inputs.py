@@ -101,6 +101,8 @@ def build_scoring_inputs(stats):
             # Intelligence applies elsewhere in this module.
             "test_covered_change_sessions": b.get("test_covered_change_sessions"),
             "review_covered_change_sessions": b.get("review_covered_change_sessions"),
+            "browser_checked_change_sessions": b.get("browser_checked_change_sessions"),
+            "static_only_change_sessions": b.get("static_only_change_sessions"),
             "planned_eligible_sessions": b.get("planned_eligible_sessions", 0),
             "evidence_eligible_sessions": b.get("evidence_eligible_sessions", 0),
             "ordered_facts_state": b.get("ordered_facts_state", "unmeasured"),
@@ -355,6 +357,8 @@ def build_monthly_scoring_stats(
                 "eligible_change_sessions": eligible,
                 "test_covered_change_sessions": _month_agg["test_covered"],
                 "review_covered_change_sessions": _month_agg["review_covered"],
+                "browser_checked_change_sessions": _month_agg["browser_checked"],
+                "static_only_change_sessions": _month_agg["static_only"],
                 "planned_eligible_sessions": _month_agg["planned"],
                 "evidence_eligible_sessions": _month_agg["evidence"],
                 "ordered_facts_state": "measured" if m_tool_total else "unmeasured",

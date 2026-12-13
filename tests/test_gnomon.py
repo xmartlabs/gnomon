@@ -1956,6 +1956,32 @@ class TestTestRunnersWithFlags(unittest.TestCase):
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
 
+
+class TestEndToEndRunners(unittest.TestCase):
+    """An e2e suite is a test run: the package-manager `e2e` script and the common e2e
+    runners. Starting or stopping the e2e stack is setup, not a run."""
+
+    def test_e2e_scripts_and_runners_are_test_runs(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("pnpm e2e", "pnpm run e2e", "npm run e2e", "yarn e2e", "bun run e2e",
+                    "pnpm --filter web e2e", "pnpm e2e --project chromium",
+                    "npx cypress run", "cypress run --spec a.cy.ts", "detox test -c ios.sim",
+                    "maestro test flows/login.yaml", "npm run cypress:run", "pnpm cypress:ci",
+                    "yarn cypress:headless", "pnpm e2e:ci", "npm run e2e:run", "yarn e2e:headless",
+                    "pnpm --filter web e2e:test"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+
+    def test_e2e_setup_and_project_tools_stay_out(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("pnpm e2e:stack up", "pnpm e2e:stack down", "pnpm run e2e:setup",
+                    "docker compose -f e2e.yml up", "cypress open", "npm run cypress:open",
+                    "npm run cypress:install", "npm run cypress:verify", "npm run cypress:info",
+                    "pnpm cypress:clean", "pnpm e2e:run:setup", "pnpm e2e:test:watch",
+                    "npm run cypress:e2e:open",
+                    "detox build -c ios.sim",
+                    "maestro studio", "echo e2e", "mytool e2e run"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
 class TestConfigurablePlanNeedles(unittest.TestCase):
     """GNOMON_PLAN_SKILL_NEEDLES extends (never replaces) the built-in plan-skill needles."""
 
