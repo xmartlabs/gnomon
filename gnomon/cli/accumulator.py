@@ -1142,9 +1142,12 @@ class Accumulator:
                         self._record_claude_agent_result(ev, b, sid)
                         _tuid = b.get("tool_use_id")
                         _is_error = b.get("is_error")
-                        # MCP results usually omit is_error on success: record a seen result
+                        # Claude's MCP results omit is_error on success: record a seen result
                         # without the flag as None, so a check can tell seen from absent.
-                        if _tuid and (isinstance(_is_error, bool) or _is_error is None):
+                        # Elsewhere a missing flag means the outcome was not read (Codex
+                        # sets it only when the output parses with a boolean `success`).
+                        if _tuid and (isinstance(_is_error, bool)
+                                      or (_is_error is None and self._cur_src == "claude")):
                             # F7: errors are sticky if a tool_use_id somehow
                             # repeats within the same source/session; the map
                             # remains corpus-lifetime so derive runs after all

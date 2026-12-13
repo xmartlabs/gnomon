@@ -46,7 +46,8 @@ class BrowserCheckNameTest(unittest.TestCase):
                      "mcp__mobile-mcp__mobile_launch_app",
                      "mcp__figma__get_screenshot", "mcp__engram__mem_search",
                      "Bash", "mcp__playwright", "mcp__clickhouse__describe_table",
-                     "mcp__docs__read_page"):
+                     "mcp__docs__read_page", "mcp__firecrawl-scraper__scrape_page_text",
+                     "mcp__web-scraper__get_text", "mcp__browser-crawl__get_page_text"):
             self.assertFalse(mcp_inspects_result(name), name)
 
 
@@ -84,9 +85,9 @@ class BrowserCheckCoverageTest(unittest.TestCase):
 
 
 class BrowserCheckThroughTheAccumulatorTest(unittest.TestCase):
-    def _session(self, result_flag):
+    def _session(self, result_flag, source="claude"):
         acc = Accumulator()
-        acc.begin_file("claude", "f.jsonl")
+        acc.begin_file(source, "f.jsonl")
         for i, path in enumerate(("src/a.tsx", "src/b.tsx")):
             acc.observe(_fact_event("s1", "2026-01-01T00:00:0%dZ" % i, "Write",
                                     {"file_path": path, "content": "x\n"}), None, None)
@@ -99,7 +100,7 @@ class BrowserCheckThroughTheAccumulatorTest(unittest.TestCase):
         else:
             result["message"]["content"][0]["is_error"] = result_flag
         acc.observe(result, None, None)
-        return aggregate_ordered([_facts_for(acc, "claude", "s1")], acc._tool_result_is_error)
+        return aggregate_ordered([_facts_for(acc, source, "s1")], acc._tool_result_is_error)
 
     def test_an_mcp_screenshot_without_an_error_flag_covers_the_session(self):
         agg = self._session("missing")
@@ -109,6 +110,14 @@ class BrowserCheckThroughTheAccumulatorTest(unittest.TestCase):
     def test_an_mcp_screenshot_that_errored_does_not(self):
         agg = self._session(True)
         self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
+
+    def test_outside_claude_a_result_without_a_flag_is_unknown_not_success(self):
+        # Codex sets is_error only when the output parses with a boolean `success`.
+        agg = self._session("missing", source="codex")
+        self.assertEqual((agg["eligible"], agg["test_covered"], agg["browser_checked"]),
+                         (1, 0, 0))
+        agg = self._session(False, source="codex")
+        self.assertEqual((agg["test_covered"], agg["browser_checked"]), (1, 1))
 
 def _bash(order, tool_use_id, **flags):
     fact = {"name": "Bash", "target": "", "cwd": "/repo", "order": order,
@@ -138,7 +147,8 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "env -u FOO eslint src", "time -o out.txt mypy .", "xargs -I {} eslint {}",
                     "pnpm eslint .", "yarn tsc --noEmit", "bun eslint src",
                     "eslint --fix src", "ruff check --fix .", "mypy -v gnomon",
-                    "cd web\npnpm lint", "git add -A && eslint src"):
+                    "cd web\npnpm lint", "git add -A && eslint src", "pnpm typecheck:watch",
+                    "npm run check:types"):
             self.assertTrue(bash_runs_static_check(cmd), cmd)
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
@@ -151,7 +161,9 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "sudo rm -rf build", "xargs rm", "uvx cowsay hi", "pipx run black .",
                     "npm exec -- prettier --write .", "time -p pnpm build", "nice -n 10 make",
                     "command -v eslint", "command -V tsc", "tsc --init", "eslint --version", "tsc --help",
-                    "mypy --help", 'git commit -m "fix; eslint ."',
+                    "mypy --help", 'git commit -m "fix; eslint ."', "pnpm types:generate",
+                    "npm run check:updates", "pnpm lint:init", "yarn typecheck:clean",
+                    "tsc -v", "eslint -v", "mypy -V",
                     "cat <<'EOF' > notes.md\nrun eslint .\neslint .\nEOF",
                     'echo "a | tsc"'):
             self.assertFalse(bash_runs_static_check(cmd), cmd)

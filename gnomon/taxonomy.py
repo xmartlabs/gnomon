@@ -574,8 +574,13 @@ _PM_PREFIX = (r'(?:npm|yarn|pnpm|bun)(?:\s+(?:(?:--filter|-F|-C|--dir|--prefix|-
               r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
               r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
               r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?')
+# A `:suffix` script that generates, updates or installs (`types:generate`,
+# `check:updates`) checks nothing; fixers such as `lint:fix` still fail on what they
+# cannot fix, so they count.
 _PM_STATIC_SCRIPT_RE = re.compile(
-    r'^' + _PM_PREFIX + r'(?:typecheck|type-check|types|tsc|lint|check)(?::[\w-]+)?(?=$|\s)', re.I)
+    r'^' + _PM_PREFIX + r'(?:typecheck|type-check|types|tsc|lint|check)'
+    r'(?::(?!(?:gen|generate|codegen|update|updates|upgrade|outdated|install|setup|init|clean)\b)'
+    r'[\w-]+)?(?=$|\s)', re.I)
 _CARGO_STATIC_RE = re.compile(
     r'^cargo(?:\s+(?:\+\S+|-[-\w]*(?:=\S+)?))*?\s+(?:check|clippy)(?=$|\s)', re.I)
 _STATIC_TOOLS = frozenset({
@@ -615,6 +620,9 @@ _SHELL_TEXT_RE = re.compile(
 _SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")"})
 # Flags that only print information: the tool did not check anything.
 _INFO_FLAGS = frozenset({"--init", "--version", "--help", "-h"})
+# `-v`/`-V` print the version only as the sole argument (`tsc -v`, `mypy -V`); with a
+# target they mean verbose (`mypy -v gnomon`), which still checks.
+_VERSION_ONLY = frozenset({"-v", "-V"})
 
 
 def _shell_text_part(match):
@@ -671,6 +679,8 @@ def _is_static_command(words):
     head = os.path.basename(words[0])
     if head in ("pnpm", "yarn", "bun") and len(words) > 1:
         head, words = words[1], words[1:]   # a package manager running a local binary
+    if len(words) == 2 and words[1] in _VERSION_ONLY:
+        return False
     if head in _STATIC_TOOLS:
         return True
     return len(words) > 1 and words[1] in _STATIC_SUBCOMMANDS.get(head, ())
@@ -716,6 +726,9 @@ def mcp_inspects_result(name):
     if len(parts) < 3 or parts[0] != "mcp":
         return False
     server, tool = parts[1], parts[-1]
+    # A scraper or crawler reads someone else's site, not the app under change.
+    if any(hint in server.lower() for hint in ("scraper", "crawl")):
+        return False
     if classify_mcp_subcategory(server) != "browser":
         return False
     return any(hint in tool.lower() for hint in _BROWSER_INSPECT_HINTS)
