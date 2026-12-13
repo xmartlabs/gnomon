@@ -13,7 +13,7 @@ Branch `dhaka/verification-evidence` off main 29deb6c. Delivery: one PR, one com
 
 - T1 S1 inline: e2e runner forms in `_SHELL_TEST_RE`. status: done, commit b926c89
 - T2 S2 inline: browser/simulator check fact, coverage, diagnostic count. status: done, commit d3ce55f
-- T3 S3 inline: static check fact, half-credit numerator through corpus, per-source and monthly paths. status: done, commits 4548724, e282d73, 8237c78, ce58071, b689a9b, 3dfb286, 0062cd5
+- T3 S3 inline: static check fact, half-credit numerator through corpus, per-source and monthly paths. status: done, commits 4548724, e282d73, 8237c78, ce58071, b689a9b, 3dfb286, 0062cd5, 809cc4e
 - T4 S4 inline: docs. status: done, commit 95ad61b
 
 ## Log
@@ -24,3 +24,4 @@ Branch `dhaka/verification-evidence` off main 29deb6c. Delivery: one PR, one com
 - L4 (2026-12-13) RED/GREEN per task; suite 2127 OK. MCP results omit is_error on success (1867/2003 Edit, ~all MCP in a 300-file sample; Bash 2/37430), so a seen result without the flag is recorded as None; shell tests still need explicit False.
 - L5 RDD: branch review approved; R3-001 (static regex matched installs) fixed in e282d73; launcher follow-ups fixed in 8237c78, ce58071, b689a9b; last review clean. STATIC_CHECK_CREDIT registered, 21:21:21 fingerprint 060e95a0e111b665 -> 5c64ab879810f6e1 (unreleased).
 - L6 (2026-12-13) Tribunal nits on #159 fixed in 3dfb286 (command -v, quotes/heredocs, tsc --init, pnpm <bin>). RDD on b3f44ff..3dfb286: R3 CRITICAL, shlex `#` commenter ate the newline and fired mid-word; one bounded correction 0062cd5 (quote-aware comment strip, RED observed), validator approved, acknowledged. Suite 2128 OK. Advisory follow-ups (non-blocking): heredoc regex drops the rest of the opener line and `<<<`/`<<-` edge cases; unbalanced quote drops later segments; newline inside quotes still splits (pre-existing); info flags match any word.
+- L7 (2026-12-13) Whole-branch RDD (0dd133d..b9e87ae, readability+reliability) approved and acknowledged at user request. Tribunal on b9e87ae: 0 critical/important, 5 nits; 3 verified real and fixed in 809cc4e with RED first (browser trusts server name only; cypress:<script> counts again except cypress:open, regression vs main; heredoc keeps opener line, ignores <<< and shifts). Wontfix for now: compound shell forms (if/for) under-credit static checks; None entries in the error map grow memory. Suite OK. 809cc4e assessed medium/under_budget, pending review boundary.
