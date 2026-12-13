@@ -595,6 +595,7 @@ _LAUNCHERS = {"npx": 1, "pnpx": 1, "bunx": 1, "uvx": 1, "time": 1, "command": 1,
 # `npx -p pkg`). The same letter is boolean elsewhere (`sudo -n`, `time -p`).
 _LAUNCHER_VALUE_FLAGS = {
     "nice": {"-n"}, "npx": {"-p", "--package"}, "pnpx": {"-p", "--package"},
+    "bunx": {"-p", "--package"}, "yarn": {"-p", "--package"}, "pnpm": {"--package"},
     "sudo": {"-u", "--user", "-g", "--group"}, "env": {"-u", "--unset"},
     "xargs": {"-I", "-n", "-P", "-L", "-d"}, "time": {"-o", "-f"},
 }

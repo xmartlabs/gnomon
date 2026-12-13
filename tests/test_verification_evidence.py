@@ -132,7 +132,9 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "env NODE_ENV=ci eslint src", "npm exec -- eslint src", "npm x eslint src",
                     "sudo -E ruff check .", "uvx ruff check .", "pipx run mypy .",
                     "sudo -n ruff check .", "time -p mypy .", "xargs -n 1 eslint",
-                    "sudo -u ci eslint src"):
+                    "sudo -u ci eslint src", "bunx -p typescript tsc",
+                    "yarn dlx -p typescript tsc", "pnpm dlx --package typescript tsc",
+                    "env -u FOO eslint src", "time -o out.txt mypy .", "xargs -I {} eslint {}"):
             self.assertTrue(bash_runs_static_check(cmd), cmd)
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
