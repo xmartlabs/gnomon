@@ -290,7 +290,10 @@ def main(argv=None):
     ap.add_argument("--out", default="gnomon-field-probe-result.json")
     args = ap.parse_args(argv)
     try:
-        days = [datetime.strptime(getattr(args, flag), "%Y-%m-%d") for flag in ("since", "until")]
+        days = [datetime.strptime(getattr(args, flag), "%Y-%m-%d") for flag in ("since", "until")
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", getattr(args, flag))]
+        if len(days) != 2:
+            raise ValueError
     except ValueError:
         ap.error("--since and --until must be calendar dates, YYYY-MM-DD")
     if days[0] > days[1]:

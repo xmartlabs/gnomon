@@ -379,6 +379,7 @@ class Arguments(unittest.TestCase):
         with mock.patch.object(probe, "session_rows") as rows:
             self.assertEqual(self._main("--since=2026-11-01", "--until=2026-11-31"), 2)
             self.assertEqual(self._main("--since=2026-07-01", "--until=2026-06-30"), 2)
+            self.assertEqual(self._main("--since=2026-6-1", "--until=2026-06-30"), 2)
         rows.assert_not_called()
 
 
