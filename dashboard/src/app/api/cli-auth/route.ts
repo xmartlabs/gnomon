@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
-import { backToCli, backToCliForm, cliTokens } from "@/lib/cli-callback";
+import { backToCli, backToCliForm, backToCliFromBrowser, cliTokens } from "@/lib/cli-callback";
+import { demoMode } from "@/lib/demo";
 import { OIDC_FLOW_COOKIE, OIDC_FLOW_MAX_AGE_S, OIDC_FLOW_PATH, startSignIn } from "@/lib/oidc";
 import { allowsAnyDomain, isCompanyAddress, isPlainEmail, oidcState } from "@/lib/oidc-config";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
+import { requestIsHttps } from "@/lib/public-origin";
+import { fromThisSite } from "@/lib/same-site";
 import { cliAuthErrorMessage } from "@/lib/session";
 
 /**
@@ -64,6 +67,16 @@ export async function POST(req: Request): Promise<Response> {
     wantsJson
       ? NextResponse.json({ error: cliAuthErrorMessage(code) ?? code }, { status })
       : backToCliForm(code, redirectUri, count);
+
+  // A demo upload belongs to the browser that signed in: its visitor cookie
+  // names the database the upload lands in. The headless sign-in has no
+  // browser, so it would upload where nobody can see it.
+  if (wantsJson && demoMode()) {
+    return NextResponse.json(
+      { error: "This demo signs in from the browser, so your upload stays visible to you. Run gnomon without --team-token, --name and --email." },
+      { status: 409 }
+    );
+  }
 
   // A typed name and email prove nothing; with OIDC on only the provider says
   // who uploads, and that needs the browser. Refused before the token check,
@@ -131,5 +144,12 @@ export async function POST(req: Request): Promise<Response> {
   clearFails("team-token", ip);
 
   if (wantsJson) return NextResponse.json(await cliTokens({ email, name }, count));
-  return backToCli(redirectUri, { email, name }, count);
+  if (!demoMode()) return backToCli(redirectUri, { email, name }, count);
+
+  // The visitor cookie is what keeps a browser's uploads visible to it. A form
+  // posted from another site arrives without it (SameSite=Lax), so answering
+  // would hand that browser a new visitor and hide what it uploaded.
+  if (!fromThisSite(req)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+  return backToCliFromBrowser(req, redirectUri, { email, name }, count, requestIsHttps(req));
 }

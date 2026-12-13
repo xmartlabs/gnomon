@@ -2,6 +2,7 @@ import { SignJWT, jwtVerify } from "jose";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { visitorId } from "@/lib/demo";
 import { dataDir } from "@/lib/paths";
 
 const MAX_TOKENS = 12; // mirror _MAX_BACKFILL in gnomon/upload/mirdash.py
@@ -96,9 +97,14 @@ function jwtKey(): crypto.KeyObject {
   return _key;
 }
 
+/**
+ * Upload tokens for a person. `visitor`, in demo mode only, names the database
+ * the person lives in, so the upload lands in that visitor's copy.
+ */
 export async function issueTokens(
   person: { id: number; email: string; name: string },
-  count: number
+  count: number,
+  visitor?: string
 ): Promise<string[]> {
   const n = Number.isFinite(count) ? Math.min(MAX_TOKENS, Math.max(1, Math.floor(count))) : 1;
   const key = jwtKey();
@@ -107,7 +113,7 @@ export async function issueTokens(
   // string, since the claims and second-resolution iat/exp are identical.
   return Promise.all(
     Array.from({ length: n }, () =>
-      new SignJWT({ email: person.email, name: person.name })
+      new SignJWT({ email: person.email, name: person.name, ...(visitor ? { visitor } : {}) })
         .setProtectedHeader({ alg: "HS256" })
         .setSubject(String(person.id))
         .setJti(crypto.randomUUID())
@@ -120,7 +126,7 @@ export async function issueTokens(
 
 export async function verifyToken(
   token: string
-): Promise<{ personId: number; email: string; name: string } | null> {
+): Promise<{ personId: number; email: string; name: string; visitor?: string } | null> {
   try {
     // Pin the accepted algorithm to HS256 — without this, jose accepts any
     // alg the token header declares, defeating the HS256 contract.
@@ -131,10 +137,12 @@ export async function verifyToken(
     if (typeof payload.sub !== "string" || !/^\d+$/.test(payload.sub)) return null;
     const personId = Number(payload.sub);
     if (personId <= 0 || !Number.isSafeInteger(personId)) return null;
+    const visitor = visitorId(typeof payload.visitor === "string" ? payload.visitor : null);
     return {
       personId,
       email: payload.email,
       name: typeof payload.name === "string" ? payload.name : "",
+      ...(visitor ? { visitor } : {}),
     };
   } catch {
     return null;

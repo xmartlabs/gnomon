@@ -146,6 +146,8 @@ const CLI_AUTH_ERRORS = new Map([
   ["token", "Invalid team token"],
   ["identity", "Name and a valid email are required"],
   ["company", "That email is on your company's domain: use the sign-in button instead."],
+  ["demo-busy", "Too many new visitors right now: try again in a minute."],
+  ["demo-full", "This demo is full and takes no new visitors for now."],
   ...OIDC_ERRORS,
 ]);
 

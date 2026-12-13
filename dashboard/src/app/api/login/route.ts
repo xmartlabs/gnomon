@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkDashboardKey, dashboardKey } from "@/lib/auth";
+import { demoMode } from "@/lib/demo";
 import { requestIsHttps } from "@/lib/public-origin";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
 import { SESSION_COOKIE, SESSION_MAX_AGE_S, issueViewerSession, safeNext } from "@/lib/session";
@@ -8,6 +9,8 @@ import { SESSION_COOKIE, SESSION_MAX_AGE_S, issueViewerSession, safeNext } from 
 const seeOther = (location: string) => new NextResponse(null, { status: 303, headers: { Location: location } });
 
 export async function POST(req: Request): Promise<Response> {
+  // Demo mode: every page is open, so there is nothing to sign in to.
+  if (demoMode()) return seeOther("/");
   const ip = clientIp(req);
   const now = Date.now();
 

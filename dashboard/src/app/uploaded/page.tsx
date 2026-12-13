@@ -1,4 +1,5 @@
 import { Mark } from "@/components/ds/Mark";
+import { demoMode } from "@/lib/demo";
 import { oidcSettings } from "@/lib/oidc-config";
 import { safeNext } from "@/lib/session";
 
@@ -17,6 +18,8 @@ export default async function UploadedPage({
 }) {
   const { next } = await searchParams;
   const oidc = oidcSettings();
+  // A demo visitor reads their profile in this same browser, with no sign-in.
+  const demo = demoMode();
 
   return (
     <main
@@ -51,10 +54,14 @@ export default async function UploadedPage({
           href={safeNext(next)}
           className="flex min-h-[52px] w-full items-center justify-center rounded-[10px] border border-[var(--slate-400)] text-base font-bold text-ink transition-colors hover:border-accent"
         >
-          {oidc ? "Open your profile" : "Open the team dashboard"}
+          {demo || oidc ? "Open your profile" : "Open the team dashboard"}
         </a>
         <p className="mt-2.5 text-center text-[12px] text-ink-60">
-          {oidc ? `Sign in with ${oidc.providerName} to see it.` : "Needs the dashboard key."}
+          {demo
+            ? "Only you see it, in this browser."
+            : oidc
+              ? `Sign in with ${oidc.providerName} to see it.`
+              : "Needs the dashboard key."}
         </p>
       </div>
     </main>

@@ -2,6 +2,8 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { teamTokenConfigured } from "@/lib/auth";
 import { getDb, getPersonByEmail, uploadedMonths, type Db } from "@/lib/db";
+import { dbFor } from "@/lib/demo-db";
+import { DEMO_VISITOR_COOKIE, demoMode } from "@/lib/demo";
 import { oidcSettings } from "@/lib/oidc-config";
 import { uploadCommand } from "@/lib/public-origin";
 import { SESSION_COOKIE, readSession, type Session } from "@/lib/session";
@@ -30,11 +32,25 @@ export function resolveViewer(db: Db, session: Session): Viewer {
  * forgets the option stays closed to members rather than open to them.
  */
 export async function requireViewer(opts: { members?: boolean } = {}): Promise<Viewer> {
+  // Demo mode: every visitor gets the team view of the fictional team plus
+  // their own uploads (requestDb picks the visitor's database), so no page
+  // needs a session there.
+  if (demoMode()) return { kind: "manager" };
   const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) redirect("/login");
   // 404, not 403: a member cannot tell a manager-only page from a missing one.
   if (session.kind === "member" && !opts.members) notFound();
   return resolveViewer(getDb(), session);
+}
+
+/**
+ * The database a page reads. In demo mode it is the one the visitor cookie
+ * names (the fictional team plus that visitor's uploads), or the fictional team
+ * alone without a cookie; otherwise the team's database.
+ */
+export async function requestDb(): Promise<Db> {
+  if (!demoMode()) return getDb();
+  return dbFor((await cookies()).get(DEMO_VISITOR_COOKIE)?.value);
 }
 
 /**

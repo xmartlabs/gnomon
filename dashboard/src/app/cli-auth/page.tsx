@@ -1,4 +1,5 @@
 import { isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
+import { demoMode } from "@/lib/demo";
 import { allowsAnyDomain, oidcState } from "@/lib/oidc-config";
 import { cliAuthErrorMessage } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
@@ -18,6 +19,7 @@ export default async function CliAuthPage({
   // Refuse the form outright rather than let someone fill it in for a callback
   // the route will reject — this page is the layer that knows a human is here.
   const validCallback = isLoopbackRedirect(redirect_uri);
+  const demo = demoMode();
   const oidc = oidcState();
   // With OIDC on, TEAM_TOKEN is optional; unset, the page never mentions it.
   const askToken = oidc.mode === "off" || teamTokenConfigured();
@@ -72,6 +74,14 @@ export default async function CliAuthPage({
               </span>
             </div>
 
+            {demo && (
+              <p role="note" className="mb-6 max-w-[38ch] rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
+                This is a demo. What you upload here is <strong className="font-semibold">only visible in this
+                browser</strong>, next to the fictional team: other visitors never see it. Clearing your cookies
+                or switching browsers hides it.
+              </p>
+            )}
+
             {message && <p className="mb-5 text-[13px] font-medium text-accent">{message}</p>}
 
             <form method="POST" action="/api/cli-auth">
@@ -87,9 +97,10 @@ export default async function CliAuthPage({
                 <Field
                   name="team_token"
                   label="Team token"
-                  type="password"
+                  type={demo ? "text" : "password"}
                   placeholder="••••••••••••"
-                  defaultValue={team_token || undefined}
+                  // The demo's token is public, so the field comes filled in.
+                  defaultValue={team_token || (demo ? process.env.TEAM_TOKEN : undefined) || undefined}
                   inputClassName="num tracking-[.18em]"
                 />
               )}

@@ -1,6 +1,5 @@
 import { Suspense } from "react";
-import { getDb } from "@/lib/db";
-import { memberHome, requireViewer, uploadSignIn, type UploadSignIn } from "@/lib/viewer";
+import { memberHome, requestDb, requireViewer, type UploadSignIn, uploadSignIn } from "@/lib/viewer";
 import { redirect } from "next/navigation";
 import { buildTeamOverview, type TeamOverview } from "@/lib/metrics";
 import { coachEnabled } from "@/lib/coach";
@@ -35,7 +34,7 @@ export default async function TeamDashboardPage({
 }) {
   const viewer = await requireViewer({ members: true });
   const { month } = await searchParams;
-  const db = getDb();
+  const db = await requestDb();
   const signIn = uploadSignIn(viewer);
 
   // The team board is the manager's. A member lands on their own latest

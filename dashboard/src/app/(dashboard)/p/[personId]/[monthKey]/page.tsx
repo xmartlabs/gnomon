@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { getDb } from "@/lib/db";
-import { canSeeProfile, requireViewer } from "@/lib/viewer";
+import { canSeeProfile, requestDb, requireViewer } from "@/lib/viewer";
 import { buildPersonProfile, type PersonProfile } from "@/lib/metrics";
 import { coachEnabled } from "@/lib/coach";
 import { fmtMonthLabel, fmtMonthShort } from "@/lib/format";
@@ -55,7 +54,7 @@ export default async function PersonProfilePage({
   // A member reading someone else's profile gets the same 404 as a missing
   // one, so the response does not tell them which ids exist.
   if (!canSeeProfile(viewer, id)) notFound();
-  const db = getDb();
+  const db = await requestDb();
   const p = Number.isSafeInteger(id) && id > 0 ? buildPersonProfile(db, id, monthKey) : null;
   if (!p) notFound();
 

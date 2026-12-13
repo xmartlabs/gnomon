@@ -57,6 +57,15 @@ if [ -n "$oidc_set" ]; then
   fi
 fi
 
+# DEMO_MODE=1 is a public dashboard: every visitor reads the fictional team
+# and their own uploads, so DASHBOARD_KEY guards nothing there. It still takes uploads, so TEAM_TOKEN and
+# the volume matter as on any dashboard. Mirrors src/lib/demo.ts.
+demo=""
+if [ "$(trim "${DEMO_MODE:-}")" = "1" ]; then
+  demo=1
+  echo "Demo mode: a fictional team, plus each visitor's own uploads; the pages and the team token are public."
+fi
+
 # Without OIDC, TEAM_TOKEN is the only thing standing between the internet and
 # uploads. With OIDC the provider proves who uploads, and TEAM_TOKEN is optional.
 if [ -z "$oidc_set" ] && [ -z "${TEAM_TOKEN:-}" ]; then
@@ -75,7 +84,7 @@ fi
 # under an email in OIDC_MANAGER_EMAILS. Without a usable key the key form
 # stays closed while uploads keep working, so this only warns; the value
 # itself is never printed.
-if [ -z "${DASHBOARD_KEY:-}" ] || [ "${DASHBOARD_KEY}" = "${TEAM_TOKEN}" ]; then
+if [ -z "$demo" ] && { [ -z "${DASHBOARD_KEY:-}" ] || [ "${DASHBOARD_KEY}" = "${TEAM_TOKEN:-}" ]; }; then
   echo "WARNING: DASHBOARD_KEY is unset or equal to TEAM_TOKEN — the dashboard key sign-in stays closed until it is set to a different secret (see .env.example); only emails in OIDC_MANAGER_EMAILS, with OIDC on, can see the whole team. Uploads keep working." >&2
 fi
 

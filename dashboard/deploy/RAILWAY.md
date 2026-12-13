@@ -90,6 +90,32 @@ Deploy from an account that has never deployed it, then:
 4. Redeploy the service. The browser stays signed in, because the session
    key lives on the volume, and the upload is still there.
 
+## Running the public demo
+
+The demo is its own Railway project, deployed from this repository with
+`DEMO_MODE=1`. Anyone can open it, read the fictional team and upload their
+own profile with the team token it shows; each visitor sees only their own
+uploads, in their browser. Make the project public too, so its builds and
+logs are visible; variables stay private.
+
+1. Create a project from the GitHub repository and set **Root Directory** to
+   `dashboard`, as in the template.
+2. Add `DEMO_MODE=1` and a `TEAM_TOKEN` (any random value: the demo shows it
+   to everyone). Leave out `DASHBOARD_KEY`.
+3. Add a volume mounted on `/data`, so visitors' uploads survive a redeploy.
+   The deploy log shows `Demo mode: a fictional team, plus each visitor's own
+   uploads` and no warnings.
+4. Open **Settings → Networking → Generate Domain** on port 3000.
+5. In the project's settings, set its visibility to public.
+6. In the template's settings, pick this project as its demo.
+
+To check it, open the public URL: the team page shows without signing in,
+under the demo banner. Then run
+`uvx gnomon-cli --dashboard-url=https://<the-domain>`: the sign-in page
+comes with the token filled in and says the upload stays in this browser.
+The upload then shows on the team page in that browser, and not in a
+private window.
+
 ## When a deploy goes wrong
 
 - **The build log says `Railpack` and `Detected Python`.** Railway is building

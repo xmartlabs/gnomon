@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isLoopbackRedirect } from "@/lib/auth";
-import { backToCli, backToCliForm } from "@/lib/cli-callback";
+import { backToCliForm, backToCliFromBrowser } from "@/lib/cli-callback";
 import { OIDC_FLOW_COOKIE, OIDC_FLOW_PATH, finishSignIn } from "@/lib/oidc";
 import { oidcSettings } from "@/lib/oidc-config";
 import { MEMBER_SESSION_MAX_AGE_S, SESSION_COOKIE, issueMemberSession } from "@/lib/session";
@@ -27,7 +27,7 @@ export async function GET(req: Request): Promise<Response> {
         : seeOther(`/login?error=${result.error}`);
   } else if (result.flow.purpose === "cli") {
     // An upload sign-in: tokens for the CLI, no page session.
-    res = await backToCli(result.flow.redirectUri, result, result.flow.count);
+    res = await backToCliFromBrowser(req, result.flow.redirectUri, result, result.flow.count, secure);
   } else {
     const page = seeOther(result.flow.next);
     page.cookies.set(SESSION_COOKIE, await issueMemberSession(result.email), {

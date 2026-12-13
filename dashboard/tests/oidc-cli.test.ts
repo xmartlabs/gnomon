@@ -44,7 +44,7 @@ const flowCookieOf = (res: Response) =>
     .slice(OIDC_FLOW_COOKIE.length + 1);
 
 /** The CLI's whole round trip: the form post, the provider vouching for `claims`, the callback. */
-async function cliSignIn(fields: Record<string, string>, claims: Record<string, unknown>) {
+async function cliSignIn(fields: Record<string, string>, claims: Record<string, unknown>, browserCookie?: string) {
   const started = await post(fields);
   expect(started.status).toBe(303);
   const authorize = new URL(started.headers.get("location")!);
@@ -56,7 +56,7 @@ async function cliSignIn(fields: Record<string, string>, claims: Record<string, 
   const req = new Request(
     `http://internal:3000/api/oidc/callback?${new URLSearchParams({ code, state: authorize.searchParams.get("state")! })}`
   );
-  req.headers.set("cookie", `${OIDC_FLOW_COOKIE}=${flowCookieOf(started)}`);
+  req.headers.set("cookie", [`${OIDC_FLOW_COOKIE}=${flowCookieOf(started)}`, ...(browserCookie ? [browserCookie] : [])].join("; "));
   return callback(req);
 }
 
@@ -453,5 +453,48 @@ describe("/cli-auth page", () => {
   it("never shows text from the URL", async () => {
     const html = await render({ error: "Call 555-0100 to verify your account" });
     expect(html).not.toContain("555-0100");
+  });
+});
+
+describe("DEMO_MODE=1 with OIDC on: the provider's sign-in keeps the upload in this browser", () => {
+  let saved: Record<string, string | undefined>;
+  beforeEach(() => {
+    saved = Object.fromEntries([...OIDC_VARS, "DEMO_MODE"].map((k) => [k, process.env[k]]));
+    useTempDbEnv();
+    _resetRateLimitForTests();
+    _resetOidcForTests();
+    oidcOn();
+    process.env.DEMO_MODE = "1";
+  });
+  afterEach(() => {
+    for (const k of [...OIDC_VARS, "DEMO_MODE"]) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  const visitorOf = (res: Response) =>
+    res.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("gnomon_demo_visitor="))
+      ?.split(";")[0]
+      .split("=")[1];
+  const tokenOf = (res: Response) => JSON.parse(new URL(res.headers.get("location")!).searchParams.get("tokens")!)[0];
+
+  it("gives the browser a visitor cookie and binds the upload tokens to it", async () => {
+    const res = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD);
+    expect(res.status).toBe(302);
+    const visitor = visitorOf(res);
+    expect(visitor).toMatch(/^[0-9a-f-]{36}$/);
+    const claims = await verifyToken(tokenOf(res));
+    expect(claims?.visitor).toBe(visitor);
+    expect(claims?.email).toBe("grace@example.com");
+  });
+
+  it("keeps the visitor the browser already has", async () => {
+    const first = visitorOf(await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD))!;
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    const again = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD, `gnomon_demo_visitor=${first}`);
+    expect((await verifyToken(tokenOf(again)))?.visitor).toBe(first);
   });
 });

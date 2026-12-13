@@ -4,6 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { initSchema, upsertUpload, _resetDbForTests } from "@/lib/db";
 import { _resetSecretForTests } from "@/lib/auth";
+import { _resetDemoDbForTests } from "@/lib/demo-db";
 
 export const TEST_JWT_SECRET = "test-jwt-secret-at-least-32-bytes!!";
 export const TEST_TEAM_TOKEN = "sekret-team";
@@ -20,6 +21,7 @@ export function useTempDbEnv(): void {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
   process.env.GNOMON_DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gnomon-")), "t.db");
   _resetDbForTests();
+  _resetDemoDbForTests();
   _resetSecretForTests();
 }
 

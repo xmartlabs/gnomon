@@ -197,4 +197,31 @@ check "refuses an allowlist with no domain" "$out" "invalid: OIDC_ALLOWED_DOMAIN
 out="$(oidc_run OIDC_ISSUER=" " OIDC_CLIENT_ID=" " OIDC_CLIENT_SECRET=" " OIDC_ALLOWED_DOMAINS=" " PUBLIC_URL=" ")"
 check "all-blank OIDC is off, so TEAM_TOKEN is required again" "$out" "FATAL: TEAM_TOKEN" match
 
+# DEMO_MODE=1 is a public dashboard that takes uploads: it needs TEAM_TOKEN and
+# a volume like any other, but no DASHBOARD_KEY, since every visitor reads the
+# whole team. Mirrors src/lib/demo.ts: the value is trimmed and must be exactly 1.
+demo_run() { # <mountinfo file> <env assignments...> -> combined output; nothing inherited from the caller
+  local mounts="$1"; shift
+  env -u TEAM_TOKEN -u DASHBOARD_KEY -u DEMO_MODE -u OIDC_ISSUER -u OIDC_CLIENT_ID \
+    -u OIDC_CLIENT_SECRET -u OIDC_ALLOWED_DOMAINS -u PUBLIC_URL \
+    PATH="$work/bin:$PATH" GNOMON_MOUNTINFO="$mounts" "$@" \
+    sh "$entrypoint" 2>&1 || true
+}
+out="$(demo_run "$work/mounted" DEMO_MODE=1 TEAM_TOKEN=dummy)"
+quiet "starts in demo mode with TEAM_TOKEN and a volume, without the DASHBOARD_KEY warning" "$out"
+check "says it is serving the demo" "$out" "Demo mode" match
+out="$(demo_run "$work/mounted" "DEMO_MODE= 1 " TEAM_TOKEN=dummy)"
+check "trims DEMO_MODE, as the app does" "$out" "Demo mode" match
+out="$(demo_run "$work/mounted" DEMO_MODE=1)"
+check "still needs TEAM_TOKEN in demo mode, since it takes uploads" "$out" "FATAL: TEAM_TOKEN" match
+out="$(demo_run "$work/unmounted" DEMO_MODE=1 TEAM_TOKEN=dummy)"
+check "still warns without a volume in demo mode, since uploads would be lost" "$out" "WARNING: /data is not a mounted volume" match
+out="$(demo_run "$work/mounted" DEMO_MODE=true TEAM_TOKEN=dummy)"
+check "any other DEMO_MODE value is not demo mode" "$out" "WARNING: DASHBOARD_KEY" match
+out="$(demo_run "$work/mounted" DEMO_MODE=1 TEAM_TOKEN=dummy OIDC_CLIENT_ID=client-1)"
+check "still refuses a partial OIDC setup in demo mode" "$out" "FATAL: OIDC is partially configured" match
+out="$(demo_run "$work/mounted" DEMO_MODE=1 TEAM_TOKEN=dummy "${full_oidc[@]}")"
+quiet "starts demo mode with OIDC too, so visitors can try the provider sign-in" "$out"
+check "says it is serving the demo with OIDC" "$out" "Demo mode" match
+
 exit "$fail"
