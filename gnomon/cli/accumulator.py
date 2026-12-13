@@ -37,6 +37,7 @@ from gnomon.taxonomy import (
     classify_tool, classify_mcp_subcategory, CI_CONTEXT_SUBCATS,
     is_substantive_tool, classify_change_target, is_plan_file_target, SHELL_TOOLS,
     bash_writes_file, bash_runs_tests, bash_runs_knowledge, classify_bash_tool, _extract_clis,
+    mcp_inspects_result,
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
     extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
 )
@@ -768,7 +769,9 @@ class Accumulator:
                     and result_key[1] in self._linked_codex_exec_children):
                 # Same rule as observe(): an error result is sticky, so a later success
                 # for a reused tool id never hides it.
-                if self._tool_result_is_error.get(result_key) is not True:
+                if is_error is None:
+                    self._tool_result_is_error.setdefault(result_key, None)
+                elif self._tool_result_is_error.get(result_key) is not True:
                     self._tool_result_is_error[result_key] = is_error
 
     def record_routing_link(self, ev, dt):
@@ -1139,13 +1142,17 @@ class Accumulator:
                         self._record_claude_agent_result(ev, b, sid)
                         _tuid = b.get("tool_use_id")
                         _is_error = b.get("is_error")
-                        if _tuid and isinstance(_is_error, bool):
+                        # MCP results usually omit is_error on success: record a seen result
+                        # without the flag as None, so a check can tell seen from absent.
+                        if _tuid and (isinstance(_is_error, bool) or _is_error is None):
                             # F7: errors are sticky if a tool_use_id somehow
                             # repeats within the same source/session; the map
                             # remains corpus-lifetime so derive runs after all
                             # files have been observed.
                             _result_key = (self._cur_src, sid, _tuid)
-                            if self._tool_result_is_error.get(_result_key) is not True:
+                            if _is_error is None:
+                                self._tool_result_is_error.setdefault(_result_key, None)
+                            elif self._tool_result_is_error.get(_result_key) is not True:
                                 self._tool_result_is_error[_result_key] = _is_error
                         if b.get("is_error"):
                             self.tool_errors += 1
@@ -1324,6 +1331,8 @@ class Accumulator:
                                 "runs_tests": bool(
                                     name == "Bash"
                                     and bash_runs_tests(_bash_cmd)),
+                                # A browser or simulator tool that read the result back.
+                                "browser_check": mcp_inspects_result(name),
                                 # F7 — needed to resolve this fact's actual
                                 # tool_result (success/error/absent) at derive
                                 # time; see self._tool_result_is_error. Carry
@@ -1951,6 +1960,7 @@ class Accumulator:
                 "eligible_change_sessions": _eligible,
                 "test_covered_change_sessions": _test_covered,
                 "review_covered_change_sessions": _agg["review_covered"],
+                "browser_checked_change_sessions": _agg["browser_checked"],
                 "planned_eligible_sessions": _planned,
                 "evidence_eligible_sessions": _evidence,
                 "orchestratable_sessions": _orchestratable,
@@ -2248,6 +2258,7 @@ class Accumulator:
                 "eligible_change_sessions": _s_eligible,
                 "test_covered_change_sessions": _s_test_covered,
                 "review_covered_change_sessions": _s_agg["review_covered"],
+                "browser_checked_change_sessions": _s_agg["browser_checked"],
                 "planned_eligible_sessions": _s_agg["planned"],
                 "evidence_eligible_sessions": _s_agg["evidence"],
                 "orchestratable_sessions": _s_orchestratable,
@@ -2454,9 +2465,23 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
     # F7: a successful shell-test Bash fact that ran AFTER first_code_write
     # (v18 counted ANY runs_tests fact, regardless of order or outcome).
     ran_test = False
+    browser_checked = False
 
     for index, event in enumerate(events):
         name = str(event.get("name") or "")
+        if (event.get("browser_check") and not browser_checked
+                and first_code_write is not None and index > first_code_write):
+            # A browser or simulator check counts like a test run when its result was seen
+            # and is not an error. MCP results rarely carry an explicit success flag
+            # (recorded as None), so only an error or a missing result fails it.
+            tuid = event.get("tool_use_id")
+            session_key = event.get("_session_key")
+            if (tuid is not None and isinstance(session_key, tuple)
+                    and len(session_key) == 2):
+                result_key = (*session_key, tuid)
+                if (result_key in tool_result_is_error
+                        and tool_result_is_error[result_key] is not True):
+                    browser_checked = True
         if (event.get("runs_tests") and not ran_test
                 and first_code_write is not None and index > first_code_write):
             # Reuse first_code_write (already resolved by the time we reach a
@@ -2469,8 +2494,8 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
             if (tuid is not None and isinstance(session_key, tuple)
                     and len(session_key) == 2):
                 result_key = (*session_key, tuid)
-                if (result_key in tool_result_is_error
-                        and not tool_result_is_error[result_key]):
+                # A shell test reports its outcome: only an explicit success counts.
+                if tool_result_is_error.get(result_key) is False:
                     ran_test = True
         target = _normalized_ordered_target(event)
         is_write = name in _WRITE_TOOLS_V5
@@ -2548,7 +2573,8 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
         "planned_intra": planned_intra,
         "odd_doc_before_first_write": odd_doc_before_first_write,
         "evidence": eligible and evidence_before,
-        "ran_test": ran_test,
+        "ran_test": ran_test or browser_checked,
+        "browser_checked": browser_checked,
         # A review anywhere after the first code write reviewed this session's code. Gating
         # on the LAST write instead made a review that found something score worse than one
         # that found nothing: its fix became the last write and the session went unreviewed.
@@ -2644,6 +2670,7 @@ def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys
     # same eligibility population (no duplicated eligibility logic downstream).
     test_covered = sum(1 for d in derived if d["eligible"] and d.get("ran_test"))
     review_covered = sum(1 for d in derived if d["eligible"] and d.get("reviewed"))
+    browser_checked = sum(1 for d in derived if d["eligible"] and d.get("browser_checked"))
     # Planning practice is scored only for sources that can tell a human root session
     # from a delegated child (PLANNING_SESSION_SCOPE_BY_SOURCE). Eligible change
     # sessions from other sources are disclosed as unmeasured, never counted.
@@ -2669,4 +2696,5 @@ def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys
             "planning_practice": planning_practice,
             "planning_eligible": planning_eligible,
             "planning_unmeasured": planning_unmeasured,
-            "review_covered": review_covered}
+            "review_covered": review_covered,
+            "browser_checked": browser_checked}

@@ -536,6 +536,9 @@ def compute_aq(stats):
         "shell_test_runs": b.get("shell_test_runs", 0),
         "test_covered_change_sessions": _test_covered,
         "review_covered_change_sessions": _review_covered,
+        # Diagnostic: change sessions a browser or simulator check covered (already in
+        # test_covered_change_sessions).
+        "browser_checked_change_sessions": b.get("browser_checked_change_sessions"),
         "eligible_change_sessions": eligible,
         # None whenever the coverage term was NOT scored (ordered facts unmeasured or no
         # eligible change-sessions), so a consumer never reads a ratio off a refused term.

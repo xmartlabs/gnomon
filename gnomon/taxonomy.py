@@ -562,6 +562,25 @@ def bash_runs_tests(cmd):
     return bool(_SHELL_TEST_RE.search(cmd or ""))
 
 
+
+# A browser or simulator tool that looks at the result (Verification evidence). Navigating,
+# clicking or typing changes the page; these read it back.
+_BROWSER_INSPECT_HINTS = ("screenshot", "snapshot", "console", "network", "evaluate",
+                          "page_text", "read_page", "get_text", "elements", "describe",
+                          "dump", "accessibility", "inspect", "assert", "expect", "verify")
+
+
+def mcp_inspects_result(name):
+    """Whether an MCP call is a browser or simulator check: a `browser` server (Chrome,
+    Playwright, a mobile simulator) and a tool name that reads the result."""
+    parts = (name or "").split("__")
+    if len(parts) < 3 or parts[0] != "mcp":
+        return False
+    server, tool = parts[1], parts[-1]
+    if classify_mcp_subcategory(server, tool) != "browser":
+        return False
+    return any(hint in tool.lower() for hint in _BROWSER_INSPECT_HINTS)
+
 _SHELL_KNOWLEDGE_RE = re.compile(
     r'(?:^|[\s;&|(/])('
     r'codegraph\s+(?:explore|search|query)'
