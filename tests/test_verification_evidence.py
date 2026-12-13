@@ -3,7 +3,9 @@ static check (typecheck, lint) that counts half."""
 import unittest
 
 from gnomon.cli.accumulator import Accumulator, aggregate_ordered
-from gnomon.taxonomy import mcp_inspects_result
+from gnomon.scoring.aq import compute_aq
+from gnomon.taxonomy import bash_runs_static_check, bash_runs_tests, mcp_inspects_result
+from tests.test_gnomon import _sample_stats
 from tests.test_accumulator import _fact_event, _facts_for, _tool_result_event
 
 SESSION = ("claude", "s1")
@@ -106,6 +108,74 @@ class BrowserCheckThroughTheAccumulatorTest(unittest.TestCase):
     def test_an_mcp_screenshot_that_errored_does_not(self):
         agg = self._session(True)
         self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
+
+def _bash(order, tool_use_id, **flags):
+    fact = {"name": "Bash", "target": "", "cwd": "/repo", "order": order,
+            "tool_use_id": tool_use_id, "_session_key": SESSION}
+    fact.update(flags)
+    return fact
+
+
+class StaticCheckCommandTest(unittest.TestCase):
+    def test_typecheck_and_lint_commands_are_static_checks(self):
+        for cmd in ("pnpm typecheck", "pnpm type-check", "pnpm run typecheck",
+                    "pnpm --filter web lint", "npm run lint", "yarn lint:fix",
+                    "pnpm check:boundaries", "npx tsc --noEmit", "tsc -b", "vue-tsc --noEmit",
+                    "eslint src", "npx biome check .", "ruff check .", "mypy gnomon",
+                    "pyright", "cargo check", "cargo clippy --all-targets",
+                    "cargo +nightly clippy", "go vet ./...", "golangci-lint run",
+                    "swiftlint", "rubocop", "phpstan analyse"):
+            self.assertTrue(bash_runs_static_check(cmd), cmd)
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_other_commands_are_not_static_checks(self):
+        for cmd in ("pnpm test", "pnpm build", "cat tsconfig.json", "git commit -m lint",
+                    "echo typecheck", "cargo build", "go build ./...", "ruff format .",
+                    "pnpm --filter lint build", "orca orchestration check", "ls eslint.config.js"):
+            self.assertFalse(bash_runs_static_check(cmd), cmd)
+
+
+class StaticCheckCoverageTest(unittest.TestCase):
+    def test_a_passing_static_check_alone_is_a_static_only_session(self):
+        result = aggregate_ordered([_edits() + [_bash(3, "t1", static_check=True)]],
+                                   tool_result_is_error={(*SESSION, "t1"): False})
+        self.assertEqual((result["test_covered"], result["static_only"]), (0, 1))
+
+    def test_a_test_run_in_the_same_session_takes_the_full_credit(self):
+        facts = _edits() + [_bash(3, "t1", static_check=True), _bash(4, "t2", runs_tests=True)]
+        result = aggregate_ordered([facts], tool_result_is_error={
+            (*SESSION, "t1"): False, (*SESSION, "t2"): False})
+        self.assertEqual((result["test_covered"], result["static_only"]), (1, 0))
+
+    def test_a_failed_unflagged_or_early_static_check_does_not_count(self):
+        for facts, flag in (([_bash(3, "t1", static_check=True)], True),
+                            ([_bash(3, "t1", static_check=True)], None),
+                            ([_bash(0.5, "t1", static_check=True)], False)):
+            events = (facts + _edits()) if facts[0]["order"] < 1 else (_edits() + facts)
+            result = aggregate_ordered([events], tool_result_is_error={(*SESSION, "t1"): flag})
+            self.assertEqual(result["static_only"], 0, (facts[0]["order"], flag))
+
+
+class StaticCheckHalfCreditTest(unittest.TestCase):
+    def _verification(self, test_covered, static_only):
+        stats = _sample_stats()
+        b = stats["behavior"]
+        b.update({"eligible_change_sessions": 20, "test_covered_change_sessions": test_covered,
+                  "review_covered_change_sessions": 0, "ordered_facts_state": "measured"})
+        if static_only is not None:
+            b["static_only_change_sessions"] = static_only
+        aq = compute_aq(stats)
+        axis = next(a for p in aq["pillars"] for a in p["axes"] if a["name"] == "Verification")
+        return axis["signals"]
+
+    def test_a_static_only_session_counts_half_a_test_covered_one(self):
+        signals = self._verification(test_covered=4, static_only=6)
+        self.assertAlmostEqual(signals["test_coverage"], (4 + 0.5 * 6) / 20)
+        self.assertEqual(signals["static_only_change_sessions"], 6)
+
+    def test_a_payload_without_the_field_scores_tests_alone(self):
+        signals = self._verification(test_covered=4, static_only=None)
+        self.assertAlmostEqual(signals["test_coverage"], 4 / 20)
 
 if __name__ == "__main__":
     unittest.main()

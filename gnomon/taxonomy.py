@@ -563,6 +563,31 @@ def bash_runs_tests(cmd):
 
 
 
+
+# Static checks: a typecheck or a linter. They prove the code compiles and follows its
+# rules, not that it behaves, so a session verified only this way earns half credit.
+# Package-manager scripts reuse the test regex's flag/filter prefix.
+_PM_PREFIX = (r'(?:npm|yarn|pnpm|bun)(?:\s+(?:(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)'
+              r'(?:=[^\s;&|)]+|\s+[^\s;&|)]+)'
+              r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
+              r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
+              r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?')
+_SHELL_STATIC_CHECK_RE = re.compile(
+    r'(?:^|[\s;&|(/])('
+    + _PM_PREFIX + r'(?:typecheck|type-check|types|tsc|lint|check)(?::[\w-]+)?'
+    r'|tsc|vue-tsc|svelte-check'
+    r'|eslint|oxlint|stylelint|biome\s+(?:check|lint|ci)'
+    r'|ruff\s+check|mypy|pyright|flake8|pylint'
+    r'|cargo(?:\s+(?:\+[^\s;&|)]+|-[-\w]*(?:=[^\s;&|)]+)?))*?\s+(?:check|clippy)'
+    r'|go\s+vet|golangci-lint\s+run|staticcheck'
+    r'|swiftlint|ktlint|rubocop|phpstan|psalm'
+    r')(?=$|[\s;&|)])', re.I)
+
+
+def bash_runs_static_check(cmd):
+    """Whether a shell command runs a typecheck or a linter."""
+    return bool(_SHELL_STATIC_CHECK_RE.search(cmd or ""))
+
 # A browser or simulator tool that looks at the result (Verification evidence). Navigating,
 # clicking or typing changes the page; these read it back.
 _BROWSER_INSPECT_HINTS = ("screenshot", "snapshot", "console", "network", "evaluate",

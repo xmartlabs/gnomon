@@ -112,6 +112,7 @@ class TestScoringInputsBySource(unittest.TestCase):
                  "planning_skill_session_share", "planning_skill_session_coverage",
                  "eligible_change_sessions", "test_covered_change_sessions",
                  "review_covered_change_sessions", "browser_checked_change_sessions",
+                 "static_only_change_sessions",
                  "planned_eligible_sessions",
                  "evidence_eligible_sessions", "orchestratable_sessions",
                  "delegated_orchestratable_sessions", "ordered_facts_state",
