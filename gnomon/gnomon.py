@@ -74,6 +74,9 @@ class Gnomon:
 
     def analyze(self, output_dir=None, **kwargs):
         """Run local analysis and return the generated ``summary.json`` dict."""
+        if local.window_only():
+            raise RuntimeError(f"{local.WINDOW_ONLY_ENV}=1 writes no summary.json; "
+                               "unset it to analyze for an upload")
         argv = list(kwargs.pop("argv", self.sources))
         if "--summary" not in argv:
             argv.append("--summary")
@@ -104,6 +107,7 @@ class Gnomon:
 
     def upload(self, summary, token):
         """Upload a pre-computed summary using this instance's dashboard URL."""
+        local.refuse_upload_in_window_only()
         if not self.dashboard_url:
             raise ValueError("dashboard_url required for upload")
         return _upload_summary(self.dashboard_url, token, summary)

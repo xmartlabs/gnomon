@@ -106,6 +106,23 @@ _TOOLS_DIAG = [
 MONTHLY_SELF_HEAL_MONTHS = 6
 LOW_VOLUME_SESSION_THRESHOLD = 10
 
+# Test mode: GNOMON_WINDOW_ONLY=1 scores the requested window and nothing else. It skips the
+# six trend months and the six-month self-heal window, which together are most of a run's
+# parse time, and leaves the scored window untouched. It writes no summary.json, because the
+# monthly block in it would hold one month where an upload must restate six, and every upload
+# path refuses to run. For tests and local measurement only.
+WINDOW_ONLY_ENV = "GNOMON_WINDOW_ONLY"
+
+
+def window_only():
+    return os.environ.get(WINDOW_ONLY_ENV) == "1"
+
+
+def refuse_upload_in_window_only():
+    if window_only():
+        raise SystemExit(f"{WINDOW_ONLY_ENV}=1 is a test mode that skips the trend and "
+                         "self-heal months, so it cannot upload. Unset it, or run with --local.")
+
 
 def _self_heal_since(since_dt, months=None):
     """Start of the trailing self-heal window, or None when no second accumulator is needed.
@@ -126,7 +143,7 @@ def _self_heal_since(since_dt, months=None):
     attribute -- the obvious way to test or tune the reach -- would silently do nothing.
     """
     if months is None:
-        months = MONTHLY_SELF_HEAL_MONTHS
+        months = 1 if window_only() else MONTHLY_SELF_HEAL_MONTHS
     if since_dt is None or months <= 1:
         return None
     total = since_dt.year * 12 + (since_dt.month - 1) - (months - 1)
@@ -349,7 +366,7 @@ def main(argv=None, output_dir=None):
         trend_end_month = (period.until - timedelta(microseconds=1)).strftime("%Y-%m")
     else:
         trend_end_month = _period.now_local().strftime("%Y-%m")
-    trend_keys = trend_months(trend_end_month)
+    trend_keys = [] if window_only() else trend_months(trend_end_month)
     if period.kind == "current_month":
         trend_keys = [month for month in trend_keys if month != trend_end_month]
     trend_windows = [(month, *month_bounds(month)) for month in trend_keys]
@@ -626,7 +643,9 @@ def main(argv=None, output_dir=None):
     with open(os.path.join(_out_dir, "stats.json"), "w", encoding="utf-8") as f:
         json.dump(stats_for_disk, f, indent=2, default=str)
 
-    if "--summary" in argv:
+    if "--summary" in argv and window_only():
+        print(f"  skipped summary.json ({WINDOW_ONLY_ENV}=1: test mode, nothing to upload)")
+    elif "--summary" in argv:
         _t0_summ = time.monotonic()
         summary = build_summary(stats)
         stats["timing"]["build_summary_s"] = round(time.monotonic() - _t0_summ, 3)

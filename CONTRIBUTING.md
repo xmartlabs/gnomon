@@ -59,6 +59,22 @@ run this test explicitly before opening a PR:
 python3 -m unittest tests.test_documentation_contract -v
 ```
 
+### Faster local runs while testing
+
+A local run also builds six trend months and a six-month self-heal window for the upload,
+so it reads about six months of transcripts even for a one-month window. When you only
+need the scored window (comparing two branches, checking a fix on your own month), set
+`GNOMON_WINDOW_ONLY=1`:
+
+```bash
+GNOMON_WINDOW_ONLY=1 gnomon claude --local --no-open --since=2026-11-01 --until=2026-11-30 --output-dir=out
+```
+
+The scored window (`stats.json`'s behavior, volume and tools, and the AQ computed from
+them) comes out the same. It writes no `summary.json`, and every upload path refuses to
+run while it is set, because the monthly block an upload restates would hold one month
+instead of six. Only the value `1` turns it on.
+
 ## Changing the scoring contract
 
 `SCORE_CONTRACT_ID` lives in `gnomon/scoring/versioning.py` (currently
