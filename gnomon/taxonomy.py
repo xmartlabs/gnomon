@@ -518,9 +518,9 @@ _SHELL_TEST_RE = re.compile(
     # JS/TS
     r'|jest|vitest|mocha|jasmine|ava|playwright\s+test|wtr|web-test-runner|karma'
     # e2e runners: `cypress open` is the interactive app, `detox build` and `maestro studio`
-    # are setup, so only the run subcommands count. A `cypress:<name>` package script
-    # counts unless it is `cypress:open`.
-    r'|cypress(?:\s+run|:(?!open\b)[\w:-]+)|detox\s+test|maestro\s+test'
+    # are setup, so only the run subcommands count, and only the `cypress:<name>` package
+    # scripts that run specs (not `cypress:open`, `:install` or `:verify`).
+    r'|cypress(?:\s+run|:(?:run|ci|headless|test|e2e|component)\b)|detox\s+test|maestro\s+test'
     r'|(?:node|tsx)\s+(?:[^\s;&|)]+\s+)*?--test'                     # node/tsx built-in runner
     # Go / Rust
     # cargo: a toolchain (+nightly) or flags may come first; nextest, insta, llvm-cov and
@@ -607,33 +607,39 @@ _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC_RE = re.compile(
     r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n.*?)?(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
     re.S)
-# A `#` that starts a word outside quotes comments out the rest of its line. Quoted
-# strings and escapes match first, so a `#` inside them, or inside a word, stays.
-_COMMENT_RE = re.compile(r"""('[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?:^|(?<=[\s;&|()]))#[^\n]*""", re.M)
-_SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")", "\n"})
+# Outside quotes, a `#` that starts a word comments out the rest of its line and a
+# newline ends a command. Quoted strings and escapes match first, so a `#` or a newline
+# inside them, or a `#` inside a word, stays; a backslash-newline joins the lines.
+_SHELL_TEXT_RE = re.compile(
+    r"""('[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?:^|(?<=[\s;&|()]))#[^\n]*|\n""", re.M | re.S)
+_SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")"})
 # Flags that only print information: the tool did not check anything.
 _INFO_FLAGS = frozenset({"--init", "--version", "--help", "-h"})
+
+
+def _shell_text_part(match):
+    kept = match.group(1)
+    if kept is not None:
+        return " " if kept == "\\\n" else kept
+    return ";" if match.group(0) == "\n" else ""
 
 
 def _command_segments(cmd):
     """The word lists of each command in a shell line, split on separators outside
     quotes; heredoc bodies and comments are skipped."""
-    text = _COMMENT_RE.sub(lambda m: m.group(1) or "", _HEREDOC_RE.sub(r"\3", cmd or ""))
+    text = _SHELL_TEXT_RE.sub(_shell_text_part, _HEREDOC_RE.sub(r"\3", cmd or ""))
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lexer.commenters = ""
-    lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
-    lexer.wordchars += "\n"
     segment = []
     try:
         for token in lexer:
-            for part in re.split(r"(\n)", token):
-                if part in _SEPARATORS or (part and set(part) <= set(";&|()")):
-                    if segment:
-                        yield segment
-                    segment = []
-                elif part:
-                    segment.append(part)
+            if token in _SEPARATORS or set(token) <= set(";&|()"):
+                if segment:
+                    yield segment
+                segment = []
+            else:
+                segment.append(token)
     except ValueError:
         return
     if segment:

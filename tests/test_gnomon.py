@@ -1974,6 +1974,8 @@ class TestEndToEndRunners(unittest.TestCase):
         from gnomon.taxonomy import bash_runs_tests
         for cmd in ("pnpm e2e:stack up", "pnpm e2e:stack down", "pnpm run e2e:setup",
                     "docker compose -f e2e.yml up", "cypress open", "npm run cypress:open",
+                    "npm run cypress:install", "npm run cypress:verify", "npm run cypress:info",
+                    "pnpm cypress:clean",
                     "detox build -c ios.sim",
                     "maestro studio", "echo e2e", "mytool e2e run"):
             self.assertFalse(bash_runs_tests(cmd), cmd)

@@ -163,6 +163,13 @@ class StaticCheckCommandTest(unittest.TestCase):
         for cmd in ("# eslint .", "echo hi # eslint .", 'git commit -m "#12; eslint ."'):
             self.assertFalse(bash_runs_static_check(cmd), cmd)
 
+    def test_a_newline_inside_quotes_does_not_start_a_command(self):
+        for cmd in ('git commit -m "x\ntsc"', 'git commit -m "fix\n\ncargo check passes"',
+                    "gh pr create --body 'Summary\npnpm typecheck\nmore'"):
+            self.assertFalse(bash_runs_static_check(cmd), cmd)
+        for cmd in ('git commit -m "a\nb"\npnpm lint', "eslint \\\n  src"):
+            self.assertTrue(bash_runs_static_check(cmd), cmd)
+
     def test_a_heredoc_drops_only_its_body(self):
         for cmd in ('grep x <<< "foo"\npnpm lint', "echo $((1 << 3))\npnpm lint",
                     "cat <<EOF | mypy -\nx = 1\nEOF", "cat <<-EOF\n\teslint .\n\tEOF\npnpm lint"):
