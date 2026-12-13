@@ -134,7 +134,10 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "sudo -n ruff check .", "time -p mypy .", "xargs -n 1 eslint",
                     "sudo -u ci eslint src", "bunx -p typescript tsc",
                     "yarn dlx -p typescript tsc", "pnpm dlx --package typescript tsc",
-                    "env -u FOO eslint src", "time -o out.txt mypy .", "xargs -I {} eslint {}"):
+                    "env -u FOO eslint src", "time -o out.txt mypy .", "xargs -I {} eslint {}",
+                    "pnpm eslint .", "yarn tsc --noEmit", "bun eslint src",
+                    "eslint --fix src", "ruff check --fix .", "mypy -v gnomon",
+                    "cd web\npnpm lint", "git add -A && eslint src"):
             self.assertTrue(bash_runs_static_check(cmd), cmd)
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
@@ -145,7 +148,11 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "npm install -D eslint", "pip install mypy", "which tsc",
                     "brew install swiftlint", "uv add pyright", "git log --grep=eslint",
                     "sudo rm -rf build", "xargs rm", "uvx cowsay hi", "pipx run black .",
-                    "npm exec -- prettier --write .", "time -p pnpm build", "nice -n 10 make"):
+                    "npm exec -- prettier --write .", "time -p pnpm build", "nice -n 10 make",
+                    "command -v eslint", "command -V tsc", "tsc --init", "eslint --version", "tsc --help",
+                    "mypy --help", 'git commit -m "fix; eslint ."',
+                    "cat <<'EOF' > notes.md\nrun eslint .\neslint .\nEOF",
+                    'echo "a | tsc"'):
             self.assertFalse(bash_runs_static_check(cmd), cmd)
 
 

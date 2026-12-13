@@ -600,7 +600,35 @@ _LAUNCHER_VALUE_FLAGS = {
     "xargs": {"-I", "-n", "-P", "-L", "-d"}, "time": {"-o", "-f"},
 }
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_SEGMENT_SPLIT_RE = re.compile(r"[\n;|()]+|&&|(?<![>&])&(?![>&])")
+# A heredoc body is data, not commands: `cat <<EOF ... EOF` drops from the scan.
+_HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?(?:\n\2\b|\Z)", re.S)
+_SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")", "\n"})
+# Flags that only print information: the tool did not check anything.
+_INFO_FLAGS = frozenset({"--init", "--version", "--help", "-h"})
+
+
+def _command_segments(cmd):
+    """The word lists of each command in a shell line, split on separators outside
+    quotes; heredoc bodies are skipped."""
+    text = _HEREDOC_RE.sub("", cmd or "")
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.wordchars += "\n"
+    segment = []
+    try:
+        for token in lexer:
+            for part in re.split(r"(\n)", token):
+                if part in _SEPARATORS or (part and set(part) <= set(";&|()")):
+                    if segment:
+                        yield segment
+                    segment = []
+                elif part:
+                    segment.append(part)
+    except ValueError:
+        return
+    if segment:
+        yield segment
 
 
 def _skip_launcher_args(words, launcher):
@@ -620,20 +648,20 @@ def _skip_launcher_args(words, launcher):
 
 
 def _is_static_command(words):
+    if any(word in _INFO_FLAGS for word in words[1:]):
+        return False
     joined = " ".join(words)
     if _PM_STATIC_SCRIPT_RE.match(joined) or _CARGO_STATIC_RE.match(joined):
         return True
     head = os.path.basename(words[0])
+    if head in ("pnpm", "yarn", "bun") and len(words) > 1:
+        head, words = words[1], words[1:]   # a package manager running a local binary
     if head in _STATIC_TOOLS:
         return True
     return len(words) > 1 and words[1] in _STATIC_SUBCOMMANDS.get(head, ())
 
 
-def _static_check_segment(segment):
-    try:
-        words = shlex.split(segment)
-    except ValueError:
-        words = segment.split()
+def _static_check_segment(words):
     while words and _ASSIGNMENT_RE.match(words[0]):
         words = words[1:]
     # Check the command at every level, then peel one launcher and look again.
@@ -641,6 +669,8 @@ def _static_check_segment(segment):
         if _is_static_command(words):
             return True
         name = os.path.basename(words[0])
+        if name == "command" and len(words) > 1 and words[1] in ("-v", "-V"):
+            return False   # `command -v eslint` looks the tool up, like `which`
         launcher = _LAUNCHERS.get(name)
         if launcher == 1:
             words = _skip_launcher_args(words[1:], name)
@@ -654,7 +684,7 @@ def _static_check_segment(segment):
 def bash_runs_static_check(cmd):
     """Whether a shell command runs a typecheck or a linter. The tool must be the command a
     segment runs, directly or through a launcher: installing it or looking it up is not."""
-    return any(_static_check_segment(seg) for seg in _SEGMENT_SPLIT_RE.split(cmd or ""))
+    return any(_static_check_segment(words) for words in _command_segments(cmd))
 
 # A browser or simulator tool that looks at the result (Verification evidence). Navigating,
 # clicking or typing changes the page; these read it back.
