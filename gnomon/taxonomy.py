@@ -1,5 +1,6 @@
 import os
 import re
+import shlex
 
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
@@ -572,21 +573,58 @@ _PM_PREFIX = (r'(?:npm|yarn|pnpm|bun)(?:\s+(?:(?:--filter|-F|-C|--dir|--prefix|-
               r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
               r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
               r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?')
-_SHELL_STATIC_CHECK_RE = re.compile(
-    r'(?:^|[\s;&|(/])('
-    + _PM_PREFIX + r'(?:typecheck|type-check|types|tsc|lint|check)(?::[\w-]+)?'
-    r'|tsc|vue-tsc|svelte-check'
-    r'|eslint|oxlint|stylelint|biome\s+(?:check|lint|ci)'
-    r'|ruff\s+check|mypy|pyright|flake8|pylint'
-    r'|cargo(?:\s+(?:\+[^\s;&|)]+|-[-\w]*(?:=[^\s;&|)]+)?))*?\s+(?:check|clippy)'
-    r'|go\s+vet|golangci-lint\s+run|staticcheck'
-    r'|swiftlint|ktlint|rubocop|phpstan|psalm'
-    r')(?=$|[\s;&|)])', re.I)
+_PM_STATIC_SCRIPT_RE = re.compile(
+    r'^' + _PM_PREFIX + r'(?:typecheck|type-check|types|tsc|lint|check)(?::[\w-]+)?(?=$|\s)', re.I)
+_CARGO_STATIC_RE = re.compile(
+    r'^cargo(?:\s+(?:\+\S+|-[-\w]*(?:=\S+)?))*?\s+(?:check|clippy)(?=$|\s)', re.I)
+_STATIC_TOOLS = frozenset({
+    "tsc", "vue-tsc", "svelte-check", "eslint", "oxlint", "stylelint", "mypy", "pyright",
+    "flake8", "pylint", "staticcheck", "swiftlint", "ktlint", "rubocop", "phpstan", "psalm",
+})
+# Tools that are a static check only with this subcommand.
+_STATIC_SUBCOMMANDS = {"biome": {"check", "lint", "ci"}, "ruff": {"check"}, "go": {"vet"},
+                       "golangci-lint": {"run"}}
+# Launchers that run the next word as the command (`npx eslint`, `uv run mypy`).
+_LAUNCHERS = {"npx": 1, "pnpx": 1, "bunx": 1, "time": 1, "command": 1, "env": 1, "nice": 1,
+              "pnpm": ("exec", "dlx"), "yarn": ("exec", "dlx"), "bun": ("x",), "uv": ("run",),
+              "poetry": ("run",), "pipenv": ("run",), "pdm": ("run",), "hatch": ("run",),
+              "bundle": ("exec",), "python": ("-m",), "python3": ("-m",)}
+_SEGMENT_SPLIT_RE = re.compile(r"[\n;|()]+|&&|(?<![>&])&(?![>&])")
+
+
+def _static_check_segment(segment):
+    try:
+        words = shlex.split(segment)
+    except ValueError:
+        words = segment.split()
+    while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+        words = words[1:]
+    if not words:
+        return False
+    if _PM_STATIC_SCRIPT_RE.match(" ".join(words)) or _CARGO_STATIC_RE.match(" ".join(words)):
+        return True
+    while words:
+        launcher = _LAUNCHERS.get(os.path.basename(words[0]))
+        if launcher == 1:
+            words = words[1:]
+        elif launcher and len(words) > 1 and words[1] in launcher:
+            words = words[2:]
+        else:
+            break
+        while words and words[0].startswith("-"):
+            words = words[1:]   # launcher flags such as `npx --yes`
+    if not words:
+        return False
+    head = os.path.basename(words[0])
+    if head in _STATIC_TOOLS:
+        return True
+    return len(words) > 1 and words[1] in _STATIC_SUBCOMMANDS.get(head, ())
 
 
 def bash_runs_static_check(cmd):
-    """Whether a shell command runs a typecheck or a linter."""
-    return bool(_SHELL_STATIC_CHECK_RE.search(cmd or ""))
+    """Whether a shell command runs a typecheck or a linter. The tool must be the command a
+    segment runs, directly or through a launcher: installing it or looking it up is not."""
+    return any(_static_check_segment(seg) for seg in _SEGMENT_SPLIT_RE.split(cmd or ""))
 
 # A browser or simulator tool that looks at the result (Verification evidence). Navigating,
 # clicking or typing changes the page; these read it back.

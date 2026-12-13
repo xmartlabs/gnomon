@@ -124,14 +124,19 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "eslint src", "npx biome check .", "ruff check .", "mypy gnomon",
                     "pyright", "cargo check", "cargo clippy --all-targets",
                     "cargo +nightly clippy", "go vet ./...", "golangci-lint run",
-                    "swiftlint", "rubocop", "phpstan analyse"):
+                    "swiftlint", "rubocop", "phpstan analyse", "npx eslint src", "uv run mypy gnomon",
+                    "python -m mypy gnomon", "./node_modules/.bin/eslint .",
+                    "pnpm exec tsc --noEmit", "bundle exec rubocop", "FORCE_COLOR=0 eslint src",
+                    "cd web && pnpm lint"):
             self.assertTrue(bash_runs_static_check(cmd), cmd)
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
     def test_other_commands_are_not_static_checks(self):
         for cmd in ("pnpm test", "pnpm build", "cat tsconfig.json", "git commit -m lint",
                     "echo typecheck", "cargo build", "go build ./...", "ruff format .",
-                    "pnpm --filter lint build", "orca orchestration check", "ls eslint.config.js"):
+                    "pnpm --filter lint build", "orca orchestration check", "ls eslint.config.js",
+                    "npm install -D eslint", "pip install mypy", "which tsc",
+                    "brew install swiftlint", "uv add pyright", "git log --grep=eslint"):
             self.assertFalse(bash_runs_static_check(cmd), cmd)
 
 
@@ -176,6 +181,28 @@ class StaticCheckHalfCreditTest(unittest.TestCase):
     def test_a_payload_without_the_field_scores_tests_alone(self):
         signals = self._verification(test_covered=4, static_only=None)
         self.assertAlmostEqual(signals["test_coverage"], 4 / 20)
+
+
+class StaticCheckThroughTheAccumulatorTest(unittest.TestCase):
+    def _session(self, command, is_error):
+        acc = Accumulator()
+        acc.begin_file("claude", "f.jsonl")
+        for i, path in enumerate(("src/a.ts", "src/b.ts")):
+            acc.observe(_fact_event("s1", "2026-01-01T00:00:0%dZ" % i, "Write",
+                                    {"file_path": path, "content": "x\n"}), None, None)
+        acc.observe(_fact_event("s1", "2026-01-01T00:00:02Z", "Bash", {"command": command},
+                                tool_use_id="tc"), None, None)
+        acc.observe(_tool_result_event("s1", "2026-01-01T00:00:03Z", "tc", is_error=is_error),
+                    None, None)
+        return aggregate_ordered([_facts_for(acc, "claude", "s1")], acc._tool_result_is_error)
+
+    def test_an_observed_passing_typecheck_is_a_static_only_session(self):
+        agg = self._session("pnpm typecheck", False)
+        self.assertEqual((agg["eligible"], agg["test_covered"], agg["static_only"]), (1, 0, 1))
+
+    def test_a_failing_typecheck_or_an_install_earns_nothing(self):
+        self.assertEqual(self._session("pnpm typecheck", True)["static_only"], 0)
+        self.assertEqual(self._session("npm install -D eslint", False)["static_only"], 0)
 
 if __name__ == "__main__":
     unittest.main()
