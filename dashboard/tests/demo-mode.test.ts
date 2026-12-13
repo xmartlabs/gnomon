@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -88,12 +90,17 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     delete process.env.DEMO_MODE;
   });
 
-  const signIn = async (email: string, cookie?: string) => {
+  // The /cli-auth form posts from this site, so the browser says same-origin.
+  const signIn = async (email: string, cookie?: string, site = "same-origin") => {
     const { POST: cliAuth } = await import("@/app/api/cli-auth/route");
     return cliAuth(
       new Request("http://demo.example.com/api/cli-auth", {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", ...(cookie ? { cookie } : {}) },
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "sec-fetch-site": site,
+          ...(cookie ? { cookie } : {}),
+        },
         body: new URLSearchParams({ team_token: process.env.TEAM_TOKEN!, name: "Visitor", email, redirect_uri: CB, count: "1" }).toString(),
       })
     );
@@ -156,6 +163,33 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     await upload(tokenFrom(res));
     expect(await emailsSeenBy("../demo")).not.toContain("visitor@gmail.com");
     expect(await emailsSeenBy("../demo")).toContain("ada@example.com");
+  });
+
+  it("refuses a sign-in posted from another site, leaving the browser's visitor alone", async () => {
+    const mine = visitorCookie(await signIn("visitor@gmail.com"))!;
+    const res = await signIn("visitor@gmail.com", undefined, "cross-site");
+    expect(res.status).toBe(403);
+    expect(visitorCookie(res)).toBeNull();
+    expect(res.headers.get("location")).toBeNull();
+    expect(mine).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("creates no database for a visitor cookie it never issued", async () => {
+    const stranger = crypto.randomUUID();
+    expect(await emailsSeenBy(stranger)).toContain("ada@example.com");
+    const dir = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors");
+    expect(fs.existsSync(path.join(dir, `${stranger}.db`))).toBe(false);
+  });
+
+  it("keeps a visitor's database usable for a request still holding it when many others sign in", async () => {
+    const first = await signIn("visitor@gmail.com");
+    await upload(tokenFrom(first));
+    cookieJar.gnomon_demo_visitor = visitorCookie(first)!;
+    const { requestDb } = await import("@/lib/viewer");
+    const { latestUploads } = await import("@/lib/db");
+    const held = await requestDb();
+    for (let i = 0; i < 70; i++) await signIn(`v${i}@gmail.com`);
+    expect(latestUploads(held).map((u) => u.email)).toContain("visitor@gmail.com");
   });
 
   it("refuses an upload token without a visitor", async () => {

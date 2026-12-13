@@ -40,7 +40,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    const { reportUrl, stored } = ingestSummary(getDb(claims.visitor), claims.personId, body, raw);
+    const { reportUrl, stored } = ingestSummary(getDb(claims.visitor, { create: true }), claims.personId, body, raw);
     if (!stored) {
       console.info(`[ingest] kept stored month for person ${claims.personId} — upload was less complete`);
     }

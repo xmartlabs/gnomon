@@ -33,7 +33,7 @@ export async function backToCli(
 export async function cliTokens(identity: { email: string; name: string }, count: number, visitor?: string) {
   // In demo mode the person lives in the visitor's own database, and the
   // tokens carry the visitor so the upload lands there too.
-  const db = getDb(visitor);
+  const db = getDb(visitor, { create: true });
   const person = upsertPerson(db, identity.email, identity.name);
   return {
     tokens: await issueTokens(person, count, visitor),

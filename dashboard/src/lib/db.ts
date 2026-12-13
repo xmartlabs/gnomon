@@ -39,6 +39,8 @@ let _demoMonths = new WeakMap<Db, string>();
 /** Open visitor databases, oldest first, closed past VISITOR_DBS_OPEN. */
 const _visitorDbs = new Map<string, Db>();
 const VISITOR_DBS_OPEN = 64;
+/** How long an evicted handle stays open for the requests still holding it. */
+const EVICTED_CLOSE_DELAY_MS = 60_000;
 
 function dbFile(): string {
   const custom = process.env.GNOMON_DB_PATH;
@@ -52,11 +54,16 @@ function dbFile(): string {
  * The database for this request. In demo mode a valid visitor id opens that
  * visitor's own copy (the fictional team plus their uploads); without one,
  * demo.db, the fictional team alone. Outside demo mode the visitor is ignored.
+ *
+ * Only `create` makes a visitor's file: the sign-in and the upload pass it,
+ * for an id the server issued. Pages read a cookie anyone can set, so an id
+ * with no file there reads demo.db and leaves nothing on disk.
  */
-export function getDb(visitor?: string | null): Db {
+export function getDb(visitor?: string | null, { create = false }: { create?: boolean } = {}): Db {
   if (demoMode()) {
     const id = visitorId(visitor);
-    if (id) return visitorDb(id);
+    const db = id ? visitorDb(id, create) : null;
+    if (db) return db;
   }
   if (!_db) {
     const db = new Database(dbFile());
@@ -72,14 +79,16 @@ function keepDemoTeamCurrent(db: Db): void {
   if (_demoMonths.get(db) !== month) ensureDemoTeam(db, month);
 }
 
-function visitorDb(id: string): Db {
+function visitorDb(id: string, create: boolean): Db | null {
   let db = _visitorDbs.get(id);
   if (db) {
     _visitorDbs.delete(id); // re-insert below: most recently used last
   } else {
     const dir = path.join(path.dirname(dbFile()), "demo-visitors");
+    const file = path.join(dir, `${id}.db`);
+    if (!create && !fs.existsSync(file)) return null;
     fs.mkdirSync(dir, { recursive: true });
-    const opened = new Database(path.join(dir, `${id}.db`));
+    const opened = new Database(file);
     initSchema(opened);
     db = opened;
   }
@@ -87,7 +96,9 @@ function visitorDb(id: string): Db {
   if (_visitorDbs.size > VISITOR_DBS_OPEN) {
     const [oldest, handle] = _visitorDbs.entries().next().value!;
     _visitorDbs.delete(oldest);
-    handle.close();
+    // A page that already holds this handle may still be rendering across an
+    // await, so it closes later instead of under that request.
+    setTimeout(() => handle.close(), EVICTED_CLOSE_DELAY_MS).unref();
   }
   keepDemoTeamCurrent(db);
   return db;

@@ -6,6 +6,7 @@ import { OIDC_FLOW_COOKIE, OIDC_FLOW_MAX_AGE_S, OIDC_FLOW_PATH, startSignIn } fr
 import { allowsAnyDomain, isCompanyAddress, isPlainEmail, oidcState } from "@/lib/oidc-config";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
 import { requestIsHttps } from "@/lib/public-origin";
+import { fromThisSite } from "@/lib/same-site";
 import { cliAuthErrorMessage } from "@/lib/session";
 
 /**
@@ -144,6 +145,11 @@ export async function POST(req: Request): Promise<Response> {
 
   if (wantsJson) return NextResponse.json(await cliTokens({ email, name }, count));
   if (!demoMode()) return backToCli(redirectUri, { email, name }, count);
+
+  // The visitor cookie is what keeps a browser's uploads visible to it. A form
+  // posted from another site arrives without it (SameSite=Lax), so answering
+  // would hand that browser a new visitor and hide what it uploaded.
+  if (!fromThisSite(req)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   // Keep the visitor this browser already has, so a second upload joins the
   // first; otherwise start a new one.
