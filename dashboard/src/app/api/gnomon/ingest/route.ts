@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { openVisitorDb, visitorsFull } from "@/lib/demo-db";
+import { noteVisitorWrite, openVisitorDb, visitorsFull } from "@/lib/demo-db";
 import { demoMode } from "@/lib/demo";
 import { ingestSummary, IngestError } from "@/lib/ingest";
 
@@ -48,6 +48,7 @@ export async function POST(req: Request): Promise<Response> {
 
   try {
     const { reportUrl, stored } = ingestSummary(visitorDb ?? getDb(), claims.personId, body, raw);
+    if (visitorDb && stored) noteVisitorWrite(Buffer.byteLength(raw, "utf8"));
     if (!stored) {
       console.info(`[ingest] kept stored month for person ${claims.personId} — upload was less complete`);
     }

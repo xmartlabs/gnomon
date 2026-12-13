@@ -148,6 +148,7 @@ const CLI_AUTH_ERRORS = new Map([
   ["company", "That email is on your company's domain: use the sign-in button instead."],
   ["demo-busy", "Too many new visitors right now: try again in a minute."],
   ["demo-full", "This demo is full and takes no new visitors for now."],
+  ["demo-email", "That email belongs to the demo's fictional team: use your own."],
   ...OIDC_ERRORS,
 ]);
 

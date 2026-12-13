@@ -18,6 +18,16 @@ const PEOPLE = [
   { email: "iris@example.com", name: "Iris Watson", scale: 0.3, top: "Breadth", aq: { [-2]: 20, [-1]: 30, 0: 46 } },
 ];
 
+/**
+ * Whether an address belongs to the fictional team. A visitor signing in with
+ * one would share that person's row in their own copy and see the demo's
+ * monthly reseed wipe their upload, so the demo turns those addresses away.
+ */
+export function isDemoTeamEmail(email: string): boolean {
+  const norm = email.toLowerCase().trim();
+  return PEOPLE.some((p) => p.email === norm);
+}
+
 // Same shape compute_aq writes: a pillar's weight is its share of AQ, each
 // pillar's axes split 100 points by their own (effective) weights, an axis
 // scores weight x normalized, and the pillar score (0-100) is the sum of its

@@ -59,6 +59,13 @@ describe("DEMO_MODE=1: open, read-only pages", () => {
     expect(html).toContain('href="https://xmartlabs.github.io/gnomon/teams/dashboard/"');
     expect(html).not.toContain("Sign out");
   });
+
+  it("offers the upload button and its dialog to a visitor without a session", async () => {
+    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+    expect(html).toContain("Upload metrics");
+    expect(html).toContain('id="upload-metrics-dialog"');
+    expect(html).toContain("http://demo.example.com");
+  });
 });
 
 describe("DEMO_MODE unset: pages stay closed", () => {
@@ -77,6 +84,11 @@ describe("DEMO_MODE unset: pages stay closed", () => {
     const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
     expect(html).not.toContain("fictional team");
   });
+
+  it("offers no upload button without a session", async () => {
+    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+    expect(html).not.toContain("Upload metrics");
+  });
 });
 
 describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to their browser", () => {
@@ -91,7 +103,7 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
   });
 
   // The /cli-auth form posts from this site, so the browser says same-origin.
-  const signIn = async (email: string, cookie?: string, site = "same-origin") => {
+  const signIn = async (email: string, cookie?: string, site = "same-origin", teamToken = process.env.TEAM_TOKEN!) => {
     const { POST: cliAuth } = await import("@/app/api/cli-auth/route");
     return cliAuth(
       new Request("http://demo.example.com/api/cli-auth", {
@@ -101,7 +113,7 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
           "sec-fetch-site": site,
           ...(cookie ? { cookie } : {}),
         },
-        body: new URLSearchParams({ team_token: process.env.TEAM_TOKEN!, name: "Visitor", email, redirect_uri: CB, count: "1" }).toString(),
+        body: new URLSearchParams({ team_token: teamToken, name: "Visitor", email, redirect_uri: CB, count: "1" }).toString(),
       })
     );
   };
@@ -242,6 +254,105 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
       expect((await up.json()).error).toMatch(/demo is full/);
     } finally {
       delete process.env.DEMO_MAX_VISITOR_MB;
+    }
+  });
+
+  it("turns away an address of the fictional team, so a visitor can't merge into or overwrite it", async () => {
+    const res = await signIn(" Ada@Example.com ");
+    expect(visitorCookie(res)).toBeNull();
+    expect(new URL(res.headers.get("location")!, "http://demo.example.com").searchParams.get("error")).toBe("demo-email");
+    const { cliAuthErrorMessage } = await import("@/lib/session");
+    expect(cliAuthErrorMessage("demo-email")).toMatch(/fictional team/);
+  });
+
+  it("starts a visitor under an id it makes up, never one the browser chose", async () => {
+    const chosen = "11111111-2222-4333-8444-555555555555";
+    const res = await signIn("visitor@gmail.com", `gnomon_demo_visitor=${chosen}`);
+    const visitor = visitorCookie(res);
+    expect(visitor).toMatch(/^[0-9a-f-]{36}$/);
+    expect(visitor).not.toBe(chosen);
+    expect(fs.existsSync(path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors", `${chosen}.db`))).toBe(false);
+  });
+
+  it("never locks visitors out over mistyped tokens: the token is public, and they share one bucket", async () => {
+    const { _resetRateLimitForTests } = await import("@/lib/rate-limit");
+    _resetRateLimitForTests();
+    for (let i = 0; i < 10; i++) {
+      const wrong = await signIn("prankster@gmail.com", undefined, "same-origin", "wrong");
+      expect(new URL(wrong.headers.get("location")!, "http://demo.example.com").searchParams.get("error")).toBe("token");
+    }
+    const res = await signIn("visitor@gmail.com");
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location")!).origin).toBe("http://127.0.0.1:8799");
+  });
+
+  it("counts each upload against the budget at once, not when the cached total next expires", async () => {
+    const token = tokenFrom(await signIn("visitor@gmail.com"));
+    const dir = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors");
+    const onDisk = fs.readdirSync(dir).reduce((sum, name) => sum + fs.statSync(path.join(dir, name)).size, 0);
+    const { makeSummary } = await import("./fixtures/summary");
+    const payload = Buffer.byteLength(JSON.stringify(makeSummary()));
+    // Room for half an upload: the first fits, the second, a moment later, must not.
+    process.env.DEMO_MAX_VISITOR_MB = String((onDisk + payload / 2) / (1024 * 1024));
+    try {
+      expect((await upload(token)).status).toBe(200);
+      expect((await upload(token)).status).toBe(507);
+    } finally {
+      delete process.env.DEMO_MAX_VISITOR_MB;
+    }
+  });
+
+  it("deletes a visitor's database unused for 30 days, keeping recent ones and ones still open", async () => {
+    const { _resetDemoDbForTests } = await import("@/lib/demo-db");
+    const dir = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors");
+    const filesOf = (id: string) => fs.readdirSync(dir).filter((name) => name.startsWith(id));
+    const age = (id: string, days: number) => {
+      const when = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      for (const name of filesOf(id)) fs.utimesSync(path.join(dir, name), when, when);
+    };
+    const stale = visitorCookie(await signIn("stale@gmail.com"))!;
+    const recent = visitorCookie(await signIn("recent@gmail.com"))!;
+    _resetDemoDbForTests(); // close both, as after a quiet month
+    age(stale, 31);
+    age(recent, 29);
+    fs.writeFileSync(path.join(dir, `${stale}.db-wal`), ""); // its journal goes too
+    age(stale, 31);
+    const open = visitorCookie(await signIn("open@gmail.com"))!;
+    age(open, 31); // old on disk, but in use right now
+
+    expect(visitorCookie(await signIn("next@gmail.com"))).not.toBeNull(); // measures, and sweeps
+    expect(filesOf(stale)).toEqual([]);
+    expect(filesOf(recent)).not.toEqual([]);
+    expect(filesOf(open)).not.toEqual([]);
+  });
+
+  it("counts a visit as use, so a visitor who comes back keeps their uploads", async () => {
+    const { _resetDemoDbForTests } = await import("@/lib/demo-db");
+    const res = await signIn("visitor@gmail.com");
+    const visitor = visitorCookie(res)!;
+    expect((await upload(tokenFrom(res))).status).toBe(200);
+    _resetDemoDbForTests();
+    const file = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors", `${visitor}.db`);
+    const old = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(file, old, old);
+    expect(await emailsSeenBy(visitor)).toContain("visitor@gmail.com");
+    expect(Date.now() - fs.statSync(file).mtimeMs).toBeLessThan(60_000);
+  });
+
+  it("warns once a day, not on every request, when it can't mark a database as used", async () => {
+    const visitor = visitorCookie(await signIn("visitor@gmail.com"))!;
+    const { _resetDemoDbForTests } = await import("@/lib/demo-db");
+    _resetDemoDbForTests();
+    const utimes = vi.spyOn(fs, "utimesSync").mockImplementation(() => {
+      throw new Error("EROFS: read-only file system");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 3; i++) await emailsSeenBy(visitor);
+      expect(warn.mock.calls.filter(([msg]) => String(msg).includes("could not mark")).length).toBe(1);
+    } finally {
+      utimes.mockRestore();
+      warn.mockRestore();
     }
   });
 

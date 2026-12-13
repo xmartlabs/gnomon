@@ -79,9 +79,20 @@ export function visitorsFull(): boolean {
   return visitorBytes(Date.now()) >= budget;
 }
 
+/** A visitor's database file, or the journal SQLite keeps beside it. */
+const VISITOR_FILE = /^([0-9a-f-]{36})\.db(?:-wal|-shm|-journal)?$/;
+/** A visitor's database nobody opened for this long is deleted at the next measurement. */
+const UNUSED_FOR_MS = 30 * 24 * 60 * 60 * 1000;
+/** How often a database in use has its modification time moved, as its last use. */
+const TOUCH_EVERY_MS = 24 * 60 * 60 * 1000;
+/** When each open visitor database last had its modification time moved. */
+const _touched = new Map<string, number>();
+
 /**
  * Walking the directory costs one stat per file, so uploads and sign-ins share
- * one measurement for a few seconds instead of each paying for it.
+ * one measurement for a few seconds instead of each paying for it. The same
+ * walk deletes the databases nobody used for UNUSED_FOR_MS, so a demo that
+ * filled up takes visitors again once the old ones go.
  */
 function visitorBytes(now: number): number {
   if (_usage && now - _usage.at < USAGE_TTL_MS) return _usage.bytes;
@@ -92,15 +103,65 @@ function visitorBytes(now: number): number {
   } catch {
     // no visitor yet
   }
+  const visitors = new Map<string, { names: string[]; bytes: number; lastUsed: number }>();
   for (const name of names) {
+    let stat: fs.Stats;
     try {
-      bytes += fs.statSync(path.join(visitorDir(), name)).size;
+      stat = fs.statSync(path.join(visitorDir(), name));
     } catch {
-      // removed meanwhile
+      continue; // removed meanwhile
     }
+    const id = VISITOR_FILE.exec(name)?.[1];
+    if (!id) {
+      bytes += stat.size;
+      continue;
+    }
+    const files = visitors.get(id) ?? { names: [], bytes: 0, lastUsed: 0 };
+    files.names.push(name);
+    files.bytes += stat.size;
+    files.lastUsed = Math.max(files.lastUsed, stat.mtimeMs);
+    visitors.set(id, files);
+  }
+  for (const [id, files] of visitors) {
+    if (now - files.lastUsed > UNUSED_FOR_MS && !isOpen(id)) {
+      try {
+        for (const name of files.names) fs.rmSync(path.join(visitorDir(), name), { force: true });
+        console.info(`[demo] deleted a visitor database unused for ${UNUSED_FOR_MS / 86_400_000} days`);
+        continue;
+      } catch (err) {
+        console.warn(`[demo] could not delete an unused visitor database: ${(err as Error).message}`);
+      }
+    }
+    bytes += files.bytes;
   }
   _usage = { bytes, at: now };
   return bytes;
+}
+
+/** Whether a request may still hold this visitor's database, pooled or waiting to close. */
+function isOpen(id: string): boolean {
+  const file = visitorFile(id);
+  return _visitorDbs.has(id) || _evicted.some((handle) => handle.open && handle.name === file);
+}
+
+/** Moves the database's modification time to now, at most once per TOUCH_EVERY_MS while it stays open. */
+function touch(id: string): void {
+  const now = Date.now();
+  if (now - (_touched.get(id) ?? 0) < TOUCH_EVERY_MS) return;
+  _touched.set(id, now); // a failure too: retry and warn once a day, not on every request
+  try {
+    fs.utimesSync(visitorFile(id), new Date(now), new Date(now));
+  } catch (err) {
+    console.warn(`[demo] could not mark a visitor database as used: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * Adds a write that just landed to the cached total, so uploads made before
+ * the next measurement can't run past the budget on a stale count.
+ */
+export function noteVisitorWrite(bytes: number): void {
+  if (_usage) _usage.bytes += bytes;
 }
 
 /**
@@ -140,16 +201,20 @@ function visitorDb(id: string, create: boolean): Db | null {
     _visitorDbs.delete(id); // re-insert below: most recently used last
   } else {
     const file = visitorFile(id);
-    if (!create && !fs.existsSync(file)) return null;
+    const exists = fs.existsSync(file);
+    if (!create && !exists) return null;
     fs.mkdirSync(visitorDir(), { recursive: true });
     const opened = new Database(file);
     initSchema(opened);
     db = opened;
+    if (!exists) _usage = null; // a new file: measure again rather than guess its size
   }
   _visitorDbs.set(id, db);
+  touch(id);
   if (_visitorDbs.size > VISITOR_DBS_OPEN) {
     const [oldest, handle] = _visitorDbs.entries().next().value!;
     _visitorDbs.delete(oldest);
+    _touched.delete(oldest); // reopening touches it again
     // A page that already holds this handle may still be rendering across an
     // await, so it closes later instead of under that request.
     _evicted.push(handle);
@@ -205,5 +270,6 @@ export function _resetDemoDbForTests(): void {
   _usage = null;
   for (const handle of _visitorDbs.values()) handle.close();
   _visitorDbs.clear();
+  _touched.clear();
   for (const handle of [..._evicted]) closeEvicted(handle);
 }
