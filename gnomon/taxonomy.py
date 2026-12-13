@@ -584,12 +584,42 @@ _STATIC_TOOLS = frozenset({
 # Tools that are a static check only with this subcommand.
 _STATIC_SUBCOMMANDS = {"biome": {"check", "lint", "ci"}, "ruff": {"check"}, "go": {"vet"},
                        "golangci-lint": {"run"}}
-# Launchers that run the next word as the command (`npx eslint`, `uv run mypy`).
-_LAUNCHERS = {"npx": 1, "pnpx": 1, "bunx": 1, "time": 1, "command": 1, "env": 1, "nice": 1,
-              "pnpm": ("exec", "dlx"), "yarn": ("exec", "dlx"), "bun": ("x",), "uv": ("run",),
-              "poetry": ("run",), "pipenv": ("run",), "pdm": ("run",), "hatch": ("run",),
-              "bundle": ("exec",), "python": ("-m",), "python3": ("-m",)}
+# Launchers that run the rest of the line as the command (`npx eslint`, `uv run mypy`,
+# `time pnpm typecheck`). A value is the subcommand that must follow; 1 means none.
+_LAUNCHERS = {"npx": 1, "pnpx": 1, "bunx": 1, "uvx": 1, "time": 1, "command": 1, "env": 1, "nice": 1,
+              "sudo": 1, "xargs": 1, "npm": ("exec", "x"), "pnpm": ("exec", "dlx"),
+              "yarn": ("exec", "dlx"), "bun": ("x",), "uv": ("run",), "poetry": ("run",),
+              "pipenv": ("run",), "pipx": ("run",), "pdm": ("run",), "hatch": ("run",), "bundle": ("exec",),
+              "python": ("-m",), "python3": ("-m",)}
+# Launcher flags that take the next word as their value (`nice -n 10`, `npx -p pkg`).
+_LAUNCHER_VALUE_FLAGS = frozenset({"-n", "-p", "--package", "-u", "--user", "-c", "-I"})
+_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _SEGMENT_SPLIT_RE = re.compile(r"[\n;|()]+|&&|(?<![>&])&(?![>&])")
+
+
+def _skip_launcher_args(words):
+    """Drop the flags (and their values) and env assignments a launcher takes before
+    the command it runs."""
+    while words:
+        if words[0] == "--" or _ASSIGNMENT_RE.match(words[0]):
+            words = words[1:]
+        elif words[0] in _LAUNCHER_VALUE_FLAGS:
+            words = words[2:]
+        elif words[0].startswith("-"):
+            words = words[1:]
+        else:
+            break
+    return words
+
+
+def _is_static_command(words):
+    joined = " ".join(words)
+    if _PM_STATIC_SCRIPT_RE.match(joined) or _CARGO_STATIC_RE.match(joined):
+        return True
+    head = os.path.basename(words[0])
+    if head in _STATIC_TOOLS:
+        return True
+    return len(words) > 1 and words[1] in _STATIC_SUBCOMMANDS.get(head, ())
 
 
 def _static_check_segment(segment):
@@ -597,28 +627,20 @@ def _static_check_segment(segment):
         words = shlex.split(segment)
     except ValueError:
         words = segment.split()
-    while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+    while words and _ASSIGNMENT_RE.match(words[0]):
         words = words[1:]
-    if not words:
-        return False
-    if _PM_STATIC_SCRIPT_RE.match(" ".join(words)) or _CARGO_STATIC_RE.match(" ".join(words)):
-        return True
+    # Check the command at every level, then peel one launcher and look again.
     while words:
+        if _is_static_command(words):
+            return True
         launcher = _LAUNCHERS.get(os.path.basename(words[0]))
         if launcher == 1:
-            words = words[1:]
+            words = _skip_launcher_args(words[1:])
         elif launcher and len(words) > 1 and words[1] in launcher:
-            words = words[2:]
+            words = _skip_launcher_args(words[2:])
         else:
-            break
-        while words and words[0].startswith("-"):
-            words = words[1:]   # launcher flags such as `npx --yes`
-    if not words:
-        return False
-    head = os.path.basename(words[0])
-    if head in _STATIC_TOOLS:
-        return True
-    return len(words) > 1 and words[1] in _STATIC_SUBCOMMANDS.get(head, ())
+            return False
+    return False
 
 
 def bash_runs_static_check(cmd):

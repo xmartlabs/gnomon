@@ -127,7 +127,10 @@ class StaticCheckCommandTest(unittest.TestCase):
                     "swiftlint", "rubocop", "phpstan analyse", "npx eslint src", "uv run mypy gnomon",
                     "python -m mypy gnomon", "./node_modules/.bin/eslint .",
                     "pnpm exec tsc --noEmit", "bundle exec rubocop", "FORCE_COLOR=0 eslint src",
-                    "cd web && pnpm lint"):
+                    "cd web && pnpm lint", "time pnpm typecheck", "env CI=1 npm run lint",
+                    "time cargo clippy", "nice -n 10 mypy .", "npx -p typescript tsc",
+                    "env NODE_ENV=ci eslint src", "npm exec -- eslint src", "npm x eslint src",
+                    "sudo -E ruff check .", "uvx ruff check .", "pipx run mypy ."):
             self.assertTrue(bash_runs_static_check(cmd), cmd)
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
