@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
 import { backToCli, backToCliForm, cliTokens } from "@/lib/cli-callback";
+import { DEMO_VISITOR_COOKIE, DEMO_VISITOR_MAX_AGE_S, demoMode, visitorId } from "@/lib/demo";
 import { OIDC_FLOW_COOKIE, OIDC_FLOW_MAX_AGE_S, OIDC_FLOW_PATH, startSignIn } from "@/lib/oidc";
 import { allowsAnyDomain, isCompanyAddress, isPlainEmail, oidcState } from "@/lib/oidc-config";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
+import { requestIsHttps } from "@/lib/public-origin";
 import { cliAuthErrorMessage } from "@/lib/session";
 
 /**
@@ -68,6 +70,16 @@ export async function POST(req: Request): Promise<Response> {
   // A typed name and email prove nothing; with OIDC on only the provider says
   // who uploads, and that needs the browser. Refused before the token check,
   // so it spends none of the failed-attempt budget.
+  // A demo upload belongs to the browser that signed in: its visitor cookie
+  // names the database the upload lands in. The headless sign-in has no
+  // browser, so it would upload where nobody can see it.
+  if (wantsJson && demoMode()) {
+    return NextResponse.json(
+      { error: "This demo signs in from the browser, so your upload stays visible to you. Run gnomon without --team-token, --name and --email." },
+      { status: 409 }
+    );
+  }
+
   if (wantsJson && oidc.mode === "on" && !outsiders) {
     return NextResponse.json(
       {
@@ -131,5 +143,27 @@ export async function POST(req: Request): Promise<Response> {
   clearFails("team-token", ip);
 
   if (wantsJson) return NextResponse.json(await cliTokens({ email, name }, count));
-  return backToCli(redirectUri, { email, name }, count);
+  if (!demoMode()) return backToCli(redirectUri, { email, name }, count);
+
+  // Keep the visitor this browser already has, so a second upload joins the
+  // first; otherwise start a new one.
+  const visitor = visitorId(cookieValue(req, DEMO_VISITOR_COOKIE)) ?? crypto.randomUUID();
+  const res = await backToCli(redirectUri, { email, name }, count, visitor);
+  res.cookies.set(DEMO_VISITOR_COOKIE, visitor, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: requestIsHttps(req),
+    path: "/",
+    maxAge: DEMO_VISITOR_MAX_AGE_S,
+  });
+  return res;
+}
+
+/** A cookie's value from the raw Cookie header. */
+function cookieValue(req: Request, name: string): string | undefined {
+  for (const part of (req.headers.get("cookie") ?? "").split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return rest.join("=");
+  }
+  return undefined;
 }

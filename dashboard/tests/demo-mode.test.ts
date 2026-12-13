@@ -4,8 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 // Pages read cookies and headers and end requests through next/navigation;
 // both are stubbed so the real gates run.
+// Tests set cookieJar to send a cookie with the page request.
+const cookieJar: Record<string, string> = {};
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => undefined }),
+  cookies: async () => ({ get: (name: string) => (name in cookieJar ? { name, value: cookieJar[name] } : undefined) }),
   headers: async () => new Headers({ host: "demo.example.com" }),
 }));
 vi.mock("next/navigation", () => ({
@@ -75,52 +77,108 @@ describe("DEMO_MODE unset: pages stay closed", () => {
   });
 });
 
-describe("DEMO_MODE=1: a working dashboard, with a public token", () => {
+describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to their browser", () => {
+  const CB = "http://127.0.0.1:8799/cb";
   beforeEach(() => {
     useTempDbEnv();
     process.env.DEMO_MODE = "1";
+    for (const k of Object.keys(cookieJar)) delete cookieJar[k];
   });
   afterEach(() => {
     delete process.env.DEMO_MODE;
   });
 
-  it("takes uploads into demo.db, next to the fictional team", async () => {
-    const { POST: ingest } = await import("@/app/api/gnomon/ingest/route");
-    const { issueTokens } = await import("@/lib/auth");
-    const { getDb, latestUploads, upsertPerson } = await import("@/lib/db");
-    const { makeSummary } = await import("./fixtures/summary");
-    const { postJson } = await import("./helpers/request");
-    const db = getDb();
-    const before = latestUploads(db).length;
-    const person = upsertPerson(db, "visitor@gmail.com", "Visitor");
-    const [token] = await issueTokens(person, 1);
-    const res = await ingest(postJson("http://demo.example.com/api/gnomon/ingest", makeSummary(), token));
-    expect(res.status).toBe(200);
-    expect(latestUploads(getDb()).map((u) => u.email)).toContain("visitor@gmail.com");
-    expect(latestUploads(getDb()).length).toBe(before + 1);
-  });
-
-  it("signs the CLI in with the team token, from the browser form and from the headless CLI", async () => {
+  const signIn = async (email: string, cookie?: string) => {
     const { POST: cliAuth } = await import("@/app/api/cli-auth/route");
-    const fields = { team_token: process.env.TEAM_TOKEN!, name: "Visitor", email: "visitor@gmail.com", redirect_uri: "http://127.0.0.1:8799/cb", count: "1" };
-    const form = await cliAuth(
+    return cliAuth(
       new Request("http://demo.example.com/api/cli-auth", {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(fields).toString(),
+        headers: { "content-type": "application/x-www-form-urlencoded", ...(cookie ? { cookie } : {}) },
+        body: new URLSearchParams({ team_token: process.env.TEAM_TOKEN!, name: "Visitor", email, redirect_uri: CB, count: "1" }).toString(),
       })
     );
-    expect(form.status).toBe(302);
-    expect(form.headers.get("location")).toContain("http://127.0.0.1:8799/cb");
-    const json = await cliAuth(
+  };
+  const visitorCookie = (res: Response) => {
+    const set = res.headers.getSetCookie().find((c) => c.startsWith("gnomon_demo_visitor="));
+    return set ? set.split(";")[0].split("=")[1] : null;
+  };
+  const tokenFrom = (res: Response) => JSON.parse(new URL(res.headers.get("location")!).searchParams.get("tokens")!)[0] as string;
+  const upload = async (token: string) => {
+    const { POST: ingest } = await import("@/app/api/gnomon/ingest/route");
+    const { makeSummary } = await import("./fixtures/summary");
+    const { postJson } = await import("./helpers/request");
+    return ingest(postJson("http://demo.example.com/api/gnomon/ingest", makeSummary(), token));
+  };
+  const emailsSeenBy = async (visitor?: string) => {
+    const { requestDb } = await import("@/lib/viewer");
+    const { latestUploads } = await import("@/lib/db");
+    for (const k of Object.keys(cookieJar)) delete cookieJar[k];
+    if (visitor) cookieJar.gnomon_demo_visitor = visitor;
+    return latestUploads(await requestDb()).map((u) => u.email);
+  };
+
+  it("gives the browser a visitor cookie at sign-in and binds the upload tokens to it", async () => {
+    const res = await signIn("visitor@gmail.com");
+    expect(res.status).toBe(302);
+    const visitor = visitorCookie(res);
+    expect(visitor).toMatch(/^[0-9a-f-]{36}$/);
+    const { verifyToken } = await import("@/lib/auth");
+    expect((await verifyToken(tokenFrom(res)))?.visitor).toBe(visitor);
+  });
+
+  it("keeps the visitor a browser already has", async () => {
+    const first = visitorCookie(await signIn("visitor@gmail.com"))!;
+    const again = await signIn("visitor@gmail.com", `gnomon_demo_visitor=${first}`);
+    const { verifyToken } = await import("@/lib/auth");
+    expect((await verifyToken(tokenFrom(again)))?.visitor).toBe(first);
+  });
+
+  it("shows an upload only to the visitor who made it, next to the fictional team", async () => {
+    const res = await signIn("visitor@gmail.com");
+    expect((await upload(tokenFrom(res))).status).toBe(200);
+    const mine = await emailsSeenBy(visitorCookie(res)!);
+    expect(mine).toContain("visitor@gmail.com");
+    expect(mine).toContain("ada@example.com");
+    const other = visitorCookie(await signIn("other@gmail.com"))!;
+    expect(await emailsSeenBy(other)).not.toContain("visitor@gmail.com");
+    expect(await emailsSeenBy()).not.toContain("visitor@gmail.com");
+  });
+
+  it("lets two visitors use the same email without touching each other's data", async () => {
+    const a = await signIn("same@gmail.com");
+    const b = await signIn("same@gmail.com");
+    expect((await upload(tokenFrom(a))).status).toBe(200);
+    expect(await emailsSeenBy(visitorCookie(b)!)).not.toContain("same@gmail.com");
+  });
+
+  it("reads the fictional team alone for a malformed visitor cookie, never another file", async () => {
+    const res = await signIn("visitor@gmail.com");
+    await upload(tokenFrom(res));
+    expect(await emailsSeenBy("../demo")).not.toContain("visitor@gmail.com");
+    expect(await emailsSeenBy("../demo")).toContain("ada@example.com");
+  });
+
+  it("refuses an upload token without a visitor", async () => {
+    const { issueTokens } = await import("@/lib/auth");
+    const [token] = await issueTokens({ id: 1, email: "ada@example.com", name: "Ada" }, 1);
+    const res = await upload(token);
+    expect(res.status).toBe(403);
+    expect(await emailsSeenBy()).toHaveLength(5);
+  });
+
+  it("refuses the headless sign-in, which has no browser to keep the visitor", async () => {
+    const { POST: cliAuth } = await import("@/app/api/cli-auth/route");
+    const res = await cliAuth(
       new Request("http://demo.example.com/api/cli-auth", {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-        body: new URLSearchParams(fields).toString(),
+        body: new URLSearchParams({ team_token: process.env.TEAM_TOKEN!, name: "V", email: "v@gmail.com", count: "1" }).toString(),
       })
     );
-    expect(json.status).toBe(200);
-    expect((await json.json()).tokens).toHaveLength(1);
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.tokens).toBeUndefined();
+    expect(body.error).toContain("browser");
   });
 
   it("still refuses a wrong team token", async () => {
@@ -128,23 +186,22 @@ describe("DEMO_MODE=1: a working dashboard, with a public token", () => {
     const res = await cliAuth(
       new Request("http://demo.example.com/api/cli-auth", {
         method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-        body: new URLSearchParams({ team_token: "wrong", name: "V", email: "v@gmail.com", count: "1" }).toString(),
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ team_token: "wrong", name: "V", email: "v@gmail.com", redirect_uri: CB, count: "1" }).toString(),
       })
     );
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toContain("error=token");
+    expect(visitorCookie(res)).toBeNull();
   });
 
-  it("fills the token in on /cli-auth and says, before authorizing, that uploads are public", async () => {
+  it("fills the token in on /cli-auth and says, before authorizing, that the upload stays in this browser", async () => {
     const { default: CliAuthPage } = await import("@/app/cli-auth/page");
-    const html = renderToStaticMarkup(
-      await CliAuthPage({ searchParams: Promise.resolve({ redirect_uri: "http://127.0.0.1:8799/cb" }) })
-    );
+    const html = renderToStaticMarkup(await CliAuthPage({ searchParams: Promise.resolve({ redirect_uri: CB }) }));
     expect(html).toContain("<form");
     expect(html).toContain(`value="${process.env.TEAM_TOKEN}"`);
-    expect(html).toContain("public demo");
-    expect(html).not.toContain("Uploads are closed");
-    expect(html.indexOf("public demo")).toBeLessThan(html.indexOf('type="submit"'));
+    expect(html).toContain("only visible in this browser");
+    expect(html.indexOf("only visible in this browser")).toBeLessThan(html.indexOf('type="submit"'));
   });
 
   it("reveals the team token to a visitor without a session", async () => {
@@ -170,15 +227,17 @@ describe("DEMO_MODE=1: a working dashboard, with a public token", () => {
     expect(res.status).toBe(403);
   });
 
-  it("puts the token in the upload guide's copied command, as for a manager", async () => {
-    const { uploadSignIn } = await import("@/lib/viewer");
-    expect(uploadSignIn({ kind: "manager" }).token).toBe("in-command");
+  it("says in the banner that uploads stay in the visitor's browser", async () => {
+    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+    expect(html).toContain("only visible to you, in this browser");
   });
 
-  it("says in the banner that anything uploaded is public", async () => {
-    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
-    expect(html).toContain("Anything you upload here is public");
-    expect(html).not.toContain("Uploads are closed");
+  it("sends the uploader on to their profile, with no key to ask for", async () => {
+    const { default: UploadedPage } = await import("@/app/uploaded/page");
+    const html = renderToStaticMarkup(await UploadedPage({ searchParams: Promise.resolve({ next: "/p/6/2026-12" }) }));
+    expect(html).toContain("Open your profile");
+    expect(html).toContain("Only you see it, in this browser.");
+    expect(html).not.toContain("dashboard key");
   });
 
   it("sends the key sign-in form to the dashboard without checking anything", async () => {
@@ -217,5 +276,21 @@ describe("DEMO_MODE unset: the token stays behind a manager session", () => {
     );
     expect(html).not.toContain(process.env.TEAM_TOKEN!);
     expect(html).not.toContain("public demo");
+  });
+
+  it("sets no visitor cookie and ignores one sent", async () => {
+    const { POST: cliAuth } = await import("@/app/api/cli-auth/route");
+    const res = await cliAuth(
+      new Request("http://demo.example.com/api/cli-auth", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", cookie: "gnomon_demo_visitor=11111111-1111-4111-8111-111111111111" },
+        body: new URLSearchParams({ team_token: process.env.TEAM_TOKEN!, name: "V", email: "v@gmail.com", redirect_uri: "http://127.0.0.1:8799/cb", count: "1" }).toString(),
+      })
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.getSetCookie().some((c) => c.startsWith("gnomon_demo_visitor="))).toBe(false);
+    const { verifyToken } = await import("@/lib/auth");
+    const token = JSON.parse(new URL(res.headers.get("location")!).searchParams.get("tokens")!)[0];
+    expect((await verifyToken(token))?.visitor).toBeUndefined();
   });
 });

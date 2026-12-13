@@ -1,6 +1,6 @@
 /**
  * Above every page in demo mode, so nobody mistakes the fictional team for a
- * real one, or forgets that uploads here are open to anyone.
+ * real one, or wonders who sees their upload: only they do, in this browser.
  */
 export function DemoBanner() {
   return (
@@ -14,7 +14,7 @@ export function DemoBanner() {
         padding: "var(--space-2) var(--space-4)",
       }}
     >
-      Demo: a fictional team, with made-up numbers. Anything you upload here is public.{" "}
+      Demo: a fictional team, with made-up numbers. What you upload is only visible to you, in this browser.{" "}
       <a href="https://xmartlabs.github.io/gnomon/teams/dashboard/" style={{ color: "white", fontWeight: 700, textDecoration: "underline" }}>
         Run your own dashboard
       </a>

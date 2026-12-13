@@ -76,8 +76,9 @@ export default async function CliAuthPage({
 
             {demo && (
               <p role="note" className="mb-6 max-w-[38ch] rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
-                This is a <strong className="font-semibold">public demo</strong>. What you upload here, with
-                your name and email, is visible to anyone who opens this dashboard.
+                This is a demo. What you upload here is <strong className="font-semibold">only visible in this
+                browser</strong>, next to the fictional team: other visitors never see it. Clearing your cookies
+                or switching browsers hides it.
               </p>
             )}
 

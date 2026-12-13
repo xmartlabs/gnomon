@@ -11,9 +11,10 @@ import { uploadHistory } from "@/lib/history";
 export async function backToCli(
   redirectUri: string,
   identity: { email: string; name: string },
-  count: number
-): Promise<Response> {
-  const answer = await cliTokens(identity, count);
+  count: number,
+  visitor?: string
+): Promise<NextResponse> {
+  const answer = await cliTokens(identity, count, visitor);
   const dest = new URL(redirectUri);
   dest.searchParams.set("tokens", JSON.stringify(answer.tokens));
   dest.searchParams.set("uploaded", JSON.stringify(answer.uploaded));
@@ -29,11 +30,13 @@ export async function backToCli(
  * _history_from_query). Emitting only the alias makes the CLI fall back to its
  * pre-contract planner.
  */
-export async function cliTokens(identity: { email: string; name: string }, count: number) {
-  const db = getDb();
+export async function cliTokens(identity: { email: string; name: string }, count: number, visitor?: string) {
+  // In demo mode the person lives in the visitor's own database, and the
+  // tokens carry the visitor so the upload lands there too.
+  const db = getDb(visitor);
   const person = upsertPerson(db, identity.email, identity.name);
   return {
-    tokens: await issueTokens(person, count),
+    tokens: await issueTokens(person, count, visitor),
     uploaded: uploadedMonths(db, person.id),
     uploaded_history: { outcome: "valid", months: uploadHistory(db, person.id) },
   };

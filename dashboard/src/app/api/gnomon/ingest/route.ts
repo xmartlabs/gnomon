@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { demoMode } from "@/lib/demo";
 import { ingestSummary, IngestError } from "@/lib/ingest";
 
 export async function POST(req: Request): Promise<Response> {
@@ -9,6 +10,11 @@ export async function POST(req: Request): Promise<Response> {
   const claims = token ? await verifyToken(token) : null;
   if (!claims) {
     return NextResponse.json({ error: "invalid or missing token" }, { status: 401 });
+  }
+  // A demo upload belongs to the visitor who signed in; without one it would
+  // land in demo.db, which every visitor reads.
+  if (demoMode() && !claims.visitor) {
+    return NextResponse.json({ error: "sign in again from the browser to upload to this demo" }, { status: 403 });
   }
 
   // Matches the CLI's own pre-POST refusal (_INGEST_MAX_BYTES in
@@ -34,7 +40,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    const { reportUrl, stored } = ingestSummary(getDb(), claims.personId, body, raw);
+    const { reportUrl, stored } = ingestSummary(getDb(claims.visitor), claims.personId, body, raw);
     if (!stored) {
       console.info(`[ingest] kept stored month for person ${claims.personId} — upload was less complete`);
     }

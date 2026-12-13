@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { currentMonthKey, demoMode } from "@/lib/demo";
+import { currentMonthKey, demoMode, visitorId } from "@/lib/demo";
 import { demoUploads } from "@/lib/demo-team";
 import { dataDir } from "@/lib/paths";
 
@@ -34,8 +34,11 @@ export function initSchema(db: Db): void {
 }
 
 let _db: Db | null = null;
-/** The month demo.db was last written for, so getDb() checks it without a query. */
-let _demoMonth: string | null = null;
+/** The month each demo database was last written for, so getDb() checks it without a query. */
+let _demoMonths = new WeakMap<Db, string>();
+/** Open visitor databases, oldest first, closed past VISITOR_DBS_OPEN. */
+const _visitorDbs = new Map<string, Db>();
+const VISITOR_DBS_OPEN = 64;
 
 function dbFile(): string {
   const custom = process.env.GNOMON_DB_PATH;
@@ -45,17 +48,49 @@ function dbFile(): string {
   return demoMode() ? path.join(path.dirname(file), "demo.db") : file;
 }
 
-export function getDb(): Db {
+/**
+ * The database for this request. In demo mode a valid visitor id opens that
+ * visitor's own copy (the fictional team plus their uploads); without one,
+ * demo.db, the fictional team alone. Outside demo mode the visitor is ignored.
+ */
+export function getDb(visitor?: string | null): Db {
+  if (demoMode()) {
+    const id = visitorId(visitor);
+    if (id) return visitorDb(id);
+  }
   if (!_db) {
     const db = new Database(dbFile());
     initSchema(db);
     _db = db; // only cache after schema init succeeds, so a failure retries next call
   }
-  if (demoMode()) {
-    const month = currentMonthKey();
-    if (_demoMonth !== month) ensureDemoTeam(_db, month);
-  }
+  if (demoMode()) keepDemoTeamCurrent(_db);
   return _db;
+}
+
+function keepDemoTeamCurrent(db: Db): void {
+  const month = currentMonthKey();
+  if (_demoMonths.get(db) !== month) ensureDemoTeam(db, month);
+}
+
+function visitorDb(id: string): Db {
+  let db = _visitorDbs.get(id);
+  if (db) {
+    _visitorDbs.delete(id); // re-insert below: most recently used last
+  } else {
+    const dir = path.join(path.dirname(dbFile()), "demo-visitors");
+    fs.mkdirSync(dir, { recursive: true });
+    const opened = new Database(path.join(dir, `${id}.db`));
+    initSchema(opened);
+    db = opened;
+  }
+  _visitorDbs.set(id, db);
+  if (_visitorDbs.size > VISITOR_DBS_OPEN) {
+    const [oldest, handle] = _visitorDbs.entries().next().value!;
+    _visitorDbs.delete(oldest);
+    handle.close();
+  }
+  keepDemoTeamCurrent(db);
+  return db;
 }
 
 /**
@@ -69,7 +104,7 @@ export function ensureDemoTeam(db: Db, monthKey: string): void {
     | { value: string }
     | undefined;
   if (seeded?.value === monthKey) {
-    _demoMonth = monthKey;
+    _demoMonths.set(db, monthKey);
     return;
   }
   const rows = demoUploads(monthKey);
@@ -83,13 +118,15 @@ export function ensureDemoTeam(db: Db, monthKey: string): void {
     }
     db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('demo-month', ?)`).run(monthKey);
   })();
-  _demoMonth = monthKey;
+  _demoMonths.set(db, monthKey);
 }
 
 /** Test-only: drop the singleton so the next getDb() honors a new GNOMON_DB_PATH. */
 export function _resetDbForTests(): void {
   _db = null;
-  _demoMonth = null;
+  _demoMonths = new WeakMap();
+  for (const handle of _visitorDbs.values()) handle.close();
+  _visitorDbs.clear();
 }
 
 export function upsertPerson(db: Db, email: string, name: string) {

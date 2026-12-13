@@ -57,13 +57,13 @@ if [ -n "$oidc_set" ]; then
   fi
 fi
 
-# DEMO_MODE=1 is a public dashboard: every visitor reads the whole team, so
-# DASHBOARD_KEY guards nothing there. It still takes uploads, so TEAM_TOKEN and
+# DEMO_MODE=1 is a public dashboard: every visitor reads the fictional team
+# and their own uploads, so DASHBOARD_KEY guards nothing there. It still takes uploads, so TEAM_TOKEN and
 # the volume matter as on any dashboard. Mirrors src/lib/demo.ts.
 demo=""
 if [ "$(trim "${DEMO_MODE:-}")" = "1" ]; then
   demo=1
-  echo "Demo mode: a fictional team plus whatever visitors upload, in demo.db; the pages, the team token and every upload are public."
+  echo "Demo mode: a fictional team, plus each visitor's own uploads; the pages and the team token are public."
 fi
 
 # Without OIDC, TEAM_TOKEN is the only thing standing between the internet and
