@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { getDb, listPeople, uploadedMonths, distinctMonthKeys, upsertPerson, upsertUpload, ensureDemoTeam, _resetDbForTests } from "@/lib/db";
+import { getDb, listPeople, uploadedMonths, distinctMonthKeys, upsertPerson, upsertUpload, _resetDbForTests } from "@/lib/db";
+import { dbFor, ensureDemoTeam } from "@/lib/demo-db";
 import { demoUploads } from "@/lib/demo-team";
 import { currentMonthKey } from "@/lib/demo";
 import { useTempDbEnv } from "./helpers/env";
@@ -40,7 +41,7 @@ describe("the fictional team", () => {
   });
 });
 
-describe("getDb in demo mode", () => {
+describe("dbFor in demo mode", () => {
   let dir: string;
   beforeEach(() => {
     useTempDbEnv();
@@ -52,7 +53,7 @@ describe("getDb in demo mode", () => {
 
   it("opens demo.db beside the real database, filled with the fictional team up to this month", () => {
     process.env.DEMO_MODE = "1";
-    const db = getDb();
+    const db = dbFor();
     expect(fs.existsSync(path.join(dir, "demo.db"))).toBe(true);
     expect(fs.existsSync(process.env.GNOMON_DB_PATH!)).toBe(false);
     expect(listPeople(db)).toHaveLength(5);
@@ -63,20 +64,21 @@ describe("getDb in demo mode", () => {
     upsertPerson(getDb(), "real@company.com", "Real Person");
     _resetDbForTests();
     process.env.DEMO_MODE = "1";
-    expect(listPeople(getDb()).map((p) => p.email)).not.toContain("real@company.com");
+    expect(listPeople(dbFor()).map((p) => p.email)).not.toContain("real@company.com");
     delete process.env.DEMO_MODE;
     _resetDbForTests();
     expect(listPeople(getDb()).map((p) => p.email)).toEqual(["real@company.com"]);
   });
 
-  it("does not seed anything with DEMO_MODE unset", () => {
+  it("does not seed anything with DEMO_MODE unset: dbFor is the team's database", () => {
+    expect(dbFor(crypto.randomUUID(), { create: true })).toBe(getDb());
     expect(listPeople(getDb())).toEqual([]);
     expect(fs.existsSync(path.join(dir, "demo.db"))).toBe(false);
   });
 
   it("moves the team forward when the month changes, leaving no older months behind", () => {
     process.env.DEMO_MODE = "1";
-    const db = getDb();
+    const db = dbFor();
     ensureDemoTeam(db, "2027-01");
     ensureDemoTeam(db, "2027-02");
     const grace = listPeople(db).find((p) => p.email === "grace@example.com")!;
@@ -86,7 +88,7 @@ describe("getDb in demo mode", () => {
 
   it("keeps visitors' uploads and the stored settings when it moves the team forward", () => {
     process.env.DEMO_MODE = "1";
-    const db = getDb();
+    const db = dbFor();
     const visitor = upsertPerson(db, "visitor@gmail.com", "Visitor");
     upsertUpload(db, { personId: visitor.id, monthKey: "2026-11", windowMonths: 6, summaryJson: demoUploads("2026-11")[0].summaryJson });
     db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('some-secret', 'kept')`).run();

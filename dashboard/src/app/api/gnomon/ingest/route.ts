@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { dbFor } from "@/lib/demo-db";
 import { demoMode } from "@/lib/demo";
 import { ingestSummary, IngestError } from "@/lib/ingest";
 
@@ -40,7 +40,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    const { reportUrl, stored } = ingestSummary(getDb(claims.visitor, { create: true }), claims.personId, body, raw);
+    const { reportUrl, stored } = ingestSummary(dbFor(claims.visitor, { create: true }), claims.personId, body, raw);
     if (!stored) {
       console.info(`[ingest] kept stored month for person ${claims.personId} — upload was less complete`);
     }

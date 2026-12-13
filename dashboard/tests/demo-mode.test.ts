@@ -194,8 +194,8 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
   });
 
   it("keeps the open visitor databases bounded however many visitors sign in at once", async () => {
-    const { getDb, _openVisitorDbsForTests } = await import("@/lib/db");
-    for (let i = 0; i < 300; i++) getDb(crypto.randomUUID(), { create: true });
+    const { dbFor, _openVisitorDbsForTests } = await import("@/lib/demo-db");
+    for (let i = 0; i < 300; i++) dbFor(crypto.randomUUID(), { create: true });
     expect(_openVisitorDbsForTests()).toBeLessThanOrEqual(128);
   });
 
@@ -317,6 +317,31 @@ describe("DEMO_MODE unset: the token stays behind a manager session", () => {
     );
     expect(html).not.toContain(process.env.TEAM_TOKEN!);
     expect(html).not.toContain("only visible in this browser");
+  });
+
+  it("stores an upload whose token carries a visitor in the team's database", async () => {
+    const { issueTokens } = await import("@/lib/auth");
+    const { getDb, upsertPerson, latestUploads } = await import("@/lib/db");
+    const { POST: ingest } = await import("@/app/api/gnomon/ingest/route");
+    const { makeSummary } = await import("./fixtures/summary");
+    const { postJson } = await import("./helpers/request");
+    const person = upsertPerson(getDb(), "real@company.com", "Real Person");
+    const [token] = await issueTokens(person, 1, crypto.randomUUID());
+    const res = await ingest(postJson("http://dash.example.com/api/gnomon/ingest", makeSummary(), token));
+    expect(res.status).toBe(200);
+    expect(latestUploads(getDb()).map((u) => u.email)).toEqual(["real@company.com"]);
+    expect(fs.existsSync(path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors"))).toBe(false);
+  });
+
+  it("reads the team's database whatever visitor cookie a page sends", async () => {
+    const { requestDb } = await import("@/lib/viewer");
+    const { getDb } = await import("@/lib/db");
+    cookieJar.gnomon_demo_visitor = crypto.randomUUID();
+    try {
+      expect(await requestDb()).toBe(getDb());
+    } finally {
+      delete cookieJar.gnomon_demo_visitor;
+    }
   });
 
   it("sets no visitor cookie and ignores one sent", async () => {

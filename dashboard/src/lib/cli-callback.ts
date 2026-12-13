@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { issueTokens } from "@/lib/auth";
-import { getDb, upsertPerson, uploadedMonths } from "@/lib/db";
+import { upsertPerson, uploadedMonths } from "@/lib/db";
 import { DEMO_VISITOR_COOKIE, DEMO_VISITOR_MAX_AGE_S, demoMode, visitorId } from "@/lib/demo";
+import { dbFor } from "@/lib/demo-db";
 import { uploadHistory } from "@/lib/history";
 
 /**
@@ -69,7 +70,7 @@ export async function backToCli(
 export async function cliTokens(identity: { email: string; name: string }, count: number, visitor?: string) {
   // In demo mode the person lives in the visitor's own database, and the
   // tokens carry the visitor so the upload lands there too.
-  const db = getDb(visitor, { create: true });
+  const db = dbFor(visitor, { create: true });
   const person = upsertPerson(db, identity.email, identity.name);
   return {
     tokens: await issueTokens(person, count, visitor),

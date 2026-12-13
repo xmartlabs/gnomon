@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { teamTokenConfigured } from "@/lib/auth";
 import { getDb, getPersonByEmail, uploadedMonths, type Db } from "@/lib/db";
+import { dbFor } from "@/lib/demo-db";
 import { DEMO_VISITOR_COOKIE, demoMode } from "@/lib/demo";
 import { oidcSettings } from "@/lib/oidc-config";
 import { uploadCommand } from "@/lib/public-origin";
@@ -49,7 +50,7 @@ export async function requireViewer(opts: { members?: boolean } = {}): Promise<V
  */
 export async function requestDb(): Promise<Db> {
   if (!demoMode()) return getDb();
-  return getDb((await cookies()).get(DEMO_VISITOR_COOKIE)?.value);
+  return dbFor((await cookies()).get(DEMO_VISITOR_COOKIE)?.value);
 }
 
 /**
