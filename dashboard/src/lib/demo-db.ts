@@ -148,9 +148,9 @@ function isOpen(id: string): boolean {
 function touch(id: string): void {
   const now = Date.now();
   if (now - (_touched.get(id) ?? 0) < TOUCH_EVERY_MS) return;
+  _touched.set(id, now); // a failure too: retry and warn once a day, not on every request
   try {
     fs.utimesSync(visitorFile(id), new Date(now), new Date(now));
-    _touched.set(id, now);
   } catch (err) {
     console.warn(`[demo] could not mark a visitor database as used: ${(err as Error).message}`);
   }

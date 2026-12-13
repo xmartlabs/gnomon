@@ -339,6 +339,23 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     expect(Date.now() - fs.statSync(file).mtimeMs).toBeLessThan(60_000);
   });
 
+  it("warns once a day, not on every request, when it can't mark a database as used", async () => {
+    const visitor = visitorCookie(await signIn("visitor@gmail.com"))!;
+    const { _resetDemoDbForTests } = await import("@/lib/demo-db");
+    _resetDemoDbForTests();
+    const utimes = vi.spyOn(fs, "utimesSync").mockImplementation(() => {
+      throw new Error("EROFS: read-only file system");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 3; i++) await emailsSeenBy(visitor);
+      expect(warn.mock.calls.filter(([msg]) => String(msg).includes("could not mark")).length).toBe(1);
+    } finally {
+      utimes.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it("opens no database for an upload whose visitor file is gone or whose id is malformed, never demo.db", async () => {
     const { openVisitorDb, _resetDemoDbForTests } = await import("@/lib/demo-db");
     const visitor = visitorCookie(await signIn("visitor@gmail.com"))!;
