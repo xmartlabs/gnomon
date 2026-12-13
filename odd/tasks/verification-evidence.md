@@ -13,7 +13,7 @@ Branch `dhaka/verification-evidence` off main 29deb6c. Delivery: one PR, one com
 
 - T1 S1 inline: e2e runner forms in `_SHELL_TEST_RE`. status: done, commit b926c89
 - T2 S2 inline: browser/simulator check fact, coverage, diagnostic count. status: done, commit d3ce55f
-- T3 S3 inline: static check fact, half-credit numerator through corpus, per-source and monthly paths. status: done, commits 4548724, e282d73, 8237c78, ce58071, b689a9b, 3dfb286, 0062cd5, 809cc4e, cd71a4e, 403253b
+- T3 S3 inline: static check fact, half-credit numerator through corpus, per-source and monthly paths. status: done, commits 4548724, e282d73, 8237c78, ce58071, b689a9b, 3dfb286, 0062cd5, 809cc4e, cd71a4e, 403253b, 50b4b47
 - T4 S4 inline: docs. status: done, commit 95ad61b
 
 ## Log
@@ -27,3 +27,4 @@ Branch `dhaka/verification-evidence` off main 29deb6c. Delivery: one PR, one com
 - L7 (2026-12-13) Whole-branch RDD (0dd133d..b9e87ae, readability+reliability) approved and acknowledged at user request. Tribunal on b9e87ae: 0 critical/important, 5 nits; 3 verified real and fixed in 809cc4e with RED first (browser trusts server name only; cypress:<script> counts again except cypress:open, regression vs main; heredoc keeps opener line, ignores <<< and shifts). Wontfix for now: compound shell forms (if/for) under-credit static checks; None entries in the error map grow memory. Suite OK. 809cc4e assessed medium/under_budget, pending review boundary.
 - L8 (2026-12-13) User: "Hace el triage de los tribunales", then "SI" to fix F1/F2. Tribunal on 363c436: 3 nits. F1 quoted newline split (over-credit) and F2 cypress setup scripts fixed in cd71a4e, RED first; differential vs 363c436 shows only those two diffs; suite OK. F3 heredoc on `1<<N` or quoted `<<WORD` across lines left as under-credit follow-up. 809cc4e..cd71a4e assessed medium/under_budget.
 - L9 (2026-12-13) User "Si" to N1-N3 from tribunal on 5d302cf. Fixed in 403253b, RED first: missing is_error is None only for the claude source (Codex omits it when the outcome is unread); scraper/crawl MCP servers are not browser checks; generator/update script suffixes and a lone -v/-V are not static checks (lint:fix kept). Differential vs cd71a4e: only those diffs. Suite OK. Known gap: `pnpm tsc -v` still counts (PM script path).
+- L10 (2026-12-13) Tribunal on 026d60d: 2 nits. User "si dale" to M1. Fixed in 50b4b47, RED first: javascript_tool counts like evaluate, simulator/xcodebuild servers accepted for this check only, computer tool counts only for screenshot/zoom (input now passed from the fact build); docs updated. M2 (failing test + passing typecheck = half) wontfix: a failing test verified nothing, matches docs. Suite OK.
