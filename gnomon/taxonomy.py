@@ -602,6 +602,9 @@ _LAUNCHER_VALUE_FLAGS = {
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # A heredoc body is data, not commands: `cat <<EOF ... EOF` drops from the scan.
 _HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?(?:\n\2\b|\Z)", re.S)
+# A `#` that starts a word outside quotes comments out the rest of its line. Quoted
+# strings and escapes match first, so a `#` inside them, or inside a word, stays.
+_COMMENT_RE = re.compile(r"""('[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?:^|(?<=[\s;&|()]))#[^\n]*""", re.M)
 _SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")", "\n"})
 # Flags that only print information: the tool did not check anything.
 _INFO_FLAGS = frozenset({"--init", "--version", "--help", "-h"})
@@ -609,9 +612,10 @@ _INFO_FLAGS = frozenset({"--init", "--version", "--help", "-h"})
 
 def _command_segments(cmd):
     """The word lists of each command in a shell line, split on separators outside
-    quotes; heredoc bodies are skipped."""
-    text = _HEREDOC_RE.sub("", cmd or "")
+    quotes; heredoc bodies and comments are skipped."""
+    text = _COMMENT_RE.sub(lambda m: m.group(1) or "", _HEREDOC_RE.sub("", cmd or ""))
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
+    lexer.commenters = ""
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.wordchars += "\n"

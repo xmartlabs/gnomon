@@ -155,6 +155,13 @@ class StaticCheckCommandTest(unittest.TestCase):
                     'echo "a | tsc"'):
             self.assertFalse(bash_runs_static_check(cmd), cmd)
 
+    def test_a_comment_ends_at_its_line_and_only_starts_a_word(self):
+        for cmd in ("cd web  # frontend\npnpm lint", "curl http://x/#a\npnpm lint",
+                    "echo a#b; eslint .", "echo '#'; eslint .", "echo \\# x; eslint ."):
+            self.assertTrue(bash_runs_static_check(cmd), cmd)
+        for cmd in ("# eslint .", "echo hi # eslint .", 'git commit -m "#12; eslint ."'):
+            self.assertFalse(bash_runs_static_check(cmd), cmd)
+
 
 class StaticCheckCoverageTest(unittest.TestCase):
     def test_a_passing_static_check_alone_is_a_static_only_session(self):
