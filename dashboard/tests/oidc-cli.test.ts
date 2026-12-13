@@ -479,22 +479,30 @@ describe("DEMO_MODE=1 with OIDC on: the provider's sign-in keeps the upload in t
       .find((c) => c.startsWith("gnomon_demo_visitor="))
       ?.split(";")[0]
       .split("=")[1];
+  // A real person: the fictional team's addresses (GOOD's among them) can't sign in to the demo.
+  const VISITOR = { email: "Hedy@Example.com", email_verified: true, name: "Hedy Lamarr" };
   const tokenOf = (res: Response) => JSON.parse(new URL(res.headers.get("location")!).searchParams.get("tokens")!)[0];
 
   it("gives the browser a visitor cookie and binds the upload tokens to it", async () => {
-    const res = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD);
+    const res = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, VISITOR);
     expect(res.status).toBe(302);
     const visitor = visitorOf(res);
     expect(visitor).toMatch(/^[0-9a-f-]{36}$/);
     const claims = await verifyToken(tokenOf(res));
     expect(claims?.visitor).toBe(visitor);
-    expect(claims?.email).toBe("grace@example.com");
+    expect(claims?.email).toBe("hedy@example.com");
   });
 
   it("keeps the visitor the browser already has", async () => {
-    const first = visitorOf(await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD))!;
+    const first = visitorOf(await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, VISITOR))!;
     expect(first).toMatch(/^[0-9a-f-]{36}$/);
-    const again = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD, `gnomon_demo_visitor=${first}`);
+    const again = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, VISITOR, `gnomon_demo_visitor=${first}`);
     expect((await verifyToken(tokenOf(again)))?.visitor).toBe(first);
+  });
+
+  it("turns away an address of the fictional team, whatever its case", async () => {
+    const res = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD);
+    expect(visitorOf(res)).toBeUndefined();
+    expect(new URL(res.headers.get("location")!, PUBLIC_URL).searchParams.get("error")).toBe("demo-email");
   });
 });

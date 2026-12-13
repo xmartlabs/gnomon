@@ -3,6 +3,7 @@ import { issueTokens } from "@/lib/auth";
 import { upsertPerson, uploadedMonths } from "@/lib/db";
 import { DEMO_VISITOR_COOKIE, DEMO_VISITOR_MAX_AGE_S, demoMode, visitorId } from "@/lib/demo";
 import { admitNewVisitor, dbFor, visitorDbExists } from "@/lib/demo-db";
+import { isDemoTeamEmail } from "@/lib/demo-team";
 import { clientIp } from "@/lib/rate-limit";
 import { uploadHistory } from "@/lib/history";
 
@@ -10,7 +11,7 @@ import { uploadHistory } from "@/lib/history";
  * backToCli for a browser sign-in, typed or through the provider. In demo mode
  * the upload belongs to this browser: keep the visitor it already has, so a
  * second upload joins the first, or start a new one, and bind the tokens and
- * the visitor cookie to it.
+ * the visitor cookie to it. The fictional team's addresses are turned away.
  */
 export async function backToCliFromBrowser(
   req: Request,
@@ -20,12 +21,15 @@ export async function backToCliFromBrowser(
   secure: boolean
 ): Promise<Response> {
   if (!demoMode()) return backToCli(redirectUri, identity, count);
+  if (isDemoTeamEmail(identity.email)) return backToCliForm("demo-email", redirectUri, count);
   let visitor = visitorId(cookieValue(req, DEMO_VISITOR_COOKIE));
   if (!visitor || !visitorDbExists(visitor)) {
     // This sign-in creates a database file: it counts against the guards.
     const refusal = admitNewVisitor(clientIp(req), Date.now());
     if (refusal) return backToCliForm(refusal, redirectUri, count);
-    visitor ??= crypto.randomUUID();
+    // Always a fresh id: one taken from the cookie would let whoever set the
+    // cookie name the new file, and so know which visitor it belongs to.
+    visitor = crypto.randomUUID();
   }
   const res = await backToCli(redirectUri, identity, count, visitor);
   res.cookies.set(DEMO_VISITOR_COOKIE, visitor, {

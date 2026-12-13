@@ -94,17 +94,19 @@ export function copyCommandWithToken(): boolean {
  * The header's shortcuts. `myMetrics`: the signed-in person's own latest
  * month, for anyone signed in with the provider who has uploaded, a manager by
  * email included; the DASHBOARD_KEY session is nobody in particular. `upload`:
- * the command and its sign-in step, for anyone signed in.
+ * the command and its sign-in step, for anyone signed in and every demo visitor.
  */
 export function headerLinks(
   db: Db,
   session: Session | null,
   origin: string
 ): { myMetrics: string | null; upload: { command: string; signIn: UploadSignIn } | null } {
-  if (!session) return { myMetrics: null, upload: null };
-  const person = session.email ? getPersonByEmail(db, session.email) : undefined;
+  // The demo has no sessions: every visitor is the team view, and may upload.
+  if (!session && !demoMode()) return { myMetrics: null, upload: null };
+  const person = session?.email ? getPersonByEmail(db, session.email) : undefined;
+  const viewer: Viewer = session ? resolveViewer(db, session) : { kind: "manager" };
   return {
     myMetrics: person ? memberHome(db, person.id) : null,
-    upload: { command: uploadCommand(origin), signIn: uploadSignIn(resolveViewer(db, session)) },
+    upload: { command: uploadCommand(origin), signIn: uploadSignIn(viewer) },
   };
 }

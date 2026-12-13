@@ -59,6 +59,13 @@ describe("DEMO_MODE=1: open, read-only pages", () => {
     expect(html).toContain('href="https://xmartlabs.github.io/gnomon/teams/dashboard/"');
     expect(html).not.toContain("Sign out");
   });
+
+  it("offers the upload button and its dialog to a visitor without a session", async () => {
+    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+    expect(html).toContain("Upload metrics");
+    expect(html).toContain('id="upload-metrics-dialog"');
+    expect(html).toContain("http://demo.example.com");
+  });
 });
 
 describe("DEMO_MODE unset: pages stay closed", () => {
@@ -77,6 +84,11 @@ describe("DEMO_MODE unset: pages stay closed", () => {
     const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
     expect(html).not.toContain("fictional team");
   });
+
+  it("offers no upload button without a session", async () => {
+    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+    expect(html).not.toContain("Upload metrics");
+  });
 });
 
 describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to their browser", () => {
@@ -91,7 +103,7 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
   });
 
   // The /cli-auth form posts from this site, so the browser says same-origin.
-  const signIn = async (email: string, cookie?: string, site = "same-origin") => {
+  const signIn = async (email: string, cookie?: string, site = "same-origin", teamToken = process.env.TEAM_TOKEN!) => {
     const { POST: cliAuth } = await import("@/app/api/cli-auth/route");
     return cliAuth(
       new Request("http://demo.example.com/api/cli-auth", {
@@ -101,7 +113,7 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
           "sec-fetch-site": site,
           ...(cookie ? { cookie } : {}),
         },
-        body: new URLSearchParams({ team_token: process.env.TEAM_TOKEN!, name: "Visitor", email, redirect_uri: CB, count: "1" }).toString(),
+        body: new URLSearchParams({ team_token: teamToken, name: "Visitor", email, redirect_uri: CB, count: "1" }).toString(),
       })
     );
   };
@@ -243,6 +255,35 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     } finally {
       delete process.env.DEMO_MAX_VISITOR_MB;
     }
+  });
+
+  it("turns away an address of the fictional team, so a visitor can't merge into or overwrite it", async () => {
+    const res = await signIn(" Ada@Example.com ");
+    expect(visitorCookie(res)).toBeNull();
+    expect(new URL(res.headers.get("location")!, "http://demo.example.com").searchParams.get("error")).toBe("demo-email");
+    const { cliAuthErrorMessage } = await import("@/lib/session");
+    expect(cliAuthErrorMessage("demo-email")).toMatch(/fictional team/);
+  });
+
+  it("starts a visitor under an id it makes up, never one the browser chose", async () => {
+    const chosen = "11111111-2222-4333-8444-555555555555";
+    const res = await signIn("visitor@gmail.com", `gnomon_demo_visitor=${chosen}`);
+    const visitor = visitorCookie(res);
+    expect(visitor).toMatch(/^[0-9a-f-]{36}$/);
+    expect(visitor).not.toBe(chosen);
+    expect(fs.existsSync(path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors", `${chosen}.db`))).toBe(false);
+  });
+
+  it("never locks visitors out over mistyped tokens: the token is public, and they share one bucket", async () => {
+    const { _resetRateLimitForTests } = await import("@/lib/rate-limit");
+    _resetRateLimitForTests();
+    for (let i = 0; i < 10; i++) {
+      const wrong = await signIn("prankster@gmail.com", undefined, "same-origin", "wrong");
+      expect(new URL(wrong.headers.get("location")!, "http://demo.example.com").searchParams.get("error")).toBe("token");
+    }
+    const res = await signIn("visitor@gmail.com");
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location")!).origin).toBe("http://127.0.0.1:8799");
   });
 
   it("opens no database for an upload whose visitor file is gone or whose id is malformed, never demo.db", async () => {

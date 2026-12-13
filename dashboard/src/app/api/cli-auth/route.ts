@@ -40,7 +40,12 @@ export async function POST(req: Request): Promise<Response> {
 
   // Shed throttled callers before reading or parsing the body — that traffic is
   // exactly what the throttle exists to stop paying for.
-  if (askToken && isRateLimited("team-token", ip, now)) {
+  // The demo's token is public, so failed guesses reveal nothing; and behind
+  // one proxy every visitor shares a bucket, so throttling them would let one
+  // script lock everyone out.
+  const throttle = askToken && !demoMode();
+
+  if (throttle && isRateLimited("team-token", ip, now)) {
     // Never log the submitted token — only the outcome and source.
     console.warn(`[cli-auth] rate-limited failed auth from ${ip}`);
     return NextResponse.json({ error: "too many attempts, try again later" }, { status: 429 });
@@ -92,7 +97,7 @@ export async function POST(req: Request): Promise<Response> {
 
   if (askToken) {
     if (!checkTeamToken(teamToken)) {
-      recordFail("team-token", ip, now);
+      if (throttle) recordFail("team-token", ip, now);
       console.warn(`[cli-auth] invalid team token from ${ip}`);
       return refuse("token", 401);
     }
