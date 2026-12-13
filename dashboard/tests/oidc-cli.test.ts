@@ -243,6 +243,13 @@ describe("CLI sign-in with OIDC on", () => {
         })
       );
 
+    it("has no outsiders with OIDC_ALLOWED_DOMAINS=*: the JSON sign-in sends everyone to the provider", async () => {
+      process.env.OIDC_ALLOWED_DOMAINS = "*";
+      const res = await postJsonForm({ name: "Ada", email: "ada@gmail.com" });
+      expect(res.status).toBe(409);
+      expect(listPeople(getDb())).toEqual([]);
+    });
+
     it("signs in someone outside the allowed domains with the team token, a name and an email", async () => {
       const res = await tokenForm({ name: "Ada Lovelace", email: "Ada@Gmail.com" });
       expect(res.status).toBe(302);
@@ -393,6 +400,20 @@ describe("/cli-auth page", () => {
       expect(html).toContain('name="email"');
       expect(html).toContain('value="token"');
       expect(html).toContain("No Google account?");
+    } finally {
+      delete process.env.OIDC_ALLOW_TEAM_TOKEN;
+    }
+  });
+
+  it("hides the team token form for outsiders with OIDC_ALLOWED_DOMAINS=*, since any account signs in", async () => {
+    oidcOn();
+    process.env.OIDC_ALLOWED_DOMAINS = "*";
+    process.env.OIDC_ALLOW_TEAM_TOKEN = "1";
+    try {
+      const html = await render();
+      expect(html).toContain("Sign in with Google");
+      expect(html).not.toContain('name="email"');
+      expect(html).not.toContain("No Google account?");
     } finally {
       delete process.env.OIDC_ALLOW_TEAM_TOKEN;
     }

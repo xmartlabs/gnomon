@@ -1,5 +1,5 @@
 import { isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
-import { oidcState } from "@/lib/oidc-config";
+import { allowsAnyDomain, oidcState } from "@/lib/oidc-config";
 import { cliAuthErrorMessage } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
 
@@ -23,7 +23,9 @@ export default async function CliAuthPage({
   const askToken = oidc.mode === "off" || teamTokenConfigured();
   // OIDC_ALLOW_TEAM_TOKEN: people without an account on the provider sign in
   // with the team token, a name and an email, under the provider's button.
-  const outsiders = oidc.mode === "on" && teamTokenForOutsiders();
+  // With OIDC_ALLOWED_DOMAINS=* every account signs in with the provider, so
+  // nobody is an outsider and the team token sign-in stays closed.
+  const outsiders = oidc.mode === "on" && teamTokenForOutsiders() && !allowsAnyDomain(oidc.settings.allowedDomains);
   // A fixed message per code, never text from the URL.
   const message = cliAuthErrorMessage(error);
 

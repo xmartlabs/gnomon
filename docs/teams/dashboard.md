@@ -110,7 +110,7 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 | `OIDC_ISSUER` | No, see [Signing in with your company account](#signing-in-with-your-company-account) | Your identity provider's issuer URL, e.g. `https://accounts.google.com` |
 | `OIDC_CLIENT_ID` | With OIDC | The client you registered with the provider |
 | `OIDC_CLIENT_SECRET` | With OIDC | That client's secret |
-| `OIDC_ALLOWED_DOMAINS` | With OIDC | Comma-separated email domains allowed to sign in, e.g. `example.com`. Matched exactly: subdomains are not included |
+| `OIDC_ALLOWED_DOMAINS` | With OIDC | Comma-separated email domains allowed to sign in, e.g. `example.com`. Matched exactly: subdomains are not included. `*` lets any verified email sign in; see [Open sign-in to any account](company-sign-in.md#open-sign-in-to-any-account). Empty is not `*`: it counts as unset |
 | `PUBLIC_URL` | With OIDC | The dashboard's public address, e.g. `https://gnomon.example.com`. The provider sends people back to `PUBLIC_URL/api/oidc/callback`, and the upload command the pages show points at it rather than at the address the request came in on |
 | `OIDC_MANAGER_EMAILS` | No | Comma-separated emails that see the whole team after signing in with the provider, e.g. `ana@example.com,bo@example.com`. Matched exactly, ignoring case. Each must also be on an allowed domain |
 | `OIDC_ALLOW_TEAM_TOKEN` | No | Set to `1` to let people without an account on the provider upload with `TEAM_TOKEN` and a typed name and email, as without OIDC. Only emails outside `OIDC_ALLOWED_DOMAINS` and their subdomains are accepted that way, so nobody can upload as a teammate. Needs `TEAM_TOKEN`. See [People without a company account](company-sign-in.md#people-without-a-company-account) |
@@ -175,7 +175,7 @@ Turn on OpenID Connect (OIDC) and your identity provider (Google Workspace, Okta
 
 To set it up, follow [Set up sign-in with your company account](company-sign-in.md). It works for any OIDC provider, with Google Workspace on Railway as the worked example. In short: register a web application with your provider whose redirect URI is `PUBLIC_URL/api/oidc/callback`, set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_DOMAINS` and `PUBLIC_URL`, and restart the container. All five are needed: with only some of them set, the container refuses to start and names the missing ones, rather than quietly falling back to the typed-email sign-in.
 
-`OIDC_ALLOWED_DOMAINS` is what keeps out personal accounts: someone who picks their own Gmail account by mistake is refused. The provider must also mark the email as verified.
+`OIDC_ALLOWED_DOMAINS` is what keeps out personal accounts: someone who picks their own Gmail account by mistake is refused, unless you set it to `*`. The provider must also mark the email as verified.
 
 ### Sessions and outages
 
