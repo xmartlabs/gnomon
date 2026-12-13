@@ -173,7 +173,7 @@ class Scan(unittest.TestCase):
         t.session("repo-first", "feat/x", 3, [
             ("Bash", {"command": "gh pr review --repo acme/shop2 31 --approve"}, "ok", False)])
         t.session("by-url", "feat/x", 2, [
-            ("Bash", {"command": "gh pr review https://github.com/acme2/shop/pull/7 --approve"}, "ok", False)])
+            ("Bash", {"command": 'gh pr review https://github.com/acme2/shop/pull/7 --approve -b "2 nits"'}, "ok", False)])
         with open(os.path.join(t.dir, "late.jsonl"), "w") as fh:
             fh.write(json.dumps({"type": "user", "sessionId": "late", "timestamp": "2026-07-02T10:00:00Z",
                                  "message": {"content": [{"type": "tool_use", "id": "t-late", "name": "Bash",
