@@ -36,6 +36,8 @@ Source: the user's requests (L1-L3) and the proposal they accepted with "Si usan
 | T18 | Tribunal N4: no team-token throttle in demo mode, so mistyped tokens can't lock out every visitor behind the shared bucket | S4 | inline | item 2 (throttle guard) | done | RED 1/1 (sixth wrong token got 429); unset-mode throttle pins in cli-auth-route.test.ts stay green |
 | T19 | Tribunal N3: a sign-in that starts a visitor always makes up a fresh id, never the cookie's | S4 | inline | item 2 (visitor isolation) | done | RED 1/1 (chosen id kept) |
 | T20 | Tribunal N1: the fictional team's addresses are turned away at demo sign-in, typed or through the provider (`demo-email`) | S4 | inline | item 2 (sign-in guard) | done | RED 2/2 (token form and OIDC callback); OIDC demo tests moved off grace@example.com |
+| T21 | Tribunal F2: each demo upload counts against DEMO_MAX_VISITOR_MB at once, and a new visitor file drops the cached total | S4 | inline | item 2 (disk guard) | done | RED 1/1 (second upload in the same 5 s got 200, not 507) |
+| T22 | Tribunal N2: a visitor database unused for 30 days (by mtime, moved on open at most daily) is deleted during the usage walk, unless open | S4 | inline | item 1 (deletes stored visitor uploads) | done | RED 2/2 (stale file kept; reopening left mtime old) |
 
 ## Log
 
@@ -65,3 +67,4 @@ Antes de subir, que diga eso, recorda que como estas subiendo en demo los datos 
 - **L20 (2026-12-13), evidence:** RDD review-965a970ce060a902 over 20a897e..bf6e22e (risk, resilience, reliability) approved and acknowledged. Three advisories (R1-001, R4-002, R3-001) found the same race I introduced in T13: the existence check and the open were split by the awaited body read, so a file removed in between sent the upload to demo.db. Fixed in T16 together with R4-001/R3-002 (directory walk per request) and R3-003 (missing guard tests).
 - **L21 (2026-12-13), evidence:** RDD review-f47c695656f3f75d over bf6e22e..1492652 approved and acknowledged. Advisories accepted as bounded tradeoffs: the 5 s usage cache can overshoot the budget by a few files (new visitors are held to 30 a minute); a file deleted after the upload opened it loses that upload without leaking it. R3-003: renamed the openVisitorDb test to say what it proves.
 - **L22 (2026-12-13), user:** "si" — to "¿Hago los 5 fixes más el borrado a los 30 días en un PR nuevo?", after the triage of the tribunal's second run on #157 (`.context/review-triage-2026-12-13-final.md`): fix F1, F2, N4, N3, N1 and delete visitor databases unused for 30 days (N2); F3 stays a documented risk.
+- **L23 (2026-12-13), evidence:** T17-T22 done on branch libreville/demo-hardening. Suite 529/529, tsc ok.

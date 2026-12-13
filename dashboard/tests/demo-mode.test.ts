@@ -286,6 +286,59 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     expect(new URL(res.headers.get("location")!).origin).toBe("http://127.0.0.1:8799");
   });
 
+  it("counts each upload against the budget at once, not when the cached total next expires", async () => {
+    const token = tokenFrom(await signIn("visitor@gmail.com"));
+    const dir = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors");
+    const onDisk = fs.readdirSync(dir).reduce((sum, name) => sum + fs.statSync(path.join(dir, name)).size, 0);
+    const { makeSummary } = await import("./fixtures/summary");
+    const payload = Buffer.byteLength(JSON.stringify(makeSummary()));
+    // Room for half an upload: the first fits, the second, a moment later, must not.
+    process.env.DEMO_MAX_VISITOR_MB = String((onDisk + payload / 2) / (1024 * 1024));
+    try {
+      expect((await upload(token)).status).toBe(200);
+      expect((await upload(token)).status).toBe(507);
+    } finally {
+      delete process.env.DEMO_MAX_VISITOR_MB;
+    }
+  });
+
+  it("deletes a visitor's database unused for 30 days, keeping recent ones and ones still open", async () => {
+    const { _resetDemoDbForTests } = await import("@/lib/demo-db");
+    const dir = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors");
+    const filesOf = (id: string) => fs.readdirSync(dir).filter((name) => name.startsWith(id));
+    const age = (id: string, days: number) => {
+      const when = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      for (const name of filesOf(id)) fs.utimesSync(path.join(dir, name), when, when);
+    };
+    const stale = visitorCookie(await signIn("stale@gmail.com"))!;
+    const recent = visitorCookie(await signIn("recent@gmail.com"))!;
+    _resetDemoDbForTests(); // close both, as after a quiet month
+    age(stale, 31);
+    age(recent, 29);
+    fs.writeFileSync(path.join(dir, `${stale}.db-wal`), ""); // its journal goes too
+    age(stale, 31);
+    const open = visitorCookie(await signIn("open@gmail.com"))!;
+    age(open, 31); // old on disk, but in use right now
+
+    expect(visitorCookie(await signIn("next@gmail.com"))).not.toBeNull(); // measures, and sweeps
+    expect(filesOf(stale)).toEqual([]);
+    expect(filesOf(recent)).not.toEqual([]);
+    expect(filesOf(open)).not.toEqual([]);
+  });
+
+  it("counts a visit as use, so a visitor who comes back keeps their uploads", async () => {
+    const { _resetDemoDbForTests } = await import("@/lib/demo-db");
+    const res = await signIn("visitor@gmail.com");
+    const visitor = visitorCookie(res)!;
+    expect((await upload(tokenFrom(res))).status).toBe(200);
+    _resetDemoDbForTests();
+    const file = path.join(path.dirname(process.env.GNOMON_DB_PATH!), "demo-visitors", `${visitor}.db`);
+    const old = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(file, old, old);
+    expect(await emailsSeenBy(visitor)).toContain("visitor@gmail.com");
+    expect(Date.now() - fs.statSync(file).mtimeMs).toBeLessThan(60_000);
+  });
+
   it("opens no database for an upload whose visitor file is gone or whose id is malformed, never demo.db", async () => {
     const { openVisitorDb, _resetDemoDbForTests } = await import("@/lib/demo-db");
     const visitor = visitorCookie(await signIn("visitor@gmail.com"))!;
