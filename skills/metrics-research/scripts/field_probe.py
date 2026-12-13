@@ -25,6 +25,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 # Commands that print or search text. A test name in their arguments is not a test run.
 TEXT_HEADS = {"git", "gh", "grep", "rg", "ag", "ack", "echo", "printf", "cat", "sed", "awk", "head",
               "tail", "less", "more", "ls", "find", "jq", "tee", "wc", "sort"}
+# Commands that run a quoted argument as a command line: `bash -c "pytest -q"`, `ssh host "make test"`.
+EXEC_HEADS = {"bash", "sh", "zsh", "dash", "ssh", "docker", "podman", "kubectl", "eval", "nix-shell"}
 TRUNK = {"main", "master", "development", "develop", "staging", "uat", "production", "HEAD", ""}
 PR_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 REVIEW_NUMBER = re.compile(
@@ -94,12 +96,16 @@ def runs_a_test(acc, bash_runs_tests, cmd):
                 delim = None
             continue
         toks = list(acc._strip_launch_prefix(seg))
-        at = next((i for i, x in enumerate(seg) if x.startswith("<<")), None)
+        at = next((i for i, x in enumerate(seg) if x.startswith("<<") and not x.startswith("<<<")), None)
         if at is not None:
             word = seg[at].lstrip("<-") or (seg[at + 1] if at + 1 < len(seg) else "")
             delim = word.strip("'\"") or None
-        if (toks and os.path.basename(toks[0]) not in TEXT_HEADS
+        head = os.path.basename(toks[0]) if toks else ""
+        if (toks and head not in TEXT_HEADS
                 and bash_runs_tests(" ".join(x for x in toks if not any(c.isspace() for c in x)))):
+            return True
+        if ({head, os.path.basename(seg[0]) if seg else ""} & EXEC_HEADS
+                and any(runs_a_test(acc, bash_runs_tests, x) for x in seg if any(c.isspace() for c in x))):
             return True
     return False
 
@@ -138,9 +144,8 @@ def scan_transcripts(since, until, root):
     from gnomon.taxonomy import bash_runs_tests
     lo, hi = parse_window([f"--since={since}", f"--until={until}"])
     info = collections.defaultdict(lambda: {"test_calls": set(), "runner_calls": set(), "unknown_calls": set(),
-                                            "created": set(),
-                                            "reviewed": [], "branches": set(), "first": None,
-                                            "pending": set()})
+                                            "created": set(), "reviewed": [], "branches": set(),
+                                            "last": None, "pending": set()})
     late, repos = [], {}
     for f in glob.glob(os.path.join(root, "projects", "**", "*.jsonl"), recursive=True):
         try:
@@ -164,9 +169,10 @@ def scan_transcripts(since, until, root):
                 if not sid or when.tzinfo is None or when < lo:
                     continue
                 after = when >= hi
-                s = {"reviewed": late, "pending": set()} if after else info[sid]
-                if not after and (not s["first"] or when < s["first"]):
-                    s["first"] = when
+                s = {"reviewed": late, "pending": info[sid]["pending"] if sid in info else set(),
+                     "created": info[sid]["created"] if sid in info else set()} if after else info[sid]
+                if not after and (not s["last"] or when > s["last"]):
+                    s["last"] = when
                 repo = repo_name(str(ev.get("cwd") or ""), repos)
                 branch = ev.get("gitBranch") or ""
                 if not after and branch not in TRUNK:
@@ -228,8 +234,8 @@ def test_detection(rows, info):
 
 
 def review_link(rows, info, late=()):
-    """One hop: a PR this session opened was reviewed later elsewhere. Two hops: also a PR opened
-    from the same branch by a session that worked on only that branch."""
+    """One hop: a PR this session opened was reviewed elsewhere after the session's last event. Two
+    hops: also a PR opened from the same branch by a session that worked on only that branch."""
     unreviewed = [s for s, (eligible, reviewed, _t, _c) in rows.items() if eligible and not reviewed]
     reviews_of = collections.defaultdict(list)
     for owner, s in info.items():
@@ -249,7 +255,7 @@ def review_link(rows, info, late=()):
         return out
 
     def reviewed_later(sid, nodes):
-        return any(owner != sid and ts >= info[sid]["first"]
+        return any(owner != sid and ts >= info[sid]["last"]
                    for pr in nodes for owner, ts in reviews_of.get(pr, []))
 
     seen = [s for s in unreviewed if s in info]
@@ -283,9 +289,12 @@ def main(argv=None):
     ap.add_argument("--claude-dir", help="default: $CLAUDE_CONFIG_DIR or ~/.claude")
     ap.add_argument("--out", default="gnomon-field-probe-result.json")
     args = ap.parse_args(argv)
-    for flag in ("since", "until"):
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", getattr(args, flag)):
-            ap.error(f"--{flag} must be YYYY-MM-DD")
+    try:
+        days = [datetime.strptime(getattr(args, flag), "%Y-%m-%d") for flag in ("since", "until")]
+    except ValueError:
+        ap.error("--since and --until must be calendar dates, YYYY-MM-DD")
+    if days[0] > days[1]:
+        ap.error("--since is after --until")
     root = claude_root(args.claude_dir)
     if not os.path.isdir(os.path.join(root, "projects")):
         ap.error(f"no Claude Code transcripts under {root}/projects")

@@ -187,6 +187,10 @@ class Scan(unittest.TestCase):
                                                           "message": "plain text"}) + "\n")
         self.info, self.late = probe.scan_transcripts("2026-06-01", "2026-06-30", self.root)
 
+    def test_a_session_ends_at_its_latest_event(self):
+        from datetime import datetime, timezone
+        self.assertEqual(self.info["by-number"]["last"], datetime(2026, 6, 10, 10, 1, 1, tzinfo=timezone.utc))
+
     def test_trunk_branches_are_not_linked(self):
         self.assertEqual(self.info["on-trunk"]["branches"], set())
         self.assertEqual(self.info["by-number"]["branches"], {("shop", "feat/x")})
@@ -209,6 +213,26 @@ class Scan(unittest.TestCase):
 
     def test_lines_of_another_shape_are_skipped(self):
         self.assertIn("odd", self.info)
+
+    def test_a_pr_created_just_before_the_window_ends_is_kept(self):
+        from datetime import timedelta, timezone
+        from gnomon.sources.discovery import parse_window
+        _lo, hi = parse_window(["--since=2026-06-01", "--until=2026-06-30"])
+        root = tempfile.mkdtemp(prefix="probe-edge-")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        d = os.path.join(root, "projects", "p")
+        os.makedirs(d)
+
+        def at(delta):
+            return (hi + delta).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        lines = [{"sessionId": "s", "timestamp": at(timedelta(minutes=-1)), "message": {"content": [
+                     {"type": "tool_use", "id": "c1", "name": "Bash", "input": {"command": "gh pr create --fill"}}]}},
+                 {"sessionId": "s", "timestamp": at(timedelta(minutes=1)), "message": {"content": [
+                     {"type": "tool_result", "tool_use_id": "c1", "content": PR}]}}]
+        with open(os.path.join(d, "s.jsonl"), "w") as fh:
+            fh.write("\n".join(json.dumps(x) for x in lines) + "\n")
+        info, _late = probe.scan_transcripts("2026-06-01", "2026-06-30", root)
+        self.assertEqual(list(info["s"]["created"]), [("shop", "7")])
 
     def test_the_window_ends_at_local_midnight_as_in_gnomon(self):
         from datetime import timedelta, timezone
@@ -265,28 +289,46 @@ class RunsATest(unittest.TestCase):
 
     def test_test_runs_in_any_form(self):
         for cmd in ("pytest -q", "npm test", "FOO=1 pytest -q", "./manage.py test", "sudo pytest",
-                    "docker compose run web pytest", "cd api && go test ./..."):
+                    "docker compose run web pytest", "cd api && go test ./...", 'bash -c "cd app && pytest -q"',
+                    'docker compose run app sh -c "cd /app && pytest tests"',
+                    'python3 - <<< "x" && pytest tests'):
             self.assertTrue(self.check(cmd), cmd)
 
     def test_a_test_name_inside_text_is_not_a_run(self):
         for cmd in ('git commit -am "make pytest happy"', "grep -rn pytest .", 'echo "run pytest later"',
                     "cat <<EOF\npytest\nEOF", "cat <<'EOF' > notes.md\nnpm test\nEOF",
-                    './release.sh "after pytest passes"', "cat << EOF > run.md\npytest -q\nEOF"):
+                    './release.sh "after pytest passes"', "cat << EOF > run.md\npytest -q\nEOF",
+                    'bash -c "echo run pytest later"'):
             self.assertFalse(self.check(cmd), cmd)
 
 
-def _info(first, created=(), reviewed=(), branches=()):
-    return {"first": first, "created": set(created), "reviewed": list(reviewed),
+def _info(last, created=(), reviewed=(), branches=()):
+    """A session whose last event is at `last`."""
+    return {"created": set(created), "reviewed": list(reviewed), "last": last,
             "branches": set(branches), "test_calls": set(), "runner_calls": set(), "unknown_calls": set()}
 
 
 class ReviewLink(unittest.TestCase):
     rows = {"a": (True, False, False, set())}
 
-    def test_a_review_before_the_session_started_does_not_count(self):
+    def test_a_review_before_the_session_ended_does_not_count(self):
         info = {"a": _info("2026-06-10T10", created=[("shop", "7")]),
                 "b": _info("2026-06-09T10", reviewed=[(("shop", "7"), "2026-06-09T11")])}
         self.assertEqual(probe.review_link(self.rows, info)["reviewed_later_one_hop"], 0)
+
+    def test_a_review_while_the_session_still_works_does_not_count(self):
+        info = {"a": _info("2026-06-10T18", created=[("shop", "7")]),
+                "b": _info("2026-06-10T12", reviewed=[(("shop", "7"), "2026-06-10T12")])}
+        self.assertEqual(probe.review_link(self.rows, info)["reviewed_later_one_hop"], 0)
+        info["b"]["reviewed"] = [(("shop", "7"), "2026-06-10T19")]
+        self.assertEqual(probe.review_link(self.rows, info)["reviewed_later_one_hop"], 1)
+
+    def test_an_old_pr_on_a_reused_branch_does_not_count(self):
+        x = ("shop", "feat/x")
+        info = {"a": _info("2026-06-10T10", branches=[x]),
+                "o": _info("2026-06-01T10", created=[("shop", "7")], branches=[x]),
+                "r": _info("2026-06-02T10", reviewed=[(("shop", "7"), "2026-06-02T10")])}
+        self.assertEqual(probe.review_link(self.rows, info)["reviewed_later_two_hop"], 0)
 
     def test_a_review_in_the_same_session_does_not_count(self):
         info = {"a": _info("2026-06-10T10", created=[("shop", "7")],
@@ -332,6 +374,12 @@ class Arguments(unittest.TestCase):
 
     def test_a_malformed_date_is_an_error(self):
         self.assertEqual(self._main("--since=June", "--until=2026-06-30"), 2)
+
+    def test_a_date_that_does_not_exist_is_an_error_before_any_work(self):
+        with mock.patch.object(probe, "session_rows") as rows:
+            self.assertEqual(self._main("--since=2026-11-01", "--until=2026-11-31"), 2)
+            self.assertEqual(self._main("--since=2026-07-01", "--until=2026-06-30"), 2)
+        rows.assert_not_called()
 
 
 if __name__ == "__main__":
