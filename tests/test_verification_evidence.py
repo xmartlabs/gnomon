@@ -45,7 +45,8 @@ class BrowserCheckNameTest(unittest.TestCase):
                      "mcp__claude-in-chrome__tabs_create_mcp",
                      "mcp__mobile-mcp__mobile_launch_app",
                      "mcp__figma__get_screenshot", "mcp__engram__mem_search",
-                     "Bash", "mcp__playwright"):
+                     "Bash", "mcp__playwright", "mcp__clickhouse__describe_table",
+                     "mcp__docs__read_page"):
             self.assertFalse(mcp_inspects_result(name), name)
 
 
@@ -161,6 +162,11 @@ class StaticCheckCommandTest(unittest.TestCase):
             self.assertTrue(bash_runs_static_check(cmd), cmd)
         for cmd in ("# eslint .", "echo hi # eslint .", 'git commit -m "#12; eslint ."'):
             self.assertFalse(bash_runs_static_check(cmd), cmd)
+
+    def test_a_heredoc_drops_only_its_body(self):
+        for cmd in ('grep x <<< "foo"\npnpm lint', "echo $((1 << 3))\npnpm lint",
+                    "cat <<EOF | mypy -\nx = 1\nEOF", "cat <<-EOF\n\teslint .\n\tEOF\npnpm lint"):
+            self.assertTrue(bash_runs_static_check(cmd), cmd)
 
 
 class StaticCheckCoverageTest(unittest.TestCase):

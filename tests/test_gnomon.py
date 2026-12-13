@@ -1966,13 +1966,15 @@ class TestEndToEndRunners(unittest.TestCase):
         for cmd in ("pnpm e2e", "pnpm run e2e", "npm run e2e", "yarn e2e", "bun run e2e",
                     "pnpm --filter web e2e", "pnpm e2e --project chromium",
                     "npx cypress run", "cypress run --spec a.cy.ts", "detox test -c ios.sim",
-                    "maestro test flows/login.yaml"):
+                    "maestro test flows/login.yaml", "npm run cypress:run", "pnpm cypress:ci",
+                    "yarn cypress:headless"):
             self.assertTrue(bash_runs_tests(cmd), cmd)
 
     def test_e2e_setup_and_project_tools_stay_out(self):
         from gnomon.taxonomy import bash_runs_tests
         for cmd in ("pnpm e2e:stack up", "pnpm e2e:stack down", "pnpm run e2e:setup",
-                    "docker compose -f e2e.yml up", "cypress open", "detox build -c ios.sim",
+                    "docker compose -f e2e.yml up", "cypress open", "npm run cypress:open",
+                    "detox build -c ios.sim",
                     "maestro studio", "echo e2e", "mytool e2e run"):
             self.assertFalse(bash_runs_tests(cmd), cmd)
 

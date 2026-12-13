@@ -518,8 +518,9 @@ _SHELL_TEST_RE = re.compile(
     # JS/TS
     r'|jest|vitest|mocha|jasmine|ava|playwright\s+test|wtr|web-test-runner|karma'
     # e2e runners: `cypress open` is the interactive app, `detox build` and `maestro studio`
-    # are setup, so only the run subcommands count.
-    r'|cypress\s+run|detox\s+test|maestro\s+test'
+    # are setup, so only the run subcommands count. A `cypress:<name>` package script
+    # counts unless it is `cypress:open`.
+    r'|cypress(?:\s+run|:(?!open\b)[\w:-]+)|detox\s+test|maestro\s+test'
     r'|(?:node|tsx)\s+(?:[^\s;&|)]+\s+)*?--test'                     # node/tsx built-in runner
     # Go / Rust
     # cargo: a toolchain (+nightly) or flags may come first; nextest, insta, llvm-cov and
@@ -600,8 +601,12 @@ _LAUNCHER_VALUE_FLAGS = {
     "xargs": {"-I", "-n", "-P", "-L", "-d"}, "time": {"-o", "-f"},
 }
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-# A heredoc body is data, not commands: `cat <<EOF ... EOF` drops from the scan.
-_HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?(?:\n\2\b|\Z)", re.S)
+# A heredoc body is data, not commands: `cat <<EOF ... EOF` drops from the scan. The
+# rest of the opener line stays (`cat <<EOF | mypy -`); `<<<` here-strings and `1 << 3`
+# shifts are not heredocs, and `<<-` allows a tab-indented terminator.
+_HEREDOC_RE = re.compile(
+    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n.*?)?(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
+    re.S)
 # A `#` that starts a word outside quotes comments out the rest of its line. Quoted
 # strings and escapes match first, so a `#` inside them, or inside a word, stays.
 _COMMENT_RE = re.compile(r"""('[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?:^|(?<=[\s;&|()]))#[^\n]*""", re.M)
@@ -613,7 +618,7 @@ _INFO_FLAGS = frozenset({"--init", "--version", "--help", "-h"})
 def _command_segments(cmd):
     """The word lists of each command in a shell line, split on separators outside
     quotes; heredoc bodies and comments are skipped."""
-    text = _COMMENT_RE.sub(lambda m: m.group(1) or "", _HEREDOC_RE.sub("", cmd or ""))
+    text = _COMMENT_RE.sub(lambda m: m.group(1) or "", _HEREDOC_RE.sub(r"\3", cmd or ""))
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lexer.commenters = ""
     lexer.whitespace = " \t\r"
@@ -699,12 +704,13 @@ _BROWSER_INSPECT_HINTS = ("screenshot", "snapshot", "console", "network", "evalu
 
 def mcp_inspects_result(name):
     """Whether an MCP call is a browser or simulator check: a `browser` server (Chrome,
-    Playwright, a mobile simulator) and a tool name that reads the result."""
+    Playwright, a mobile simulator) and a tool name that reads the result. Only the server
+    name decides: the tool-name fallback would let `describe_table` pass as a browser."""
     parts = (name or "").split("__")
     if len(parts) < 3 or parts[0] != "mcp":
         return False
     server, tool = parts[1], parts[-1]
-    if classify_mcp_subcategory(server, tool) != "browser":
+    if classify_mcp_subcategory(server) != "browser":
         return False
     return any(hint in tool.lower() for hint in _BROWSER_INSPECT_HINTS)
 
