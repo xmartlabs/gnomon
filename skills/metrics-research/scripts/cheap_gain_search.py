@@ -28,7 +28,8 @@ from gnomon.taxonomy import KNOWN_CLIS, bash_runs_tests  # noqa: E402
 UNTESTED_EVERY = 4
 # Test runners are their own gene (runner_version), so a version check that counts as a test
 # run shows under its own label rather than hidden inside cli*.
-_RUNNERS = sorted(c for c in KNOWN_CLIS if bash_runs_tests(f"{c} --version"))
+# Named bare, so the list does not depend on whether `<runner> --version` counts.
+_RUNNERS = sorted(c for c in KNOWN_CLIS if bash_runs_tests(c))
 _FRESH_CLIS = sorted(c for c in KNOWN_CLIS if c not in ("grep", "make", "jq") and c not in _RUNNERS)
 
 # (step, argument). None means a fresh name per use, so a distinct-count term sees new values.
