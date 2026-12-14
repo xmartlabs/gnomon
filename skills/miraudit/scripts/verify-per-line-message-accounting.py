@@ -22,16 +22,17 @@ This check pins what the accumulator does rather than asserting what it should d
 same convention verify-compounding-symmetry.py uses for the add_memory asymmetry. It goes
 red when the behaviour CHANGES, which is the event worth being told about.
 
-Three counters sit on that path (accumulator.py:1050-1079) and all three take the block
-count as a multiplier:
+Three counters sit on that path, and before #86 all three took the block count as a
+multiplier:
 
     assistant_turns   published in volume, scored by nothing
     model_counter     -> stack.models -> offload_share -> model_mix, an AQ axis (weight 50)
     token_usage       -> model_usage[].tokens_*, published, scored by nothing
 
-So this is NOT only about tokens: `model_counter` reaches a score, and not uniformly -- on
+So this was NOT only about tokens: `model_counter` reaches a score, and not uniformly -- on
 the corpus this was written against the default model averaged 1.97 blocks per message and
-the others 2.05-2.45, so the ratio drifts toward reporting more offloading than happened.
+the others 2.05-2.45, so the ratio drifted toward reporting more offloading than happened.
+All three now count once per message, and this check pins that.
 
 `token_usage` itself feeds no axis: aq.py builds Token economy from cli_share, not from here.
 """
@@ -129,9 +130,8 @@ for label, key, per_block in FIELDS:
     if not ok:
         FAILED.append(f"{label}: 1 line gave {got1} (pinned {USAGE[key]}), "
                       f"3 lines gave {got3} (pinned {PINNED[label]})")
-    drift = "" if PINNED[label] == IMPLIED[label] else "  <- inflated"
     print(f"{label:<18}{got1:>9}{got3:>10}{PINNED[label]:>9}{IMPLIED[label]:>9}"
-          f"{got3 / max(1, USAGE[key]):>8.1f}x  {'[ok]' if ok else '[??]'}{drift}")
+          f"{got3 / max(1, USAGE[key]):>8.1f}x  {'[ok]' if ok else '[??]'}")
 
 # The two counters that are not tokens. model_counter is the one with a score behind it.
 c1, c3 = counters(one_line), counters(three_lines)
@@ -146,11 +146,9 @@ for label, reaches in (("model_counter", "stack.models -> model_mix (an AQ axis)
                       f"(pinned 1 and 1)")
     print(f"{label:<18}{got1:>9}{got3:>10}{1:>9}{1:>9}   {reaches}  "
           f"{'[ok]' if ok else '[??]'}")
-print("\n  model_counter is why this is not only a payload defect: stack.models feeds")
-print("  offload_share = 1 - top/total, so a per-model difference in blocks-per-message")
-print("  moves that ratio. Whether it moves the SCORE depends on saturation -- sat() clamps")
-print("  at OFFLOAD_SHARE_TARGET, so a corpus already above it absorbs the whole bias and a")
-print("  corpus below it does not.")
+print("\n  model_counter is why this was not only a payload defect: stack.models feeds")
+print("  offload_share = 1 - top/total, so before #86 a per-model difference in")
+print("  blocks-per-message moved that ratio.")
 
 # CONTROL. The single-line case must be right whatever happens to the multi-line one: if it
 # were also wrong, the comparison above would be measuring something else entirely.
@@ -171,18 +169,9 @@ print(f"\n  CONTROL: output growing 4, 4, 175 over three lines counts {got}, wan
 if got != 175:
     FAILED.append(f"growing output: three lines gave {got}, want 175")
 
-infl = [l for l, _k, _b in FIELDS if PINNED[l] != IMPLIED[l]]
-print()
-if infl:
-    print(f"  INFLATED by the block count: {', '.join(infl)}.")
-    print("  These are published to a person by profiles.model_usage_from_models "
-          "(tokens_input,\n  tokens_cache_read, tokens_cache_creation). They do NOT feed the "
-          "AQ: aq.py builds\n  Token economy from cli_share, so no score moves.")
-else:
-    print("  No per-message field moved with the block count.")
-
-print("\n  NOT CHECKED: the size-weighted factor over a real corpus. The 3x here is this")
-print("  fixture's block count, not a measurement of anybody's month.")
+print("\n  Every field and counter counts once per message, whatever the block count.")
+print("  token_usage is published to a person by profiles.model_usage_from_models and feeds")
+print("  no AQ axis; model_counter feeds model_mix through offload_share.")
 
 # ---- two credit policies inside one number ------------------------------------------------
 # The section above is about ONE message written as several lines. This one is about counters
