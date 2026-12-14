@@ -708,6 +708,12 @@ class Accumulator:
         seen only in native subagent or guardian rollouts."""
         return self._worker_sessions | self._codex_roles.subagent_only()
 
+    def _developer_month_sessions(self):
+        """month_sessions without the ids _non_developer_sessions leaves out, so a
+        month's session count matches the window's."""
+        not_dev = self._non_developer_sessions()
+        return {mk: sids - not_dev for mk, sids in self.month_sessions.items()}
+
     def _orca_links(self):
         """{"corpus": (verified, reviewed), month: (verified, reviewed)} from
         _orca_checked_workers, cached until another fact or tool result arrives (every
@@ -2055,7 +2061,7 @@ class Accumulator:
                 "month": mk,
                 "prompts": self.month_prompts.get(mk, 0),
                 "tool_calls": self.month_tools.get(mk, 0),
-                "sessions": len(self.month_sessions.get(mk, ())),
+                "sessions": len(self.month_sessions.get(mk, set()) - _not_dev),
                 "active_days": len(self.month_dates.get(mk, ())),
                 "tool_churn_lines": self.month_churn.get(mk, 0),
                 "models": mm.most_common(3),
@@ -2299,7 +2305,7 @@ class Accumulator:
             month_churn=self.month_churn,
             month_models=self.month_models,
             month_model_tokens=self.month_model_tokens,
-            month_sessions=self.month_sessions,
+            month_sessions=self._developer_month_sessions(),
             month_dates=self.month_dates,
             month_assistant_turns=self.month_assistant_turns,
             month_thinking_blocks=self.month_thinking_blocks,
@@ -2347,7 +2353,7 @@ class Accumulator:
             month_sidechain_tools=self.month_sidechain_tools,
             month_command_only=self.month_command_only,
             month_churn=self.month_churn, month_models=self.month_models,
-            month_sessions=self.month_sessions, month_assistant_turns=self.month_assistant_turns,
+            month_sessions=self._developer_month_sessions(), month_assistant_turns=self.month_assistant_turns,
             month_thinking_blocks=self.month_thinking_blocks,
             month_bash_authored_lines=self.month_bash_authored_lines,
             month_tool_errors=self.month_tool_errors, month_recovered_errors=self.month_recovered_errors,

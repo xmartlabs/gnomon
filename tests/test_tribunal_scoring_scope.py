@@ -65,6 +65,17 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
         self.assertEqual(stats["volume"]["tool_calls_total"], 3)
         self.assertEqual(len(preflight.get("codex", ())), 0)
 
+    def test_month_counts_leave_native_subagents_out_too(self):
+        root = _codex_rows(originator="codex_vscode")
+        root[0]["payload"]["id"] = "root-1"
+        root[0]["payload"]["source"] = "vscode"
+        with tempfile.TemporaryDirectory() as tmp:
+            sources = (_write_native_children(tmp, 2)
+                       + _write_codex_rollouts(tmp, {"root": root}))
+            _preflight, stats = _scored(sources)
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual([m["sessions"] for m in stats["progression"]["monthly"]], [1])
+
     def test_a_native_subagent_keeps_its_tool_calls_and_skills(self):
         rows = _codex_rows(originator="codex_vscode", native_parent="parent-thread")
         rows[0]["payload"]["id"] = "native-skill"
