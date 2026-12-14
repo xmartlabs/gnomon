@@ -574,10 +574,10 @@ _SHELL_KEYWORDS = frozenset({"if", "then", "do", "else", "elif", "while", "until
 # Wrappers that run the rest of the line, with the flags that take a value; `timeout` also
 # takes its duration before the command.
 _WRAPPERS = {"timeout": {"-s", "--signal", "-k", "--kill-after"}, "nohup": set(), "exec": {"-a"},
-             "stdbuf": set(), "watch": {"-n", "--interval", "-d"}}
+             "stdbuf": set(), "watch": {"-n", "--interval"}}
 # `$(cmd)` and backquoted commands run even inside double quotes.
 _SUBSTITUTION_RE = re.compile(r"\$\(([^()]*(?:\([^()]*\)[^()]*)*)\)|`([^`]*)`")
-_REDIRECT_RE = re.compile(r"^\d*[<>]")
+_REDIRECT_RE = re.compile(r"\d*[<>]")
 
 
 _V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
@@ -693,8 +693,11 @@ def _skip_wrapper_args(words, value_flags):
 
 
 def _substitutions(cmd):
-    """The commands in `$(...)` and backquotes outside heredoc bodies and single quotes."""
-    text = re.sub(r"'[^']*'", "", _HEREDOC_RE.sub(r"\3", cmd or ""))
+    """The commands in `$(...)` and backquotes outside heredoc bodies, single quotes and
+    comments; an escaped backquote (`\\``) is text."""
+    text = _SHELL_TEXT_RE.sub(_shell_text_part, _HEREDOC_RE.sub(r"\3", cmd or ""))
+    text = re.sub(r"\\.", "", re.sub(
+        r"""("(?:\\.|[^"\\])*")|'[^']*'""", lambda m: m.group(1) or "", text))
     for match in _SUBSTITUTION_RE.finditer(text):
         yield match.group(1) if match.group(1) is not None else match.group(2)
 
@@ -744,7 +747,11 @@ def _test_run_segment(words):
         return False
     name, tail = runner
     # A redirect ends the runner's arguments (`jest -v 2>&1`, `pytest -V >/dev/null`).
-    tail = next((tail[:i] for i, word in enumerate(tail) if _REDIRECT_RE.match(word)), tail)
+    for i, word in enumerate(tail):
+        redirect = _REDIRECT_RE.search(word)
+        if redirect:
+            tail = tail[:i] + ([word[:redirect.start()]] if redirect.start() else [])
+            break
     # Only the runner's own flags count: `docker run --init img pytest` still runs it.
     # `-V` alone prints the version; `-v` alone does only for these runners (`pytest -v`
     # is verbose and runs the suite).
