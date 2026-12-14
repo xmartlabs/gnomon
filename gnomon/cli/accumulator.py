@@ -198,6 +198,9 @@ class Accumulator:
         self._orphan_codex_exec = set(getattr(codex_exec_links, "orphans", ()) or ())
         self._worker_sessions = self._linked_codex_exec_children | self._orphan_codex_exec
         self._codex_roles = CodexSessionRoles()
+        # Spawned Codex agent session id -> the thread that spawned it, to file the work
+        # of an agent spawned by another agent under the root session.
+        self._codex_spawn_parent = {}
         self.files_parsed = 0
         self.lines_total = 0
         self.lines_bad = 0
@@ -794,6 +797,29 @@ class Accumulator:
                            & self.month_planning_skill_eligible_sessions.get(month, set())))
                 for month in months}
 
+    def _fold_nested_codex_spawns(self):
+        """File the facts of an agent spawned by a spawned agent under the root session.
+
+        A spawned agent's facts are filed under the thread that spawned it as they are
+        read. When that thread is itself a spawned agent, its bucket belongs to no
+        developer session, and the root is known only once every rollout has been read:
+        such buckets move to the root here. Idempotent."""
+        def root(sid):
+            seen = set()
+            while sid in self._codex_spawn_parent and sid not in seen:
+                seen.add(sid)
+                sid = self._codex_spawn_parent[sid]
+            return sid
+        for buckets in (self.session_ordered_tools,
+                        *self.month_session_ordered_tools.values()):
+            for key in [k for k in buckets
+                        if k[0] == "codex" and k[1] in self._codex_spawn_parent]:
+                target = ("codex", root(key[1]))
+                facts = buckets.pop(key)
+                for fact in facts:
+                    fact["_session_group_key"] = target
+                buckets[target].extend(facts)
+
     def _developer_timed_sessions(self):
         """The timed sessions total_sessions counts: session_ts minus workers and
         native Codex subagents. Window numerators intersect with it, as the per-month
@@ -1155,6 +1181,10 @@ class Accumulator:
         # _non_developer_sessions). Roles are judged on every event, in the window or
         # not, as the preflight judges them.
         self._codex_roles.observe(self._cur_src, ev)
+        _spawner = ev.get("codexParentThreadId")
+        if (_spawner and sid and sid != _spawner
+                and is_native_codex_subagent(self._cur_src, ev)):
+            self._codex_spawn_parent[sid] = _spawner
         admitted, dt = event_in_window(ev, since_dt, until_dt)
         if not admitted:                                      # honor the active window
             return None
@@ -1926,6 +1956,7 @@ class Accumulator:
         """Build the full corpus stats dict. Also stashes self.gc (the raw git_churn
         dict) for the narrative payload main() consumes."""
         self._flush_pending_skills()
+        self._fold_nested_codex_spawns()
         # ---- derive ----------------------------------------------------------
         # C4: aggregate_ordered applies cross-session consume-once plan credit
         # across the WHOLE corpus (not per-session derive_ordered_behavior).
@@ -2312,6 +2343,7 @@ class Accumulator:
         disagree.
         """
         self._flush_pending_skills()
+        self._fold_nested_codex_spawns()
         no_tool_activity = (self.tool_use_total == 0 and bool(self.source_sessions))
         all_sources_no_agent = bool(self.source_sessions) and (
             set(self.source_sessions.keys()) <= _AGENT_UNSUPPORTED_SOURCES
@@ -2414,6 +2446,7 @@ class Accumulator:
         (the pre-single-pass per-source path). Inheriting corpus-level flags here would
         flip a prompt-only source's null metrics from None to 0 and mis-bound its churn."""
         self._flush_pending_skills()
+        self._fold_nested_codex_spawns()
         _s_tool_total = self.tool_use_total
         # C4: cross-session consume-once credit, scoped to this source's sessions.
         _source_ordered = _drop_linked_child_buckets(self.session_ordered_tools, src_name)
