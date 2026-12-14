@@ -594,7 +594,11 @@ def _git_runs_tests(words):
         if word == "run" and "bisect" in words[1:i]:
             return _test_run_segment(words[i + 1:])
         if word == "foreach" and "submodule" in words[1:i]:
-            command = [arg for arg in words[i + 1:] if not arg.startswith("-")]
+            # `--recursive` and other options come before the command; the command's own
+            # flags stay (`foreach jest --version`).
+            command = words[i + 1:]
+            while command and command[0].startswith("-"):
+                command = command[1:]
             return bash_runs_tests(" ".join(command))
         if "rebase" not in words[1:i]:
             continue

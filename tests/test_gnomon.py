@@ -2015,7 +2015,8 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
         for cmd in ('git rebase -x "echo a" -x pytest main', 'git rebase --exec="echo a" --exec=pytest main',
                     'git submodule foreach "npm test"'):
             self.assertTrue(bash_runs_tests(cmd), cmd)
-        self.assertFalse(bash_runs_tests('git submodule foreach "echo pytest"'))
+        for cmd in ('git submodule foreach "echo pytest"', "git submodule foreach --recursive jest --version"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
 
     def test_only_the_runner_s_own_flags_make_it_a_version_check(self):
         from gnomon.taxonomy import bash_runs_tests
