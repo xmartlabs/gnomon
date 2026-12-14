@@ -108,6 +108,7 @@ A local run writes these files to the current directory, or to `--output-dir`:
 | `report.md` | The same statistics as readable text |
 | `stats.json` | Every computed metric, including the full AQ breakdown. Never uploaded |
 | `summary.json` | The shareable subset: counts and scores with no prompts, quotes or file paths. This is exactly what a sharing run uploads; see [Privacy](../project/privacy.md#what-is-uploaded) for every field |
+| `low_volume.json` | Written next to `summary.json`: the tools the low-volume filter left out (fewer than 10 sessions in the window) and their session counts, so a sharing run can tell you why a month came out empty. Never uploaded |
 | `narrative_input.md` | Short excerpts from your transcripts, prepared for an optional narrative written by a language model. Never uploaded |
 
 `gnomon --local` always writes `summary.json`. `python3 paxel.py` writes it only with `--summary`.

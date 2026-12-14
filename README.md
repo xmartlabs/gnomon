@@ -51,6 +51,7 @@ Nothing leaves your machine. To run from a checkout instead, see
 | `profile.html` | Your profile: the GStack scorecard, the AQ with its pillars and axes, and what to work on next |
 | `report.md` / `stats.json` | Every computed metric, as text and as JSON |
 | `summary.json` | The shareable subset, with no prompts, quotes or file paths. See [Usage & outputs](https://xmartlabs.github.io/gnomon/get-started/usage/#outputs) |
+| `low_volume.json` | Written next to `summary.json`: the tools left out for having fewer than 10 sessions in the window, with their session counts. Never uploaded |
 
 These files hold data derived from your transcripts; don't commit them.
 

@@ -35,6 +35,9 @@ from gnomon.upload.mirdash import (
     _result_report_url,
     _upload_window,
     _upload_window_web,
+    _is_low_volume,
+    _format_low_volume_notice,
+    _format_skipped_months,
     _PAXEL_ERROR,
     _UPLOAD_ERROR,
     _format_summary,
@@ -463,6 +466,10 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
     uploaded_count = sum(1 for r in results.values() if _is_report_url(r))
     guarded_count = sum(1 for r in results.values() if _is_archived_only(r))
     failed = sum(1 for r in results.values() if r in (_UPLOAD_ERROR, _PAXEL_ERROR))
+    low_volume = {windows[i][2]: r for i, r in results.items() if _is_low_volume(r)}
+    # Windows that ran but found no sessions (never-scheduled windows are absent);
+    # --quiet keeps these routine skips silent, unlike the actionable low-volume ones.
+    empty = [] if quiet else [windows[i][2] for i, r in results.items() if r is None]
     last_report_url = None
     last_guarded_url = None
     for i in sorted(results):
@@ -477,6 +484,8 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
         "uploaded": uploaded_count,
         "guarded": guarded_count,
         "failed": failed,
+        "lowVolume": len(low_volume),
+        "lowVolumeThreshold": next(iter(low_volume.values()))["threshold"] if low_volume else None,
         "total": len(windows),
         "noOpen": no_open,
     })
@@ -497,8 +506,17 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
             print(f"  Existing report: {full_report}")
     elif failed:
         print(f"  error: {failed}/{len(windows)} months failed to upload -- nothing was shared")
+    elif uploaded_count:
+        # Auto mode anchors the report to the current window, so an earlier month can
+        # upload while the current one was empty or emptied by the low-volume filter.
+        if not quiet:
+            print(f"  [ok] {uploaded_count}/{len(windows)} months uploaded")
+    elif low_volume:
+        print(_format_low_volume_notice(low_volume))
     else:
         print("  nothing to share (no sessions found)")
+    if (low_volume or empty) and (uploaded_count or guarded_count):
+        print(_format_skipped_months(low_volume, empty))
 
     server.shutdown()
     # Hard-fail only when nothing made it through; partial success still
@@ -643,6 +661,10 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
     uploaded_count = sum(1 for r, _ in results.values() if _is_report_url(r))
     guarded_count = sum(1 for r, _ in results.values() if _is_archived_only(r))
     failed = sum(1 for r, _ in results.values() if r in (_UPLOAD_ERROR, _PAXEL_ERROR))
+    # Empty months are not repeated here: _upload_window already printed a per-window
+    # "skip <month> -- no activity" line (silent under --quiet). Low-volume months are
+    # repeated because the end-of-run line carries the --include-low-volume hint.
+    low_volume = {windows[i][2]: r for i, (r, _) in results.items() if _is_low_volume(r)}
     last_report_url = None
     last_summary = None
     for i in sorted(results):
@@ -668,6 +690,8 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
                 print(block)
         full_report = urllib.parse.urljoin(mirdash_base + "/", last_report_url)
         print(f"  Report ready: {full_report}")
+        if low_volume:
+            print(_format_skipped_months(low_volume))
         if not no_open:
             try:
                 webbrowser.open(full_report)
@@ -681,12 +705,25 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
 
     if guarded_count:
         print(f"  guarded {guarded_count}/{len(windows)} months -- live profile unchanged")
+        if low_volume:
+            print(_format_skipped_months(low_volume))
         return
 
     # Mirror the web loop: a real failure must not be reported as "nothing to share".
     if failed:
         print(f"  error: {failed}/{len(windows)} months failed to upload -- nothing was shared")
         sys.exit(1)
+
+    if uploaded_count:
+        # Auto mode anchors the report to the current window, so an earlier month can
+        # upload while the current one was empty or emptied by the low-volume filter.
+        if low_volume:
+            print(_format_skipped_months(low_volume))
+        sys.exit(0)
+
+    if low_volume:
+        print(_format_low_volume_notice(low_volume))
+        sys.exit(0)
 
     print("  nothing to share (no sessions found)")
     sys.exit(0)
