@@ -398,7 +398,8 @@ def _codex_exec_tools(script):
 def is_native_codex_subagent(source, ev):
     """Whether an event comes from a Codex rollout that Codex started on its own: a
     `thread_spawn` subagent or a guardian. Every event of such a rollout carries
-    `isSidechain: True`, set from its `session_meta.source.subagent` (see iter below).
+    `isSidechain: True`, which `_codex_events` sets from its
+    `session_meta.source.subagent`.
     Scoring and preflight both use this, so they count the same sessions."""
     return source == "codex" and ev.get("isSidechain") is True
 
