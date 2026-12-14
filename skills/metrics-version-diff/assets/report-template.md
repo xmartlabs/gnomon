@@ -13,6 +13,7 @@ Window <since> to <until>. Contract <base id> to <head id>, commit <base sha> to
 ## Practice gaps
 
 - **<Axis>** at <head score> of <weight>. <The habit from "How to improve", stated as what to do in a session.>
+- **<Axis>** at <head score> of <weight>: practice gap or documented limit. <Name the limit and where it is documented, then give the origin split that would decide it, such as interactive sessions versus `/goal` or unattended sessions, with each share compared to the target. Give a habit from "How to improve" only for the part the developer controls; omit advice when interactive sessions already meet the target.>
 
 ## Needs an audit
 
