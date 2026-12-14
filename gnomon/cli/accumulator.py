@@ -192,7 +192,8 @@ class Accumulator:
         self._linked_codex_exec_children = set(
             codex_exec_links.children if codex_exec_links is not None else ())
         # Sessions that are not the developer's own: linked workers (counted in their
-        # parent) and orphan workers of an unknown parent (S7b, volume only).
+        # parent), orphan workers of an unknown parent (S7b, volume only) and, added
+        # as observe() meets them, native Codex subagents and guardians.
         self._orphan_codex_exec = set(getattr(codex_exec_links, "orphans", ()) or ())
         self._worker_sessions = self._linked_codex_exec_children | self._orphan_codex_exec
         self.files_parsed = 0
@@ -1187,6 +1188,10 @@ class Accumulator:
             and (not ev.get("__synth_ts__") or _already_eligible)
         )
 
+        if sid and self._cur_src == "codex" and ev.get("isSidechain") is True:
+            # A native Codex subagent or guardian is the agent's delegate, like a Claude
+            # subagent: its work still counts, but it adds no developer session.
+            self._worker_sessions.add(sid)
         if dt is not None:
             # Synthetic timestamps (Cursor JSONL events past the first, stamped with
             # the file mtime) must reach the date window / month bucket so windowed

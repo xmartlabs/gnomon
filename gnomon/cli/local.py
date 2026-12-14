@@ -210,11 +210,12 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
         if fmt == "codex" and not _has_genuine_codex_prompt(events):
             continue
         for ev in events:
-            # Linked codex exec workers fold into their parent and orphan workers are
-            # not the developer's sessions; native subagent sessions stay counted,
-            # exactly as the scoring accumulator counts them.
+            # Linked codex exec workers fold into their parent, and orphan workers and
+            # native Codex subagents are not the developer's sessions, exactly as the
+            # scoring accumulator counts them.
             if (ev.get("__bad__") or ev.get("sessionId") in codex_exec_links.children
-                    or ev.get("sessionId") in codex_exec_links.orphans):
+                    or ev.get("sessionId") in codex_exec_links.orphans
+                    or (cur_src == "codex" and ev.get("isSidechain") is True)):
                 continue
             admitted, _dt = event_in_window(ev, since_dt, until_dt)
             if admitted and ev.get("sessionId"):
