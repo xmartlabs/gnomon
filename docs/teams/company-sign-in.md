@@ -161,7 +161,7 @@ Know what you are opening up:
 
 - Anyone who signs in can upload their profile. Their uploads use space on the volume and count in the team's averages.
 - Each person still sees only their own profile. Seeing the whole team still takes `DASHBOARD_KEY` or an email in `OIDC_MANAGER_EMAILS`.
-- Nobody is outside the allowed domains, so `OIDC_ALLOW_TEAM_TOKEN` does nothing and the token sign-in stays closed.
+- Nobody is outside the allowed domains, so `OIDC_ALLOW_TEAM_TOKEN` does nothing and the token sign-in stays closed. A [public demo](dashboard.md#run-a-public-demo) is the exception: it keeps the token sign-in open beside the provider.
 
 ## When something goes wrong
 

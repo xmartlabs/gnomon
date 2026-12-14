@@ -2,7 +2,8 @@ import { SignJWT, jwtVerify } from "jose";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { visitorId } from "@/lib/demo";
+import { demoMode, visitorId } from "@/lib/demo";
+import { allowsAnyDomain } from "@/lib/oidc-config";
 import { dataDir } from "@/lib/paths";
 
 const MAX_TOKENS = 12; // mirror _MAX_BACKFILL in gnomon/upload/mirdash.py
@@ -34,6 +35,18 @@ export function teamTokenConfigured(): boolean {
  */
 export function teamTokenForOutsiders(): boolean {
   return (process.env.OIDC_ALLOW_TEAM_TOKEN ?? "").trim() === "1" && teamTokenConfigured();
+}
+
+/**
+ * Whether /cli-auth, with OIDC on, also takes the team token with a typed name
+ * and email. OIDC_ALLOW_TEAM_TOKEN opens it for people outside the allowed
+ * domains, so it stays shut when any account may use the provider. A demo
+ * opens it beside the provider whatever the domains: visitors pick either way
+ * in, and each upload lands in that visitor's own database.
+ */
+export function typedSignInBesideProvider(allowedDomains: string[]): boolean {
+  if (demoMode()) return teamTokenConfigured();
+  return teamTokenForOutsiders() && !allowsAnyDomain(allowedDomains);
 }
 
 /** TEAM_TOKEN authorizes uploads from the CLI; it does not open the pages. */
