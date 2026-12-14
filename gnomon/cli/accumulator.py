@@ -37,7 +37,7 @@ from gnomon.taxonomy import (
     classify_tool, classify_mcp_subcategory, CI_CONTEXT_SUBCATS,
     is_substantive_tool, classify_change_target, is_plan_file_target, SHELL_TOOLS,
     bash_writes_file, bash_runs_tests, bash_runs_knowledge, classify_bash_tool, _extract_clis,
-    mcp_inspects_result, bash_runs_static_check,
+    mcp_inspects_result, bash_inspects_result, bash_runs_static_check,
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
     extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
 )
@@ -1500,7 +1500,9 @@ class Accumulator:
                                     name == "Bash"
                                     and bash_runs_tests(_bash_cmd)),
                                 # A browser or simulator tool that read the result back.
-                                "browser_check": mcp_inspects_result(name, inp),
+                                "browser_check": (mcp_inspects_result(name, inp)
+                                                  or (name == "Bash"
+                                                      and bash_inspects_result(_bash_cmd))),
                                 # A typecheck or lint run (half credit when it is the
                                 # session's only verification).
                                 "static_check": bool(
