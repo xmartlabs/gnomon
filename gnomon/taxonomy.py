@@ -568,7 +568,7 @@ _NOT_RUNNERS = frozenset({
     "head", "tail", "sed", "awk", "jq", "yq", "find", "ls", "which", "whereis", "type", "man",
     "curl", "wc", "sort", "uniq", "diff", "ps", "pgrep", "pkill", "kill", "killall", "mkdir", "cd",
     "rm", "touch", "cp", "mv", "for", "case", "stat", "chmod", "chown", "fd", "tree",
-    "dirname", "basename", "file", "realpath", "readlink", "export", "unset", "alias",
+    "dirname", "basename", "file", "realpath", "readlink", "export", "unset", "alias", "true", ":",
 })
 # The shell's file tests (`[ -x node_modules/.bin/jest ]`); after a launcher, `test` is a
 # script (`hatch run test`).
@@ -600,7 +600,7 @@ _PACKAGE_MANAGERS = frozenset({"npm", "yarn", "pnpm", "bun", "pip", "pip3", "uv"
                                "pdm", "conda", "brew", "gem", "cargo", "go", "apt", "apt-get"})
 _PACKAGE_SUBCOMMANDS = frozenset({"install", "i", "add", "remove", "rm", "uninstall", "un", "view",
                                   "info", "show", "update", "upgrade", "outdated", "why", "list",
-                                  "ls", "get", "pip"})
+                                  "ls", "get", "pip", "download", "explain"})
 
 
 def _git_runs_tests(words):
@@ -744,6 +744,10 @@ def _test_run_segment(words):
             return False
         if name in _SHELL_KEYWORDS:
             inner = inner[1:]
+            continue
+        if name == "rtk":
+            # rtk runs the command it is given, directly or as `rtk proxy <cmd>`.
+            inner = inner[2:] if inner[1:2] == ["proxy"] else inner[1:]
             continue
         if name in _WRAPPERS:
             inner = _skip_wrapper_args(inner[1:], _WRAPPERS[name])

@@ -2017,7 +2017,7 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
                     "timeout 600 uv run pytest -q", "timeout -k 5 60 npm test", "nohup pytest &",
                     "watch -n 5 pytest", "watch -d pytest", "cat > /tmp/a.ts <<'EOF'\nEOF\nnpx vitest run",
                     "pnpm --filter list test", "yarn workspace info test", "ctest -V", "mvn test -V",
-                    "./mvnw verify -V", "echo \"don't\" && echo \"$(pytest)\" && echo 'a'"):
+                    "./mvnw verify -V", "rtk pytest -q", "rtk proxy npx vitest run", "echo \"don't\" && echo \"$(pytest)\" && echo 'a'"):
             self.assertTrue(bash_runs_tests(cmd), cmd)
         for cmd in ("if grep -q pytest pyproject.toml; then pip install pytest; fi",
                     "! grep -q vitest package.json", "then grep -r jest .", "for f in tests/pytest_*; do cat $f; done",
@@ -2027,7 +2027,9 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
                     "npx jest -v>/dev/null", "pytest -V", "[ -x node_modules/.bin/jest ] && echo ok",
                     "test -x node_modules/.bin/jest", "stat node_modules/.bin/jest", "fd pytest",
                     "chmod +x node_modules/.bin/jest", "tree -I jest", "export PYTEST_ADDOPTS='-x pytest'",
-                    "cat <<'END-OF'\nrun pytest\nEND-OF", "uv tool install pytest", "yarn global add jest"):
+                    "cat <<'END-OF'\nrun pytest\nEND-OF", "uv tool install pytest", "yarn global add jest",
+                    'rtk proxy grep -n "vitest:" pnpm-lock.yaml', 'rtk git commit -m "fix pytest"', "true pytest",
+                    ": pytest", "pip download pytest"):
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
     def test_every_command_git_runs_is_checked(self):
