@@ -155,6 +155,8 @@ class Scan(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         t = _Transcripts(self.root)
         t.session("on-trunk", "main", 0, [])
+        t.session("on-release", "release/1.2", 0, [])
+        t.session("on-dev", "dev", 0, [])
         t.session("by-number", "feat/x", 1, [
             ("Bash", {"command": "gh pr review 12 --repo acme/shop --comment -b ok"}, "ok", False)])
         t.session("repo-first", "feat/x", 3, [
@@ -180,6 +182,9 @@ class Scan(unittest.TestCase):
 
     def test_trunk_branches_are_not_linked(self):
         self.assertEqual(self.info["on-trunk"]["branches"], set())
+        # The same shared branches gnomon never links.
+        self.assertEqual(self.info["on-release"]["branches"], set())
+        self.assertEqual(self.info["on-dev"]["branches"], set())
         self.assertEqual(self.info["by-number"]["branches"], {("shop", "feat/x")})
 
     def test_a_review_by_number_names_the_repo(self):

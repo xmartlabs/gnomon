@@ -20,7 +20,6 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-TRUNK = {"main", "master", "development", "develop", "staging", "uat", "production", "HEAD", ""}
 PR_URL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 REVIEW_NUMBER = re.compile(
     r"(?:review-pr|tribunal-engine\s+run|gh\s+pr\s+review)[^\n]{0,60}?(?<![\w./-])(\d{1,5})\b")
@@ -129,7 +128,8 @@ def scan_transcripts(since, until, root):
                     s["last"] = when
                 repo = repo_name(str(ev.get("cwd") or ""), repos)
                 branch = ev.get("gitBranch") or ""
-                if not after and branch not in TRUNK:
+                # Shared branches link nothing, by the same rule gnomon uses.
+                if not after and acc._linked_branch({"git_branch": branch}) is not None:
                     s["branches"].add((repo, branch))
                 message = ev.get("message")
                 content = message.get("content") if isinstance(message, dict) else None
