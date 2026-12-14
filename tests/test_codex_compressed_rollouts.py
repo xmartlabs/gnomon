@@ -3,6 +3,7 @@ archived threads to ~/.codex/archived_sessions. Both must still be read, or whol
 months of Codex work silently vanish from the profile."""
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -45,6 +46,20 @@ def _can_compress():
     return _stdlib_zstd() is not None or shutil.which("zstd") is not None
 
 
+class _FakeDecoder:
+    """Stands in for a started `zstd -dc` process that streams `rows` and exits 0."""
+
+    def __init__(self, rows):
+        data = ("\n".join(json.dumps(r) for r in rows) + "\n").encode("utf-8")
+        self.stdout = io.BytesIO(data)
+
+    def wait(self):
+        return 0
+
+    def poll(self):
+        return 0
+
+
 def _write_rollout(path, rows, compressed):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = ("\n".join(json.dumps(r) for r in rows) + "\n").encode("utf-8")
@@ -82,6 +97,8 @@ class CodexCompressedRolloutTests(unittest.TestCase):
         self.addCleanup(setattr, _compressed, "_warned_skipped", False)
         _compressed._failed_paths.clear()
         self.addCleanup(_compressed._failed_paths.clear)
+        _compressed._spawn_exhausted = 0
+        self.addCleanup(setattr, _compressed, "_spawn_exhausted", 0)
 
     def _discover(self):
         with mock.patch.object(discovery, "CODEX_DIR", self.sessions):
@@ -168,6 +185,136 @@ class CodexCompressedRolloutTests(unittest.TestCase):
                         list(iter_events(path, "codex"))
                     self.assertEqual(err.getvalue().count("warning:"), 1, err.getvalue())
                     self.assertIn(os.path.basename(path), err.getvalue())
+
+    def _cli_decoder(self, spawn):
+        """Force the zstd CLI decoder, start its processes through `spawn`, never wait.
+        No real zstd binary is needed: `spawn` decides what a start returns."""
+        return contextlib.ExitStack(), [
+            mock.patch.object(_compressed, "_stdlib_zstd", return_value=None),
+            mock.patch.object(_compressed.shutil, "which", return_value="zstd"),
+            mock.patch.object(_compressed.subprocess, "Popen", side_effect=spawn),
+            mock.patch("time.sleep"),
+        ]
+
+    def _rollout_path(self, name="rollout-b.jsonl.zst"):
+        # The fake decoder never reads the file, so its bytes need not be zstd.
+        path = os.path.join(self.sessions, "2026", "10", "10", name)
+        _write_rollout(path, ROLLOUT, compressed=False)
+        return path
+
+    def test_a_decoder_that_cannot_start_at_first_is_retried(self):
+        """A busy machine refuses a new process for a moment (EAGAIN, ENOMEM): the
+        rollout is still read once the decoder starts, without a warning."""
+        for code in (errno.EAGAIN, errno.ENOMEM):
+            with self.subTest(errno=errno.errorcode[code]):
+                packed = self._rollout_path()
+                refusals = [OSError(code, os.strerror(code))] * 2
+
+                def spawn(*args, **kwargs):
+                    if refusals:
+                        raise refusals.pop()
+                    return _FakeDecoder(ROLLOUT)
+
+                stack, patches = self._cli_decoder(spawn)
+                err = io.StringIO()
+                with stack, contextlib.redirect_stderr(err):
+                    for patch in patches:
+                        stack.enter_context(patch)
+                    self.assertEqual(list(_rows(packed)), ROLLOUT)
+                self.assertEqual(refusals, [])
+                self.assertEqual(err.getvalue(), "")
+
+    def test_a_decoder_that_never_starts_is_reported_once(self):
+        """When the decoder cannot start at all, the skipped rollout is named on stderr
+        instead of vanishing from the run (#176)."""
+        packed = self._rollout_path()
+
+        def spawn(*args, **kwargs):
+            raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
+
+        stack, patches = self._cli_decoder(spawn)
+        err = io.StringIO()
+        with stack, contextlib.redirect_stderr(err):
+            for patch in patches:
+                stack.enter_context(patch)
+            self.assertEqual(list(iter_events(packed, "codex")), [])
+            self.assertEqual(list(_rows(packed)), [])
+            list(iter_events(packed, "codex"))
+        self.assertEqual(err.getvalue().count("warning:"), 1, err.getvalue())
+        self.assertIn("rollout-b.jsonl.zst", err.getvalue())
+
+    def test_a_lasting_process_shortage_stops_retrying_after_a_few_files(self):
+        """Once a few rollouts ran out of retries, later ones try once and are reported,
+        so a run over thousands of rollouts does not wait seconds on each."""
+        paths = [self._rollout_path(f"rollout-{n}.jsonl.zst") for n in range(5)]
+        attempts = []
+
+        def spawn(*args, **kwargs):
+            attempts.append(args[0][-1])
+            raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
+
+        stack, patches = self._cli_decoder(spawn)
+        err = io.StringIO()
+        with stack, contextlib.redirect_stderr(err):
+            for patch in patches:
+                stack.enter_context(patch)
+            for path in paths:
+                self.assertEqual(list(_rows(path)), [])
+        retries = len(_compressed._SPAWN_RETRY_DELAYS) + 1
+        self.assertEqual([attempts.count(path) for path in paths],
+                         [retries] * _compressed._SPAWN_GIVE_UP_AFTER + [1, 1])
+        self.assertEqual(err.getvalue().count("warning:"), len(paths))
+
+    def test_a_decoder_that_starts_again_restores_the_retries(self):
+        """A shortage that cleared does not leave later files with a single attempt:
+        the next burst is retried again."""
+        stuck = [self._rollout_path(f"rollout-{n}.jsonl.zst")
+                 for n in range(_compressed._SPAWN_GIVE_UP_AFTER)]
+        healthy = self._rollout_path("rollout-ok.jsonl.zst")
+        later = self._rollout_path("rollout-later.jsonl.zst")
+        refuse = {path: None for path in stuck}
+        refuse[later] = 2
+        attempts = []
+
+        def spawn(*args, **kwargs):
+            path = args[0][-1]
+            attempts.append(path)
+            if path in refuse and refuse[path] != 0:
+                if refuse[path] is not None:
+                    refuse[path] -= 1
+                raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
+            return _FakeDecoder(ROLLOUT)
+
+        stack, patches = self._cli_decoder(spawn)
+        err = io.StringIO()
+        with stack, contextlib.redirect_stderr(err):
+            for patch in patches:
+                stack.enter_context(patch)
+            for path in stuck:
+                self.assertEqual(list(_rows(path)), [])
+            self.assertEqual(list(_rows(healthy)), ROLLOUT)
+            self.assertEqual(list(_rows(later)), ROLLOUT)
+        self.assertEqual(attempts.count(later), 3)
+        self.assertEqual(err.getvalue().count("warning:"), len(stuck))
+
+    def test_a_decoder_that_cannot_run_at_all_is_not_retried(self):
+        """Only a passing shortage is retried: a decoder the system refuses to run
+        (permission, missing file) is reported on the first attempt."""
+        packed = self._rollout_path()
+        attempts = []
+
+        def spawn(*args, **kwargs):
+            attempts.append(1)
+            raise PermissionError(errno.EACCES, "Permission denied")
+
+        stack, patches = self._cli_decoder(spawn)
+        err = io.StringIO()
+        with stack, contextlib.redirect_stderr(err):
+            for patch in patches:
+                stack.enter_context(patch)
+            self.assertEqual(list(_rows(packed)), [])
+        self.assertEqual(attempts, [1])
+        self.assertEqual(err.getvalue().count("warning:"), 1)
 
     def test_open_text_raises_oserror_without_a_decoder(self):
         packed = os.path.join(self.home, "rollout-b.jsonl.zst")
