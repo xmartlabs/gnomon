@@ -99,16 +99,13 @@ class AqPropertiesTests(unittest.TestCase):
         # follow-up session drops Verification by about 12 points (#125).
         self.assertLess(abs(self.delta(self.split_month())), 0.5)
 
-    @unittest.expectedFailure
     def test_a_commit_message_naming_a_test_runner_is_not_a_test_run(self):
-        # bash_runs_tests matches the runner name anywhere in the command, so the commit message
-        # counts as a test run. On our corpus it decides no eligible session's coverage.
+        # bash_runs_tests checks each command's own words, so a runner named in a commit
+        # message does not make the session tested.
         self.assertLess(self.delta(self.commit_month()), -1)
 
-    @unittest.expectedFailure
     def test_a_test_runner_version_check_is_not_a_test_run(self):
-        # Same cause as the commit message: `jest --version` names a runner, so it counts as a
-        # test run and an untested session gets full test coverage for it.
+        # `jest --version` only prints the version, so it earns no test coverage.
         self.assertAlmostEqual(self.lean_delta(self.version_month())[1], 0, places=6)
 
     @unittest.expectedFailure

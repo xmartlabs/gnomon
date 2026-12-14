@@ -561,10 +561,267 @@ _SHELL_TEST_RE = re.compile(
     r')(?=$|[\s;&|):])', re.I)   # trailing guard kills ava.json / nox/ / tox.ini / *cache; ':' keeps npm test:unit
 
 
+# Commands that carry a runner's name as text, not run it: a commit message, an echo, a
+# search pattern, a PR body, a lookup.
+_NOT_RUNNERS = frozenset({
+    "git", "gh", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more",
+    "head", "tail", "sed", "awk", "jq", "yq", "find", "ls", "which", "whereis", "type", "man",
+    "curl", "wc", "sort", "uniq", "diff", "ps", "pgrep", "pkill", "kill", "killall", "mkdir", "cd",
+    "rm", "touch", "cp", "mv", "for", "case", "stat", "chmod", "chown", "fd", "tree",
+    "dirname", "basename", "file", "realpath", "readlink", "export", "unset", "alias", "true", ":",
+})
+# The shell's file tests (`[ -x node_modules/.bin/jest ]`); after a launcher, `test` is a
+# script (`hatch run test`).
+_SHELL_TESTS = frozenset({"test", "[", "[["})
+# Shell keywords that start a segment before its command (`then pytest`, `! grep -q jest f`).
+_SHELL_KEYWORDS = frozenset({"if", "then", "do", "else", "elif", "while", "until", "!", "{"})
+# Wrappers that run the rest of the line, with the flags that take a value; `timeout` also
+# takes its duration before the command.
+_WRAPPERS = {"timeout": {"-s", "--signal", "-k", "--kill-after"}, "nohup": set(), "exec": {"-a"},
+             "stdbuf": set(), "watch": {"-n", "--interval"}}
+# `$(cmd)` and backquoted commands run even inside double quotes.
+_SUBSTITUTION_RE = re.compile(r"\$\(([^()]*(?:\([^()]*\)[^()]*)*)\)|`([^`]*)`")
+_PM_VALUE_FLAGS = frozenset({"--filter", "-F", "-C", "--dir", "--prefix", "-w", "--workspace", "--cwd"})
+_REDIRECT_RE = re.compile(r"\d*[<>]")
+
+
+_V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
+# `-V` alone prints the version for these; `ctest -V` and `mvn test -V` run verbosely.
+_CAPITAL_V_IS_VERSION = frozenset({"pytest", "py.test", "tox", "nox", "mocha"})
+# Shells run a script handed to them: `bash -c "<cmd>"`, `bash <<EOF`, `ssh host <<EOF`.
+_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+_FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+# ssh options that take the next word as their value (`ssh -p 2222 host`).
+_SSH_VALUE_FLAGS = frozenset({"-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L",
+                              "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"})
+# Package-manager subcommands that install, remove or look up a package: `pip install
+# pytest` names the runner without running it.
+_PACKAGE_MANAGERS = frozenset({"npm", "yarn", "pnpm", "bun", "pip", "pip3", "uv", "poetry", "pipx",
+                               "pdm", "conda", "brew", "gem", "cargo", "go", "apt", "apt-get"})
+_PACKAGE_SUBCOMMANDS = frozenset({"install", "i", "add", "remove", "rm", "uninstall", "un", "view",
+                                  "info", "show", "update", "upgrade", "outdated", "why", "list",
+                                  "ls", "get", "pip", "download", "explain"})
+
+
+def _git_runs_tests(words):
+    """git carries text (`git commit -m "fix jest"`) except where it runs a command:
+    `git bisect run <cmd>`, each `git rebase -x/--exec <cmd>` and
+    `git submodule foreach <cmd>`."""
+    for i, word in enumerate(words):
+        if word == "run" and "bisect" in words[1:i]:
+            return _test_run_segment(words[i + 1:])
+        if word == "foreach" and "submodule" in words[1:i]:
+            # `--recursive` and other options come before the command; the command's own
+            # flags stay (`foreach jest --version`).
+            command = words[i + 1:]
+            while command and command[0].startswith("-"):
+                command = command[1:]
+            return bash_runs_tests(" ".join(command))
+        if "rebase" not in words[1:i]:
+            continue
+        if word in ("-x", "--exec") and i + 1 < len(words) and bash_runs_tests(words[i + 1]):
+            return True
+        if word.startswith("--exec=") and bash_runs_tests(word[len("--exec="):]):
+            return True
+    return False
+
+
+def _ssh_remote_command(words):
+    """The words of the remote command after `ssh [options] host`, or None without a host."""
+    args = iter(range(1, len(words)))
+    for i in args:
+        if words[i] in _SSH_VALUE_FLAGS:
+            next(args, None)
+        elif not words[i].startswith("-"):
+            return words[i + 1:]
+    return None
+
+
+def _shell_operand(args):
+    """The index of the first non-option argument of a shell (`-o pipefail` takes a value)."""
+    j = 0
+    while j < len(args):
+        if args[j] in ("-o", "+o"):
+            j += 2
+        elif args[j][:1] in ("-", "+") and len(args[j]) > 1:
+            j += 1
+        else:
+            break
+    return min(j, len(args))
+
+
+def _find_runs_tests(words):
+    """find only names files, except the command after `-exec`/`-execdir`/`-ok`/`-okdir`
+    (`find tests -exec pytest {} +`)."""
+    for i, word in enumerate(words):
+        if word in _FIND_EXEC:
+            command = []
+            for arg in words[i + 1:]:
+                if arg in (";", "+"):
+                    break
+                if arg != "{}":
+                    command.append(arg)
+            if _test_run_segment(command):
+                return True
+    return False
+
+
+def _shell_script(words):
+    """The script a shell runs from `-c` (`bash -lc "cd web && npm test"`), or None."""
+    for i, word in enumerate(words):
+        # A shell after the runner is the runner's argument (`pytest -k bash -c pytest.ini`).
+        if os.path.basename(word) not in _SHELLS or _SHELL_TEST_RE.search(" ".join(words[:i])):
+            continue
+        args = words[i + 1:]
+        operand = _shell_operand(args)
+        if any(arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:]
+               for arg in args[:operand] if arg not in ("-o", "+o")):
+            return args[operand] if operand < len(args) else ""
+    return None
+
+
+def _runner_tail(words):
+    """The runner the line runs and the words after it, or None when none runs."""
+    text = " ".join(words)
+    match = _SHELL_TEST_RE.search(text)
+    if not match:
+        return None
+    starts, offset = [], 0
+    for word in words:
+        starts.append(offset)
+        offset += len(word) + 1
+    return match.group(1).lower(), [w for w, start in zip(words, starts) if start >= match.end(1)]
+
+
+def _package_subcommand(args):
+    """A package manager's subcommand, past the flags and the workspace or filter they name
+    (`pnpm --filter list test` runs the `test` script)."""
+    args = iter(args)
+    for arg in args:
+        if arg in _PM_VALUE_FLAGS or arg == "workspace":
+            next(args, None)
+        elif not arg.startswith("-") and arg not in ("tool", "global"):
+            return arg
+    return None
+
+
+def _skip_wrapper_args(words, value_flags):
+    while words and words[0].startswith("-"):
+        words = words[2:] if words[0] in value_flags else words[1:]
+    return words
+
+
+def _substitutions(cmd):
+    """The commands in `$(...)` and backquotes outside heredoc bodies, single quotes and
+    comments; an escaped backquote (`\\``) is text."""
+    text = _SHELL_TEXT_RE.sub(_shell_text_part, _HEREDOC_RE.sub(r"\3", cmd or ""))
+    text = re.sub(r"\\.", "", re.sub(
+        r"""("(?:\\.|[^"\\])*")|'[^']*'""", lambda m: m.group(1) or "", text))
+    for match in _SUBSTITUTION_RE.finditer(text):
+        yield match.group(1) if match.group(1) is not None else match.group(2)
+
+
+def _test_run_segment(words):
+    while words and _ASSIGNMENT_RE.match(words[0]):
+        words = words[1:]
+    inner, launched = words, False
+    # Peel launchers down to the command they run, refusing a text or lookup command at
+    # any level (`xargs grep pytest`, `command -v jest`).
+    while inner:
+        name = os.path.basename(inner[0])
+        if name == "git":
+            return _git_runs_tests(inner)
+        if name == "find":
+            return _find_runs_tests(inner)
+        if name in _NOT_RUNNERS or name in _SHELL_TESTS and not launched:
+            return False
+        if name == "ssh":
+            remote = _ssh_remote_command(inner)
+            return bool(remote) and bash_runs_tests(" ".join(remote))
+        if name in _PACKAGE_MANAGERS and _package_subcommand(inner[1:]) in _PACKAGE_SUBCOMMANDS:
+            return False
+        if name == "command" and inner[1:2] in (["-v"], ["-V"]):
+            return False
+        if name in _SHELL_KEYWORDS:
+            inner = inner[1:]
+            continue
+        if name == "rtk":
+            # rtk runs the command it is given, directly or as `rtk proxy <cmd>`.
+            inner = inner[2:] if inner[1:2] == ["proxy"] else inner[1:]
+            continue
+        if name in _WRAPPERS:
+            inner = _skip_wrapper_args(inner[1:], _WRAPPERS[name])
+            if name == "timeout":
+                inner = inner[1:]
+            continue
+        launcher = _LAUNCHERS.get(name)
+        if launcher == 1:
+            inner, launched = _skip_launcher_args(inner[1:], name), True
+        elif launcher and len(inner) > 1 and inner[1] in launcher:
+            inner, launched = _skip_launcher_args(inner[2:], name), True
+        else:
+            break
+    script = _shell_script(inner)
+    if script is not None:
+        return bash_runs_tests(script)
+    runner = _runner_tail(words)
+    if runner is None:
+        return False
+    name, tail = runner
+    # A redirect ends the runner's arguments (`jest -v 2>&1`, `pytest -V >/dev/null`).
+    for i, word in enumerate(tail):
+        redirect = _REDIRECT_RE.search(word)
+        if redirect:
+            tail = tail[:i] + ([word[:redirect.start()]] if redirect.start() else [])
+            break
+    # Only the runner's own flags count: `docker run --init img pytest` still runs it.
+    # A lone `-V` or `-v` prints the version only for the runners listed above: `pytest -v`
+    # and `ctest -V` are verbose and run the suite.
+    if any(word in _INFO_FLAGS for word in tail):
+        return False
+    return not (tail == ["-V"] and name in _CAPITAL_V_IS_VERSION
+                or tail == ["-v"] and name in _V_IS_VERSION)
+
+
+def _reads_script_from_stdin(words):
+    """Whether the command is a shell that runs its stdin as a script: `bash`, `sh -s arg`,
+    `ssh host`. With a script or a remote command (`bash deploy.sh`, `ssh host 'cat > f'`),
+    stdin is that command's data."""
+    for i in range(len(words) - 1, -1, -1):
+        name = os.path.basename(words[i])
+        if name in _SHELLS:
+            args = words[i + 1:]
+            operand = _shell_operand(args)
+            return operand == len(args) or "-s" in args[:operand]
+        if name == "ssh":
+            # `ssh host` runs stdin itself; `ssh host 'bash -s'` hands it to a remote shell.
+            remote = _ssh_remote_command(words[i:])
+            if not remote:
+                return remote == []
+            segments = list(_command_segments(" ".join(remote)))
+            return bool(segments) and _reads_script_from_stdin(segments[-1])
+    return False
+
+
+def _heredoc_scripts(cmd):
+    """The bodies of heredocs fed to a shell (`bash <<EOF`, `ssh host <<EOF`); a heredoc
+    piped into one (`cat <<EOF | bash`) is not read."""
+    for match in _HEREDOC_RE.finditer(cmd or ""):
+        line = cmd[cmd.rfind("\n", 0, match.start()) + 1:match.start()]
+        segments = list(_command_segments(line))
+        if segments and _reads_script_from_stdin(segments[-1]):
+            yield match.group(4) or ""
+
+
 def bash_runs_tests(cmd):
-    return bool(_SHELL_TEST_RE.search(cmd or ""))
-
-
+    """Whether a shell command runs a test suite. Each command of the line is checked on its
+    own words, so a runner named in a commit message, an echo, a search, a heredoc body or a
+    comment does not count, nor does a runner asked only for its version or help. The
+    runner may sit behind a wrapper (`timeout`, `docker compose exec`, `bash -c`), and a
+    script handed to a shell (`bash -c`, `bash <<EOF`, `find -exec`) is checked as commands."""
+    return (any(_test_run_segment(words) for words in _command_segments(cmd))
+            or any(bash_runs_tests(body) for body in _heredoc_scripts(cmd))
+            or any(bash_runs_tests(inner) for inner in _substitutions(cmd)))
 
 
 # Static checks: a typecheck or a linter. They prove the code compiles and follows its
@@ -611,7 +868,7 @@ _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # rest of the opener line stays (`cat <<EOF | mypy -`); `<<<` here-strings and `1 << 3`
 # shifts are not heredocs, and `<<-` allows a tab-indented terminator.
 _HEREDOC_RE = re.compile(
-    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n.*?)?(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
+    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_][\w.-]*)\1([^\n]*)(?:\n(.*?))??(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
     re.S)
 # Outside quotes, a `#` that starts a word comments out the rest of its line and a
 # newline ends a command. Quoted strings and escapes match first, so a `#` or a newline

@@ -1957,6 +1957,112 @@ class TestTestRunnersWithFlags(unittest.TestCase):
 
 
 
+class TestTestRunsAreCommandsNotText(unittest.TestCase):
+    """A runner's name in text a command carries (a commit message, an echo, a search
+    pattern, a heredoc body, a comment) or a runner asked only for its version or help is
+    not a test run. The runner still counts behind wrappers, pipes and launchers."""
+
+    def test_a_runner_named_in_text_is_not_a_test_run(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ('git commit -m "fix flaky jest setup"',
+                    'git add a.ts && git commit -q -m "test: cover pytest fixtures"',
+                    'echo "run pytest next"', "printf 'vitest done\\n'",
+                    "grep -rn vitest package.json", "rg -l pytest", "ls node_modules/.bin | grep vitest",
+                    'gh pr create --title "chore: upgrade vitest" --body "bump"',
+                    "cat > notes.md <<'EOF'\nthen run pytest -q\nEOF",
+                    "ls  # run pytest after this", "which jest", "command -v vitest",
+                    "ps -ax | grep -E 'cargo test|pytest'", "git bisect run echo pytest",
+                    "git rebase -x 'git commit --amend -m jest' main", "git grep -x pytest",
+                    "git ls-files -x pytest", "git cherry-pick -x pytest-fix"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_a_runner_asked_for_its_version_or_help_is_not_a_test_run(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("jest --version", "pytest --version", "npx vitest --help", "pytest -h",
+                    "pytest -V", "npx jest -v", "vitest -v", "uv run pytest --version", "jest --init"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_a_script_handed_to_a_shell_is_checked_as_commands(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("bash <<'EOF'\npytest -q\nEOF", "sh -s <<EOF\ncd web && npm test\nEOF",
+                    "ssh ci-host <<EOF\nnpm test\nEOF", "docker exec -i app sh <<EOF\npytest\nEOF",
+                    "find . -name 'test_*.py' -exec pytest {} \\;", "find tests -execdir pytest {} +",
+                    'bash -c "cd web && npm test"', "find tests -ok pytest {} \\;",
+                    "ssh -p 2222 ci-host <<EOF\nnpm test\nEOF", "bash -s arg <<EOF\npytest\nEOF",
+                    "docker exec app sh -c 'pytest -q'", "pytest -k bash -c pytest.ini",
+                    "ssh host 'bash -s' <<EOF\npytest\nEOF", "ssh host 'sudo bash' <<EOF\nnpm test\nEOF"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+        for cmd in ('bash -c "jest --version"', 'bash -c "echo pytest"', "sh -c 'git commit -m jest'",
+                    "bash <<'EOF'\necho pytest done\nEOF", "cat <<'EOF' | bash\nls\nEOF",
+                    "find . -name '*.py' -exec grep -l pytest {} +", "find . -name pytest.ini",
+                    "bash deploy.sh <<EOF\npytest\nEOF", "ssh ci-host 'cat > run.sh' <<EOF\npytest\nEOF",
+                    "find . -okdir grep -l jest {} +", "find . -exec jest -v {} +",
+                    'bash --login -c "echo pytest"', 'bash -o pipefail -c "echo pytest"'):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_installing_or_inspecting_a_runner_is_not_a_test_run(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("pip install pytest", "uv add --dev pytest", "uv pip install pytest",
+                    "npm install --save-dev vitest", "npm i -D jest", "pnpm add -D vitest", "npm view jest",
+                    "yarn add --dev jest", "poetry add --group dev pytest", "ssh host 'echo pytest'"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+        for cmd in ("npm test", "pnpm -s test", "pnpm --filter web test", "uv run pytest",
+                    "ssh ci-host 'cd app && npm test'", "ssh -p 2222 ci-host pytest -q"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+
+    def test_shell_keywords_wrappers_and_substitutions_are_seen_through(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ('OUT="$(npm test 2>&1)"', 'echo "result: $(pytest -q)"', "x=`pytest`", "out=$(pytest -q)",
+                    "if pytest -q; then echo ok; fi", "for f in a b; do pytest $f; done",
+                    "timeout 600 uv run pytest -q", "timeout -k 5 60 npm test", "nohup pytest &",
+                    "watch -n 5 pytest", "watch -d pytest", "cat > /tmp/a.ts <<'EOF'\nEOF\nnpx vitest run",
+                    "pnpm --filter list test", "yarn workspace info test", "ctest -V", "mvn test -V",
+                    "./mvnw verify -V", "rtk pytest -q", "rtk proxy npx vitest run", "echo \"don't\" && echo \"$(pytest)\" && echo 'a'"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+        for cmd in ("if grep -q pytest pyproject.toml; then pip install pytest; fi",
+                    "! grep -q vitest package.json", "then grep -r jest .", "for f in tests/pytest_*; do cat $f; done",
+                    'timeout 30 git commit -m "fix pytest"', "nohup grep -r jest .", "pkill -f pytest",
+                    "mkdir -p tests/pytest", "cd tests/pytest", "npx jest -v 2>&1", "pytest -V >/dev/null",
+                    "echo '$(pytest)'", "ls # `pytest`", 'git commit -m "fix \\`pytest -q\\` flag"',
+                    "npx jest -v>/dev/null", "pytest -V", "[ -x node_modules/.bin/jest ] && echo ok",
+                    "test -x node_modules/.bin/jest", "stat node_modules/.bin/jest", "fd pytest",
+                    "chmod +x node_modules/.bin/jest", "tree -I jest", "export PYTEST_ADDOPTS='-x pytest'",
+                    "cat <<'END-OF'\nrun pytest\nEND-OF", "uv tool install pytest", "yarn global add jest",
+                    'rtk proxy grep -n "vitest:" pnpm-lock.yaml', 'rtk git commit -m "fix pytest"', "true pytest",
+                    ": pytest", "pip download pytest"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_every_command_git_runs_is_checked(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ('git rebase -x "echo a" -x pytest main', 'git rebase --exec="echo a" --exec=pytest main',
+                    'git submodule foreach "npm test"'):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+        for cmd in ('git submodule foreach "echo pytest"', "git submodule foreach --recursive jest --version"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_only_the_runner_s_own_flags_make_it_a_version_check(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("docker run --rm --init img pytest", "docker exec -h host app pytest",
+                    "docker run img npm test"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+        for cmd in ("yarn jest -v", "pnpm vitest -v", "bun vitest --version", "docker run img pytest --version"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_a_runner_behind_wrappers_pipes_and_launchers_still_counts(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("cd web && npm test", "CI=true npm test", "timeout 600 uv run pytest -q",
+                    "docker compose exec web pytest", 'bash -c "uv run pytest"',
+                    "pytest -v tests/", "pytest -v", "uv run pytest -v", "poetry run pytest -v",
+                    "go test -v ./...", "pytest -q 2>&1 | tail -5", "pytest | tee log.txt",
+                    "rtk pytest", "npm test -- --watch=false", "env -u X pnpm --filter web test",
+                    "python3 -m pytest tests/test_a.py", "git stash && pytest && git stash pop",
+                    "cd web\nnpm test", "sudo -u ci make test", "xvfb-run -a npm test",
+                    'echo start; pytest -q; echo "done"', "git bisect run pytest -x",
+                    "git rebase -x 'npm test' main", "git rebase --exec='uv run pytest' main",
+                    "git rebase --exec 'npm test' main", "git -C web bisect run pytest"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+
+
 class TestEndToEndRunners(unittest.TestCase):
     """An e2e suite is a test run: the package-manager `e2e` script and the common e2e
     runners. Starting or stopping the e2e stack is setup, not a run."""
