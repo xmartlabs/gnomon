@@ -1982,6 +1982,26 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
                     "pytest -V", "npx jest -v", "vitest -v", "uv run pytest --version", "jest --init"):
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
+    def test_a_script_handed_to_a_shell_is_checked_as_commands(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("bash <<'EOF'\npytest -q\nEOF", "sh -s <<EOF\ncd web && npm test\nEOF",
+                    "ssh ci-host <<EOF\nnpm test\nEOF", "docker exec -i app sh <<EOF\npytest\nEOF",
+                    "find . -name 'test_*.py' -exec pytest {} \\;", "find tests -execdir pytest {} +",
+                    'bash -c "cd web && npm test"'):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+        for cmd in ('bash -c "jest --version"', 'bash -c "echo pytest"', "sh -c 'git commit -m jest'",
+                    "bash <<'EOF'\necho pytest done\nEOF", "cat <<'EOF' | bash\nls\nEOF",
+                    "find . -name '*.py' -exec grep -l pytest {} +", "find . -name pytest.ini"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_only_the_runner_s_own_flags_make_it_a_version_check(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("docker run --rm --init img pytest", "docker exec -h host app pytest",
+                    "docker run img npm test"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+        for cmd in ("yarn jest -v", "pnpm vitest -v", "bun vitest --version", "docker run img pytest --version"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
     def test_a_runner_behind_wrappers_pipes_and_launchers_still_counts(self):
         from gnomon.taxonomy import bash_runs_tests
         for cmd in ("cd web && npm test", "CI=true npm test", "timeout 600 uv run pytest -q",

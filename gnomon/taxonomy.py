@@ -571,6 +571,10 @@ _NOT_RUNNERS = frozenset({
 
 
 _V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
+# Shells run a script handed to them: `bash -c "<cmd>"`, `bash <<EOF`, `ssh host <<EOF`.
+_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+_HEREDOC_SHELLS = _SHELLS | {"ssh"}
+_FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 
 
 def _git_runs_tests(words):
@@ -588,11 +592,52 @@ def _git_runs_tests(words):
     return False
 
 
+def _find_runs_tests(words):
+    """find only names files, except the command after `-exec`/`-execdir`/`-ok`/`-okdir`
+    (`find tests -exec pytest {} +`)."""
+    for i, word in enumerate(words):
+        if word in _FIND_EXEC:
+            command = []
+            for arg in words[i + 1:]:
+                if arg in (";", "+"):
+                    break
+                command.append(arg)
+            if _test_run_segment(command):
+                return True
+    return False
+
+
+def _shell_script(words):
+    """The script a shell runs from `-c` (`bash -lc "cd web && npm test"`), or None."""
+    for i, word in enumerate(words):
+        if os.path.basename(word) not in _SHELLS:
+            continue
+        flags = words[i + 1:]
+        for j, flag in enumerate(flags):
+            if not flag.startswith("-") or flag.startswith("--"):
+                break
+            if "c" in flag[1:]:
+                rest = [arg for arg in flags[j + 1:] if not arg.startswith("-")]
+                return rest[0] if rest else ""
+    return None
+
+
+def _runner_tail(words):
+    """The runner the line runs and the words after it, or None when none runs."""
+    text = " ".join(words)
+    match = _SHELL_TEST_RE.search(text)
+    if not match:
+        return None
+    starts, offset = [], 0
+    for word in words:
+        starts.append(offset)
+        offset += len(word) + 1
+    return match.group(1).lower(), [w for w, start in zip(words, starts) if start >= match.end(1)]
+
+
 def _test_run_segment(words):
     while words and _ASSIGNMENT_RE.match(words[0]):
         words = words[1:]
-    if not words or any(word in _INFO_FLAGS for word in words[1:]):
-        return False
     inner = words
     # Peel launchers down to the command they run, refusing a text or lookup command at
     # any level (`xargs grep pytest`, `command -v jest`).
@@ -600,6 +645,8 @@ def _test_run_segment(words):
         name = os.path.basename(inner[0])
         if name == "git":
             return _git_runs_tests(inner)
+        if name == "find":
+            return _find_runs_tests(inner)
         if name in _NOT_RUNNERS:
             return False
         if name == "command" and inner[1:2] in (["-v"], ["-V"]):
@@ -611,20 +658,39 @@ def _test_run_segment(words):
             inner = _skip_launcher_args(inner[2:], name)
         else:
             break
+    script = _shell_script(inner)
+    if script is not None:
+        return bash_runs_tests(script)
+    runner = _runner_tail(words)
+    if runner is None:
+        return False
+    name, tail = runner
+    # Only the runner's own flags count: `docker run --init img pytest` still runs it.
     # `-V` alone prints the version; `-v` alone does only for these runners (`pytest -v`
     # is verbose and runs the suite).
-    if len(inner) == 2 and (inner[1] == "-V" or (
-            inner[1] == "-v" and os.path.basename(inner[0]) in _V_IS_VERSION)):
+    if any(word in _INFO_FLAGS for word in tail):
         return False
-    return bool(_SHELL_TEST_RE.search(" ".join(words)))
+    return tail != ["-V"] and not (tail == ["-v"] and name in _V_IS_VERSION)
+
+
+def _heredoc_scripts(cmd):
+    """The bodies of heredocs fed to a shell (`bash <<EOF`, `ssh host <<EOF`); a heredoc
+    piped into one (`cat <<EOF | bash`) is not read."""
+    for match in _HEREDOC_RE.finditer(cmd or ""):
+        line = cmd[cmd.rfind("\n", 0, match.start()) + 1:match.start()]
+        segments = list(_command_segments(line))
+        if segments and any(os.path.basename(word) in _HEREDOC_SHELLS for word in segments[-1]):
+            yield match.group(4) or ""
 
 
 def bash_runs_tests(cmd):
     """Whether a shell command runs a test suite. Each command of the line is checked on its
     own words, so a runner named in a commit message, an echo, a search, a heredoc body or a
     comment does not count, nor does a runner asked only for its version or help. The
-    runner may sit behind a wrapper (`timeout`, `docker compose exec`, `bash -c`)."""
-    return any(_test_run_segment(words) for words in _command_segments(cmd))
+    runner may sit behind a wrapper (`timeout`, `docker compose exec`, `bash -c`), and a
+    script handed to a shell (`bash -c`, `bash <<EOF`, `find -exec`) is checked as commands."""
+    return (any(_test_run_segment(words) for words in _command_segments(cmd))
+            or any(bash_runs_tests(body) for body in _heredoc_scripts(cmd)))
 
 
 # Static checks: a typecheck or a linter. They prove the code compiles and follows its
@@ -671,7 +737,7 @@ _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # rest of the opener line stays (`cat <<EOF | mypy -`); `<<<` here-strings and `1 << 3`
 # shifts are not heredocs, and `<<-` allows a tab-indented terminator.
 _HEREDOC_RE = re.compile(
-    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n.*?)?(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
+    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n(.*?))?(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
     re.S)
 # Outside quotes, a `#` that starts a word comments out the rest of its line and a
 # newline ends a command. Quoted strings and escapes match first, so a `#` or a newline
