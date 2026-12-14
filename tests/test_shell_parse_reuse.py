@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from gnomon.cli.accumulator import Accumulator
+from gnomon.cli.accumulator import Accumulator, _is_review_call
 from gnomon.sources import codex_exec_links
 from gnomon.taxonomy import (
     bash_inspects_result, bash_runs_static_check, bash_runs_tests, classify_bash_tool,
@@ -66,6 +66,16 @@ class ShellParseReuseTest(unittest.TestCase):
                     bash_inspects_result(command), classify_bash_tool("Bash", command))))
         self.assertEqual(first, (True, True, True, "execute"))
         self.assertEqual(again, 0)
+
+    def test_an_unclosed_quote_after_a_match_keeps_the_match(self):
+        # The cached parse builds every segment before answering; a later segment the
+        # lexer cannot close still leaves the earlier ones (review advisory R3-001).
+        self.assertTrue(bash_runs_tests("pytest -q && echo don't"))
+        self.assertTrue(bash_runs_static_check('npx eslint . ; echo "open'))
+        self.assertTrue(bash_inspects_result("agent-browser screenshot; echo 'bad"))
+        self.assertFalse(bash_runs_tests("echo 'x && pytest"))
+        self.assertTrue(_is_review_call(
+            "Bash", {"command": "cat ~/.claude/skills/code-review/SKILL.md; echo 'x"}))
 
     def test_a_non_string_command_is_still_answered(self):
         self.assertFalse(bash_runs_tests(None))

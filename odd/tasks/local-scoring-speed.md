@@ -13,7 +13,7 @@ Branch: profile-176-local-scoring-slowdown. Delivery: ask-on-risk. Runner: `BROW
 - T1 [S1, S2] inline: time v0.5.0 vs base (6bfc5ae) vs patched on 2026-11-01..07, sequentially, counting iter_events files and events; then cProfile base and patched. Status: done (L8-L10).
 - T2 [S3] delegated (Opus, read-only): code search for performance improvements. Status: done (L5).
 - T3 [S4] inline: fixes for the verified hot spots, with tests (tests/test_shell_parse_reuse.py, tests/test_codex_code_mode_parse.py). Status: in progress. T3a memoize shell parsing (RED 2/3 -> GREEN, suite 2310 OK). T3b skip the Claude re-read in the codex_exec link pre-scan when no codex_exec rollout is in range (RED on base, GREEN). T3c `_scan_codex` reads a rollout once, not twice (RED on base, GREEN). T3d Codex code-mode parsing: `_js_code_mask`, `_js_literal` string scans, `_js_template_text` and `_codex_call_is_unconditional` move from character loops to compiled regexes; equivalence pinned by fuzz tests against the replaced loops (no RED: behavior-preserving refactor). Suite 2314 OK.
-- T4 [S4] inline: before/after differential on the real corpus (identical measure.json, wall time). Status: running (base2 vs patched2).
+- T4 [S4] inline: before/after differential on the real corpus (identical measure.json, wall time). Status: done (L13-L14). Commits 0f37d21 (shell parse + link reads), 5928ccf (Codex code-mode regexes).
 
 ## Log
 
@@ -29,3 +29,7 @@ Branch: profile-176-local-scoring-slowdown. Delivery: ask-on-risk. Runner: `BROW
 - L10 after T3a: 808 s -> 560 s wall, 607 -> 378 s user, measure.json identical. stats.json differs only in live git churn and timing (transcripts and repos moved between runs).
 - L11 2026-12-14 machine load 27-73 from other apps during T3d; wall times from then are not comparable. Codex-only parse of 4,453 rollouts: 447M -> 204M function calls.
 - L12 posix_spawn instead of fork for zstd/git saves ~0.9 ms per spawn at 1.5 GB RSS (~16 s/run): not taken.
+- L13 final differential, same week, under machine load (load 4-26): base 1,583 s wall / 1,143 s user / 299 s sys; patched 1,100 s / 744 s / 253 s. measure.json identical. stats.json differs only in live git churn, files added today, and 2026-09 trend figures.
+- L14 base2 parsed 3,928 Codex rollouts where base, patched and patched2 parsed 4,124-4,129, with no decode warning. Pre-existing and intermittent: `_codex_events` swallows any exception from `open_text` (`except Exception: return`), so a zstd decoder that fails to spawn under load drops the file silently. Separate follow-up, not part of this change.
+- L15 RDD lineage review-f3fab0be7730b663 (resilience, reliability) approved and acknowledged on 5928ccf. Advisories R3-001/R4-001 (eager shell parse vs lazy on an unclosed quote) and R3-002 (empty index without a codex_exec rollout): base and patched give identical answers on those inputs (the parser catches the lexer error itself); pinned by a regression test that passes on both.
+- L16 remaining, not done: the low-volume preflight `_source_session_ids` re-parses every file (~190 s of 1,409 s profiled); avoiding it needs the source admission restructured. Codex adapter still parses each rollout twice per run (preflight + main pass).
