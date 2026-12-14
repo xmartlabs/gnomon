@@ -566,8 +566,18 @@ _SHELL_TEST_RE = re.compile(
 _NOT_RUNNERS = frozenset({
     "git", "gh", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more",
     "head", "tail", "sed", "awk", "jq", "yq", "find", "ls", "which", "whereis", "type", "man",
-    "curl", "wc", "sort", "uniq", "diff", "ps", "pgrep",
+    "curl", "wc", "sort", "uniq", "diff", "ps", "pgrep", "pkill", "kill", "killall", "mkdir", "cd",
+    "rm", "touch", "cp", "mv", "for", "case",
 })
+# Shell keywords that start a segment before its command (`then pytest`, `! grep -q jest f`).
+_SHELL_KEYWORDS = frozenset({"if", "then", "do", "else", "elif", "while", "until", "!", "{"})
+# Wrappers that run the rest of the line, with the flags that take a value; `timeout` also
+# takes its duration before the command.
+_WRAPPERS = {"timeout": {"-s", "--signal", "-k", "--kill-after"}, "nohup": set(), "exec": {"-a"},
+             "stdbuf": set(), "watch": {"-n", "--interval", "-d"}}
+# `$(cmd)` and backquoted commands run even inside double quotes.
+_SUBSTITUTION_RE = re.compile(r"\$\(([^()]*(?:\([^()]*\)[^()]*)*)\)|`([^`]*)`")
+_REDIRECT_RE = re.compile(r"^\d*[<>]")
 
 
 _V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
@@ -676,6 +686,19 @@ def _runner_tail(words):
     return match.group(1).lower(), [w for w, start in zip(words, starts) if start >= match.end(1)]
 
 
+def _skip_wrapper_args(words, value_flags):
+    while words and words[0].startswith("-"):
+        words = words[2:] if words[0] in value_flags else words[1:]
+    return words
+
+
+def _substitutions(cmd):
+    """The commands in `$(...)` and backquotes outside heredoc bodies and single quotes."""
+    text = re.sub(r"'[^']*'", "", _HEREDOC_RE.sub(r"\3", cmd or ""))
+    for match in _SUBSTITUTION_RE.finditer(text):
+        yield match.group(1) if match.group(1) is not None else match.group(2)
+
+
 def _test_run_segment(words):
     while words and _ASSIGNMENT_RE.match(words[0]):
         words = words[1:]
@@ -698,6 +721,14 @@ def _test_run_segment(words):
             return False
         if name == "command" and inner[1:2] in (["-v"], ["-V"]):
             return False
+        if name in _SHELL_KEYWORDS:
+            inner = inner[1:]
+            continue
+        if name in _WRAPPERS:
+            inner = _skip_wrapper_args(inner[1:], _WRAPPERS[name])
+            if name == "timeout":
+                inner = inner[1:]
+            continue
         launcher = _LAUNCHERS.get(name)
         if launcher == 1:
             inner = _skip_launcher_args(inner[1:], name)
@@ -712,6 +743,8 @@ def _test_run_segment(words):
     if runner is None:
         return False
     name, tail = runner
+    # A redirect ends the runner's arguments (`jest -v 2>&1`, `pytest -V >/dev/null`).
+    tail = next((tail[:i] for i, word in enumerate(tail) if _REDIRECT_RE.match(word)), tail)
     # Only the runner's own flags count: `docker run --init img pytest` still runs it.
     # `-V` alone prints the version; `-v` alone does only for these runners (`pytest -v`
     # is verbose and runs the suite).
@@ -757,7 +790,8 @@ def bash_runs_tests(cmd):
     runner may sit behind a wrapper (`timeout`, `docker compose exec`, `bash -c`), and a
     script handed to a shell (`bash -c`, `bash <<EOF`, `find -exec`) is checked as commands."""
     return (any(_test_run_segment(words) for words in _command_segments(cmd))
-            or any(bash_runs_tests(body) for body in _heredoc_scripts(cmd)))
+            or any(bash_runs_tests(body) for body in _heredoc_scripts(cmd))
+            or any(bash_runs_tests(inner) for inner in _substitutions(cmd)))
 
 
 # Static checks: a typecheck or a linter. They prove the code compiles and follows its

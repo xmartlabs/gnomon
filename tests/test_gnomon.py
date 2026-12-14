@@ -2010,6 +2010,20 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
                     "ssh ci-host 'cd app && npm test'", "ssh -p 2222 ci-host pytest -q"):
             self.assertTrue(bash_runs_tests(cmd), cmd)
 
+    def test_shell_keywords_wrappers_and_substitutions_are_seen_through(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ('OUT="$(npm test 2>&1)"', 'echo "result: $(pytest -q)"', "x=`pytest`", "out=$(pytest -q)",
+                    "if pytest -q; then echo ok; fi", "for f in a b; do pytest $f; done",
+                    "timeout 600 uv run pytest -q", "timeout -k 5 60 npm test", "nohup pytest &",
+                    "watch -n 5 pytest"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+        for cmd in ("if grep -q pytest pyproject.toml; then pip install pytest; fi",
+                    "! grep -q vitest package.json", "then grep -r jest .", "for f in tests/pytest_*; do cat $f; done",
+                    'timeout 30 git commit -m "fix pytest"', "nohup grep -r jest .", "pkill -f pytest",
+                    "mkdir -p tests/pytest", "cd tests/pytest", "npx jest -v 2>&1", "pytest -V >/dev/null",
+                    "echo '$(pytest)'"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
     def test_every_command_git_runs_is_checked(self):
         from gnomon.taxonomy import bash_runs_tests
         for cmd in ('git rebase -x "echo a" -x pytest main', 'git rebase --exec="echo a" --exec=pytest main',
