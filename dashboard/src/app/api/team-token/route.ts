@@ -30,8 +30,10 @@ function sessionCookie(req: Request): string | undefined {
  * reveal.
  */
 export async function POST(req: Request): Promise<Response> {
-  // A demo dashboard is public: every visitor is a manager and the token is
-  // shown to all of them, so only the same-site check below still applies.
+  // A demo's token is public: /cli-auth shows it to every visitor, signed in
+  // or not, so a session would guard nothing here and only the same-site check
+  // below still applies. The proxy sends a visitor without a session to
+  // /login before this route anyway, as on every page of the demo.
   if (!demoMode() && (await readSession(sessionCookie(req)))?.kind !== "manager") {
     return Response.json({ error: "unauthorized" }, { status: 401, headers: NO_STORE });
   }
