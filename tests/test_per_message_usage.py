@@ -113,6 +113,26 @@ class TestPerMessageUsage(unittest.TestCase):
         self.assertEqual(stats["progression"]["monthly"][0]["tokens_output"], 614)
         self.assertEqual(stats["token_usage"]["total_cache_read"], 5000)
 
+    def test_a_first_event_without_a_model_still_opens_the_message(self):
+        rows = _one_message("s1")
+        del rows[1]["message"]["model"]
+        stats, _narrative = self._run(rows)
+        self.assertEqual(stats["volume"]["assistant_turns"], 1)
+        self.assertEqual(dict(stats["stack"]["models"]), {MODEL: 1})
+        self.assertEqual(stats["token_usage"]["total_output"], 300)
+
+    def test_growth_after_midnight_stays_in_the_first_events_month(self):
+        rows = _one_message("s1")
+        stamps = ("2026-06-30T23:59:58Z", "2026-06-30T23:59:59Z", "2026-07-01T00:00:01Z")
+        for event, stamp, output in zip(rows[1:], stamps, (8, 8, 614)):
+            event["timestamp"] = stamp
+            event["message"]["usage"]["output_tokens"] = output
+        rows[0]["timestamp"] = "2026-06-30T23:59:50Z"
+        stats, _narrative = self._run(rows)
+        monthly = {m["month"]: m["tokens_output"] for m in stats["progression"]["monthly"]}
+        self.assertEqual(monthly.get("2026-06"), 614)
+        self.assertEqual(monthly.get("2026-07", 0), 0)
+
     def test_events_without_a_message_id_count_per_event(self):
         rows = [_event("s1", f"2026-06-01T12:00:0{i}Z", [{"type": "text", "text": "x"}],
                        usage=USAGE) for i in range(2)]

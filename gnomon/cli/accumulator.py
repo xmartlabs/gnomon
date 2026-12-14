@@ -1277,15 +1277,23 @@ class Accumulator:
             if isinstance(_message_id, str) and _message_id:
                 _message_key = (self._cur_src, _message_id)
                 _repeat = _message_key in self._message_usage
+                if not _repeat:
+                    # [model, month, largest usage so far]; the model fills in on the
+                    # first event that names one.
+                    self._message_usage[_message_key] = [
+                        None, mkey, {field: 0 for field, _key in _USAGE_FIELDS}]
             if not _is_codex_usage and not _repeat:
                 self.assistant_turns += 1
                 if mkey:
                     self.month_assistant_turns[mkey] += 1
             mdl = msg.get("model")
+            # A message's model counts once, on its first event that names one.
+            _model_opens = (_message_key is None
+                            or self._message_usage[_message_key][0] is None)
             if mdl:
                 if sid:
                     self.session_models[sid] = mdl
-                if not _is_codex_usage and not _repeat:
+                if not _is_codex_usage and _model_opens:
                     self.model_counter[mdl] += 1
                     if mkey:
                         self.month_models[mkey][mdl] += 1
@@ -1294,18 +1302,17 @@ class Accumulator:
                 _seen = {field: _usage_int(_u, key) for field, key in _USAGE_FIELDS}
                 _add_model, _add_month = mdl, mkey
                 if _message_key is not None:
-                    _counted = self._message_usage.get(_message_key)
-                    if _counted is None:
-                        self._message_usage[_message_key] = (mdl, mkey, dict(_seen))
-                    else:
-                        # A later event of a counted message adds only what grew, to the
-                        # model and month its first event was counted in.
-                        _add_model, _add_month, _so_far = _counted
-                        _grown = {field: max(0, value - _so_far[field])
-                                  for field, value in _seen.items()}
-                        for field, value in _seen.items():
-                            _so_far[field] = max(_so_far[field], value)
-                        _seen = _grown
+                    # Each event adds only what grew since the message's largest values,
+                    # to the model and month the message was first counted in.
+                    _counted = self._message_usage[_message_key]
+                    if _counted[0] is None:
+                        _counted[0] = mdl
+                    _add_model, _add_month, _so_far = _counted
+                    _grown = {field: max(0, value - _so_far[field])
+                              for field, value in _seen.items()}
+                    for field, value in _seen.items():
+                        _so_far[field] = max(_so_far[field], value)
+                    _seen = _grown
                 for field, value in _seen.items():
                     self.model_tokens[_add_model][field] += value
                     if _add_month:
