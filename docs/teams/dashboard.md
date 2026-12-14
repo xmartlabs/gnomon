@@ -120,7 +120,7 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 | `LLM_API_KEY` | No | An Anthropic API key. Turns on the AI coach: short written suggestions on each profile and for the team. Without it the coach is hidden, and a coach failure never breaks a page |
 | `LLM_MODEL` | No | The coach's model. Defaults to `claude-haiku-4-5` |
 | `MAX_INGEST_BYTES` | No | Largest accepted upload, in bytes. Defaults to 900 KiB, the same limit the CLI applies before sending |
-| `DEMO_MODE` | No | Set to `1` to run a public demo: a fictional team, open to anyone as the manager view, with the dashboard key and the team token shown to everyone. Each visitor sees only their own uploads, in their own browser. Needs `TEAM_TOKEN` and a different `DASHBOARD_KEY`. See [Run a public demo](#run-a-public-demo) |
+| `DEMO_MODE` | No | Set to `1` to run a public demo: a fictional team, seen as the manager view after a sign-in whose dashboard key is filled in, with the team token shown to everyone too. Each visitor sees only their own uploads, in their own browser. Needs `TEAM_TOKEN` and a different `DASHBOARD_KEY`. See [Run a public demo](#run-a-public-demo) |
 | `DEMO_MAX_VISITOR_MB` | No | Demo mode only: how much space the visitors' databases may use before the demo takes no new visitors or uploads. Databases unused for 30 days are deleted. Default `1024` |
 
 ## Run a public demo

@@ -82,7 +82,8 @@ if [ -n "$oidc_set" ] && [ "$(trim "${OIDC_ALLOW_TEAM_TOKEN:-}")" = "1" ] && [ -
 fi
 
 # Without a usable key the demo's sign-in has nothing to fill in, and nobody
-# gets past /login without a provider account, so refuse to start.
+# gets past /login without a provider account, so refuse to start. A key equal
+# to TEAM_TOKEN counts as unusable, as in the app (dashboardKey in auth.ts).
 if [ -n "$demo" ] && { [ -z "${DASHBOARD_KEY:-}" ] || [ "${DASHBOARD_KEY}" = "${TEAM_TOKEN:-}" ]; }; then
   echo "FATAL: DEMO_MODE=1 needs DASHBOARD_KEY, set to something other than TEAM_TOKEN — the demo's sign-in page shows it filled in (see .env.example)" >&2
   exit 1

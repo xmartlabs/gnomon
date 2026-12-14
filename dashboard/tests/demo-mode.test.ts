@@ -60,6 +60,9 @@ describe("DEMO_MODE=1: sign in with the dashboard key filled in, then the team v
     const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain('value="sekret-dashboard"');
     expect(html).toContain("because this is a demo");
+    expect(html).toContain("fictional team");
+    // The teammate hint asks for a token from a manager; demo visitors upload from the header.
+    expect(html).not.toContain("Upload your metrics");
   });
 
   it("signs in with the key it shows, and never throttles wrong ones", async () => {

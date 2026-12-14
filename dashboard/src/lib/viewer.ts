@@ -36,7 +36,8 @@ export async function requireViewer(opts: { members?: boolean } = {}): Promise<V
   const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) redirect("/login");
   // Demo mode: any session sees the fictional team plus the visitor's own
-  // uploads (requestDb picks the visitor's database), members included.
+  // uploads (requestDb picks the visitor's database). resolveViewer says the
+  // same; returning here also skips the members-only 404 below.
   if (demoMode()) return { kind: "manager" };
   // 404, not 403: a member cannot tell a manager-only page from a missing one.
   if (session.kind === "member" && !opts.members) notFound();
