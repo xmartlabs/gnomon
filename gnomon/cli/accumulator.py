@@ -794,6 +794,12 @@ class Accumulator:
                            & self.month_planning_skill_eligible_sessions.get(month, set())))
                 for month in months}
 
+    def _developer_timed_sessions(self):
+        """The timed sessions total_sessions counts: session_ts minus workers and
+        native Codex subagents. Window numerators intersect with it, as the per-month
+        ones intersect with the developer month sessions."""
+        return set(self.session_ts) - self._non_developer_sessions()
+
     def _counted_plan_sessions(self):
         """Plan sessions restricted to the same universe as total_sessions, so the
         plan_sessions / total_sessions fraction can never exceed 1 (a session that
@@ -803,7 +809,7 @@ class Accumulator:
             return 0
         if self.session_ts:
             self._plan_sessions_degraded = False
-            return len(self.plan_sessions & set(self.session_ts))
+            return len(self.plan_sessions & self._developer_timed_sessions())
         # No real timestamps at all — fall back to session_files (synth-only / undated).
         self._plan_sessions_degraded = True
         return min(len(self.plan_sessions), len(self.session_files))
@@ -849,13 +855,13 @@ class Accumulator:
         """Grounded sessions restricted to the same universe as total_sessions, mirroring
         _counted_plan_sessions, so grounded/total can never exceed 1."""
         if self.session_ts:
-            return len(self.grounded_sessions & set(self.session_ts))
+            return len(self.grounded_sessions & self._developer_timed_sessions())
         return min(len(self.grounded_sessions), len(self.session_files))
 
     def _counted_write_sessions(self):
         """Write sessions restricted to same universe as total_sessions."""
         if self.session_ts:
-            return len(self.write_sessions & set(self.session_ts))
+            return len(self.write_sessions & self._developer_timed_sessions())
         return min(len(self.write_sessions), len(self.session_files))
 
     def _claude_attempt(self, tool_use_id):
@@ -1940,8 +1946,10 @@ class Accumulator:
         # Active time = sum of consecutive inter-event gaps, each capped at GAP_CAP_S,
         # so resumed-session reuse and overnight idle don't inflate engaged time.
         durations_min = []
-        for ts_list in self.session_ts.values():
+        for sid, ts_list in self.session_ts.items():
             ts_list.sort()
+            if sid in _not_dev:     # a subagent adds no session, so no session length
+                continue
             active_s = 0.0
             for a, bnext in zip(ts_list, ts_list[1:]):
                 active_s += min(bnext - a, GAP_CAP_S)

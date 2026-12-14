@@ -112,6 +112,40 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
             self.assertEqual(stats["volume"]["total_sessions"], 1, order)
             self.assertEqual(len(preflight.get("codex", ())), 1, order)
 
+    def test_window_session_numerators_leave_native_subagents_out_like_the_months(self):
+        # A subagent that plans adds no plan session: the window numerator stays inside
+        # total_sessions and equals the per-month one.
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread")
+        child[0]["payload"]["id"] = "native-planner"
+        child[3]["payload"].update(name="update_plan", arguments=json.dumps(
+            {"plan": [{"step": "x", "status": "pending"}]}))
+        root = _codex_rows(originator="codex_vscode")
+        root[0]["payload"]["id"] = "root-1"
+        root[0]["payload"]["source"] = "vscode"
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(
+                _write_codex_rollouts(tmp, {"child": child, "root": root}))
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual(stats["behavior"]["plan_sessions"], 0)
+        self.assertEqual([m["stats_full"]["behavior"]["plan_sessions"]
+                          for m in stats["_scoring_monthly_full"]], [0])
+
+    def test_session_minutes_leave_native_subagents_out(self):
+        # The average and median describe the sessions total_sessions counts.
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread")
+        child[0]["payload"]["id"] = "native-1"
+        root = _codex_rows(originator="codex_vscode")
+        root[0]["payload"]["id"] = "root-1"
+        root[0]["payload"]["source"] = "vscode"
+        for row in root[3:]:
+            row["timestamp"] = "2026-06-01T12:10:05Z"
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(
+                _write_codex_rollouts(tmp, {"child": child, "root": root}))
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual((stats["behavior"]["avg_session_minutes"],
+                          stats["behavior"]["median_session_minutes"]), (10.0, 10.0))
+
     def test_a_parent_seen_outside_the_window_keeps_its_forked_work_in_it(self):
         # The parent's own events fall before the window; inside it, only its forked
         # subagent works under the parent's id. Roles are judged on every event, so the
