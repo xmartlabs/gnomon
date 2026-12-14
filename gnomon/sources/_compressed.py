@@ -107,8 +107,9 @@ def open_text(fp, encoding=None):
 # sessions from the run.
 _SPAWN_RETRY_ERRNOS = frozenset({errno.EAGAIN, errno.ENOMEM})
 _SPAWN_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
-# After this many files run out of retries the shortage is not passing: later files try
-# once, so a run over thousands of rollouts reports them instead of waiting for hours.
+# After this many files in a row run out of retries the shortage is not passing: later
+# files try once, so a run over thousands of rollouts reports them instead of waiting for
+# hours. A decoder that starts again resets the count.
 _SPAWN_GIVE_UP_AFTER = 3
 _spawn_exhausted = 0
 
@@ -120,8 +121,8 @@ def _spawn_decoder(argv, fp):
     delays = _SPAWN_RETRY_DELAYS if _spawn_exhausted < _SPAWN_GIVE_UP_AFTER else ()
     for delay in delays + (None,):
         try:
-            return subprocess.Popen(argv, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL)
+            process = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL)
         except OSError as exc:
             if delay is None or exc.errno not in _SPAWN_RETRY_ERRNOS:
                 if exc.errno in _SPAWN_RETRY_ERRNOS:
@@ -129,6 +130,10 @@ def _spawn_decoder(argv, fp):
                 _report_decode_failure(fp, exc)
                 raise
             time.sleep(delay)
+            continue
+        # The shortage is over: the next one gets its retries again.
+        _spawn_exhausted = 0
+        return process
 
 
 def _report_decode_failure(fp, exc):
