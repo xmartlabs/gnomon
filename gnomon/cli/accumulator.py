@@ -41,7 +41,7 @@ from gnomon.taxonomy import (
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
     extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
 )
-from gnomon.sources.codex import CodexSessionRoles
+from gnomon.sources.codex import CodexSessionRoles, is_native_codex_subagent
 from gnomon.sources.discovery import _AGENT_UNSUPPORTED_SOURCES
 from gnomon.sources.codex_exec_links import (
     _commands as _shell_commands, _notification_tag, _strip_launch_prefix,
@@ -198,6 +198,9 @@ class Accumulator:
         self._orphan_codex_exec = set(getattr(codex_exec_links, "orphans", ()) or ())
         self._worker_sessions = self._linked_codex_exec_children | self._orphan_codex_exec
         self._codex_roles = CodexSessionRoles()
+        # Spawned Codex agent session id -> the thread that spawned it, to file the work
+        # of an agent spawned by another agent under the root session.
+        self._codex_spawn_parent = {}
         self.files_parsed = 0
         self.lines_total = 0
         self.lines_bad = 0
@@ -794,6 +797,45 @@ class Accumulator:
                            & self.month_planning_skill_eligible_sessions.get(month, set())))
                 for month in months}
 
+    def _spawn_root(self, sid):
+        """The thread a chain of spawned Codex agents starts from."""
+        seen = set()
+        while sid in self._codex_spawn_parent and sid not in seen:
+            seen.add(sid)
+            sid = self._codex_spawn_parent[sid]
+        return sid
+
+    def _fold_nested_codex_spawns(self):
+        """File the work of agents spawned by an agent or a codex exec worker where
+        the spawner's own work goes.
+
+        A spawned agent's facts are filed under the thread that spawned it as they are
+        read. When that thread is itself a spawned agent or a codex exec worker, its
+        bucket belongs to no developer session, and where the chain starts is known only
+        once every rollout has been read. Such buckets move here: to the root session, to
+        a linked worker's Claude parent (marked as linked-worker work, like the worker's
+        own), or nowhere for an orphan worker, which adds no ordered facts. Idempotent."""
+        links = self.codex_exec_links
+        linked = links.children if links is not None else {}
+        # A worker's own facts never sit under ("codex", worker): a linked worker's go to
+        # its Claude parent and an orphan's are not kept. Such a bucket holds only the
+        # work of agents the worker spawned.
+        spawners = set(self._codex_spawn_parent) | self._worker_sessions
+        for buckets in (self.session_ordered_tools,
+                        *self.month_session_ordered_tools.values()):
+            for key in [k for k in buckets if k[0] == "codex" and k[1] in spawners]:
+                facts = buckets.pop(key)
+                root = self._spawn_root(key[1])
+                if root in self._orphan_codex_exec:
+                    continue
+                parent = linked.get(root)
+                target = ("claude", parent[0]) if parent else ("codex", root)
+                for fact in facts:
+                    fact["_session_group_key"] = target
+                    if parent:
+                        fact["_linked_codex_exec_child"] = True
+                buckets[target].extend(facts)
+
     def _developer_timed_sessions(self):
         """The timed sessions total_sessions counts: session_ts minus workers and
         native Codex subagents. Window numerators intersect with it, as the per-month
@@ -953,7 +995,12 @@ class Accumulator:
         drops those buckets. Without this hand-over neither slice would see the work.
         The worker's tool results come along so the parent bucket resolves test outcomes
         exactly as the corpus does. Planning signals do not: a worker is a child session
-        and `_record_planning_skill_signal` never credits a child's planning marker."""
+        and `_record_planning_skill_signal` never credits a child's planning marker.
+        Agents a linked worker spawned come along with the worker's own work."""
+        worker_partition._fold_nested_codex_spawns()
+        linked_work = self._linked_codex_exec_children | {
+            sid for sid in worker_partition._codex_spawn_parent
+            if worker_partition._spawn_root(sid) in self._linked_codex_exec_children}
         for key, facts in worker_partition.session_ordered_tools.items():
             if key[0] == "claude":
                 self.session_ordered_tools[key].extend(facts)
@@ -966,8 +1013,7 @@ class Accumulator:
                 if key[0] == "claude":
                     self.month_session_ordered_tools[month][key].extend(facts)
         for result_key, is_error in worker_partition._tool_result_is_error.items():
-            if (result_key[0] == "codex"
-                    and result_key[1] in self._linked_codex_exec_children):
+            if result_key[0] == "codex" and result_key[1] in linked_work:
                 # Same rule as observe(): an error result is sticky, so a later success
                 # for a reused tool id never hides it.
                 if is_error is None:
@@ -1155,6 +1201,11 @@ class Accumulator:
         # _non_developer_sessions). Roles are judged on every event, in the window or
         # not, as the preflight judges them.
         self._codex_roles.observe(self._cur_src, ev)
+        _spawner = ev.get("codexParentThreadId")
+        _thread = ev.get("codexThreadId") or sid      # a forked agent's own thread id
+        if (_spawner and _thread and _thread != _spawner
+                and is_native_codex_subagent(self._cur_src, ev)):
+            self._codex_spawn_parent[_thread] = _spawner
         admitted, dt = event_in_window(ev, since_dt, until_dt)
         if not admitted:                                      # honor the active window
             return None
@@ -1524,7 +1575,16 @@ class Accumulator:
                                 ]
                             _parent = (self.codex_exec_links.children.get(sid)
                                        if self.codex_exec_links is not None else None)
-                            _fact_sid = (("claude", _parent[0]) if _parent else (self._cur_src, sid))
+                            # A spawned Codex agent's work is its parent's, as a Claude
+                            # subagent's is: its facts join the parent's change session.
+                            # Only a thread_spawn child names a parent; a guardian is a
+                            # native subagent too, but has none and keeps its own bucket.
+                            _native_parent = (ev.get("codexParentThreadId")
+                                              if is_native_codex_subagent(self._cur_src, ev)
+                                              else None)
+                            _fact_sid = (("claude", _parent[0]) if _parent
+                                         else (self._cur_src, _native_parent) if _native_parent
+                                         else (self._cur_src, sid))
                             # A review skill the developer TYPES (`/code-review`) makes no
                             # Skill call: Claude Code tags the turns it drives with
                             # attributionSkill. It counts as one review where that span starts,
@@ -1917,6 +1977,7 @@ class Accumulator:
         """Build the full corpus stats dict. Also stashes self.gc (the raw git_churn
         dict) for the narrative payload main() consumes."""
         self._flush_pending_skills()
+        self._fold_nested_codex_spawns()
         # ---- derive ----------------------------------------------------------
         # C4: aggregate_ordered applies cross-session consume-once plan credit
         # across the WHOLE corpus (not per-session derive_ordered_behavior).
@@ -2303,6 +2364,7 @@ class Accumulator:
         disagree.
         """
         self._flush_pending_skills()
+        self._fold_nested_codex_spawns()
         no_tool_activity = (self.tool_use_total == 0 and bool(self.source_sessions))
         all_sources_no_agent = bool(self.source_sessions) and (
             set(self.source_sessions.keys()) <= _AGENT_UNSUPPORTED_SOURCES
@@ -2350,6 +2412,7 @@ class Accumulator:
         """Per-month full stats slices, shaped by the same builder for corpus and
         per-source so window AND month share one code path. ``src_name`` scopes the
         ordered facts like ``to_source_stats`` does for the window."""
+        self._fold_nested_codex_spawns()
         month_ordered = {
             month: _drop_linked_child_buckets(ordered, src_name)
             for month, ordered in self.month_session_ordered_tools.items()
@@ -2405,6 +2468,7 @@ class Accumulator:
         (the pre-single-pass per-source path). Inheriting corpus-level flags here would
         flip a prompt-only source's null metrics from None to 0 and mis-bound its churn."""
         self._flush_pending_skills()
+        self._fold_nested_codex_spawns()
         _s_tool_total = self.tool_use_total
         # C4: cross-session consume-once credit, scoped to this source's sessions.
         _source_ordered = _drop_linked_child_buckets(self.session_ordered_tools, src_name)

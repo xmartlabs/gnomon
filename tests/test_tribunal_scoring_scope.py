@@ -178,6 +178,93 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
         self.assertEqual(stats["volume"]["tool_calls_total"], 1)
         self.assertEqual(len(preflight.get("codex", ())), 0)
 
+    @staticmethod
+    def _codex_writer(sid, started, **kw):
+        """A Codex rollout that edits two code files, enough for a change session."""
+        rows = _codex_rows(originator="codex_vscode", started=started, **kw)
+        rows[0]["payload"]["id"] = sid
+        first, second = rows[3], json.loads(json.dumps(rows[3]))
+        for n, row in enumerate((first, second)):
+            row["payload"].update(name="apply_patch", call_id=f"patch-{n}",
+                                  arguments=json.dumps({"path": f"src/{sid}_{n}.py",
+                                                        "patch": "x = 1\n"}))
+        rows.insert(4, second)
+        return rows
+
+    def test_a_native_subagent_change_belongs_to_its_parent_change_session(self):
+        # Like a Claude subagent, a spawned Codex agent's code write is its parent's
+        # change: one eligible change session, not two.
+        parent = self._codex_writer("parent-thread", "2026-06-01T12:00:05Z")
+        parent[0]["payload"]["source"] = "vscode"
+        child = self._codex_writer("child-thread", "2026-06-01T12:05:00Z",
+                                   native_parent="parent-thread")
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(
+                _write_codex_rollouts(tmp, {"parent": parent, "child": child}))
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual(stats["behavior"]["eligible_change_sessions"], 1)
+        self.assertEqual(
+            [m["stats_full"]["behavior"]["eligible_change_sessions"]
+             for m in stats["_scoring_monthly_full"]], [1])
+
+    def test_an_agent_spawned_by_a_spawned_agent_joins_the_root_session(self):
+        # Root R spawns agent A, which spawns agent B. B's change is R's change, not a
+        # change session for A, which is no developer session.
+        root = self._codex_writer("root-thread", "2026-06-01T12:00:05Z")
+        root[0]["payload"]["source"] = "vscode"
+        middle = _codex_rows(originator="codex_vscode", native_parent="root-thread",
+                             started="2026-06-01T12:03:00Z")
+        middle[0]["payload"]["id"] = "middle-thread"
+        leaf = self._codex_writer("leaf-thread", "2026-06-01T12:05:00Z",
+                                  native_parent="middle-thread")
+        for order in (("leaf", "middle", "root"), ("root", "middle", "leaf")):
+            rows = {"root": root, "middle": middle, "leaf": leaf}
+            with tempfile.TemporaryDirectory() as tmp:
+                _preflight, stats = _scored(_write_codex_rollouts(
+                    tmp, {name: rows[name] for name in order}))
+            self.assertEqual(stats["behavior"]["eligible_change_sessions"], 1, order)
+            self.assertEqual(
+                [m["stats_full"]["behavior"]["eligible_change_sessions"]
+                 for m in stats["_scoring_monthly_full"]], [1], order)
+
+    def test_an_agent_spawned_by_a_forked_agent_joins_the_root_session(self):
+        # Forked agent F of root R replays R's session_meta, so F's own work is filed
+        # under R; an agent F spawns names F's thread id, and must reach R as well.
+        root = self._codex_writer("root-thread", "2026-06-01T12:00:05Z")
+        root[0]["payload"]["source"] = "vscode"
+        forked = _codex_rows(originator="codex_vscode", native_parent="root-thread",
+                             started="2026-06-01T12:03:00Z")
+        forked[0]["payload"]["id"] = "forked-thread"
+        forked.insert(1, {"type": "session_meta", "timestamp": "2026-06-01T12:03:00Z",
+                          "payload": {"id": "root-thread", "source": "vscode"}})
+        leaf = self._codex_writer("leaf-thread", "2026-06-01T12:05:00Z",
+                                  native_parent="forked-thread")
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(_write_codex_rollouts(
+                tmp, {"root": root, "forked": forked, "leaf": leaf}))
+        self.assertEqual(stats["behavior"]["eligible_change_sessions"], 1)
+        self.assertEqual(
+            [m["stats_full"]["behavior"]["eligible_change_sessions"]
+             for m in stats["_scoring_monthly_full"]], [1])
+
+    def test_a_native_subagent_test_run_covers_its_parent_change(self):
+        # The parent writes the code; the agent it spawned runs the tests afterwards.
+        parent = self._codex_writer("parent-thread", "2026-06-01T12:00:05Z")
+        parent[0]["payload"]["source"] = "vscode"
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread",
+                            started="2026-06-01T12:05:00Z")
+        child[0]["payload"]["id"] = "child-thread"
+        child[3]["payload"].update(call_id="test-call",
+                                   arguments=json.dumps({"cmd": "pytest"}))
+        child.insert(4, {"type": "response_item", "timestamp": "2026-06-01T12:05:00Z",
+                         "payload": {"type": "function_call_output", "call_id": "test-call",
+                                     "output": {"success": True}}})
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(
+                _write_codex_rollouts(tmp, {"parent": parent, "child": child}))
+        self.assertEqual((stats["behavior"]["eligible_change_sessions"],
+                          stats["behavior"]["test_covered_change_sessions"]), (1, 1))
+
     def test_a_root_codex_session_still_counts(self):
         rows = _codex_rows(originator="codex_vscode")
         rows[0]["payload"]["id"] = "root-1"
@@ -225,6 +312,74 @@ class TestPerSourceMonthlyExcludesLinkedChildren(unittest.TestCase):
         acc.begin_file("claude", "/tmp/parent.jsonl")
         monthly = acc.to_source_stats("claude", None, None)["_scoring_monthly_full"]
         self.assertEqual(_month_eligible(monthly), {"2026-12": 1})
+
+
+def _spawned_edits(acc, sid, spawner):
+    """A Codex agent spawned by `spawner` that edits two code files."""
+    acc.begin_file("codex", f"/tmp/{sid}.jsonl")
+    for i in range(2):
+        acc.observe({"type": "assistant", "sessionId": sid, "isSidechain": True,
+                     "codexParentThreadId": spawner, "cwd": "/r",
+                     "timestamp": f"2026-12-03T12:01:0{i}Z",
+                     "message": {"role": "assistant", "model": "gpt-5", "content": [
+                         {"type": "tool_use", "id": f"{sid}-{i}", "name": "Edit",
+                          "input": {"file_path": f"/r/{sid}{i}.py", "new_string": "x",
+                                    "old_string": ""}}]}}, None, None)
+
+
+class TestAgentsSpawnedByCodexExecWorkers(unittest.TestCase):
+    def test_an_agent_spawned_by_a_linked_worker_joins_the_claude_parent(self):
+        links = CodexExecLinkIndex(MappingProxyType({"worker": ("parent", "call")}),
+                                   frozenset({("parent", "call")}))
+        acc = Accumulator(codex_exec_links=links)
+        _edit_then_test(acc, "parent", "claude")
+        _spawned_edits(acc, "agent", "worker")
+        _spawned_edits(acc, "grand-agent", "agent")     # two hops from the worker
+        self.assertEqual(_month_eligible(acc.to_monthly(None, False, False)),
+                         {"2026-12": 1})
+        moved = [f for f in acc.session_ordered_tools[("claude", "parent")]
+                 if f["_session_key"][0] == "codex"]
+        self.assertEqual(len(moved), 4)
+        self.assertTrue(all(f["_linked_codex_exec_child"] for f in moved))
+        # The Codex partition leaves it to the Claude parent, as it does the worker's.
+        codex = Accumulator(codex_exec_links=links)
+        _spawned_edits(codex, "agent", "worker")
+        monthly = codex.to_source_stats("codex", None, None)["_scoring_monthly_full"]
+        self.assertEqual(_month_eligible(monthly), {"2026-12": 0})
+
+    def test_the_claude_partition_adopts_a_worker_spawned_agent_test_run(self):
+        links = CodexExecLinkIndex(MappingProxyType({"worker": ("parent", "call")}),
+                                   frozenset({("parent", "call")}))
+        claude, codex = (Accumulator(codex_exec_links=links) for _ in range(2))
+        claude.begin_file("claude", "/tmp/parent.jsonl")
+        for i in range(2):
+            claude.observe({"type": "assistant", "sessionId": "parent", "isSidechain": False,
+                            "cwd": "/r", "timestamp": f"2026-12-03T12:00:0{i}Z",
+                            "message": {"role": "assistant", "model": "claude", "content": [
+                                {"type": "tool_use", "id": f"p-{i}", "name": "Edit",
+                                 "input": {"file_path": f"/r/p{i}.py", "new_string": "x",
+                                           "old_string": ""}}]}}, None, None)
+        codex.begin_file("codex", "/tmp/agent.jsonl")
+        base = {"sessionId": "agent", "isSidechain": True, "codexParentThreadId": "worker",
+                "cwd": "/r", "timestamp": "2026-12-03T12:01:00Z"}
+        codex.observe({**base, "type": "assistant", "message": {
+            "role": "assistant", "model": "gpt-5", "content": [
+                {"type": "tool_use", "id": "t", "name": "Bash",
+                 "input": {"command": "python3 -m pytest"}}]}}, None, None)
+        codex.observe({**base, "type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t", "is_error": False}]}}, None, None)
+        claude.adopt_linked_worker_facts(codex)
+        behavior = claude.to_source_stats("claude", None, None)["behavior"]
+        self.assertEqual((behavior["eligible_change_sessions"],
+                          behavior["test_covered_change_sessions"]), (1, 1))
+
+    def test_an_agent_spawned_by_an_orphan_worker_adds_no_change_session(self):
+        links = CodexExecLinkIndex(MappingProxyType({}), frozenset(),
+                                   orphans=frozenset({"orphan"}))
+        acc = Accumulator(codex_exec_links=links)
+        _spawned_edits(acc, "agent", "orphan")
+        self.assertEqual(_month_eligible(acc.to_monthly(None, False, False)),
+                         {"2026-12": 0})
 
 
 class TestPlanSkillShellReads(unittest.TestCase):
