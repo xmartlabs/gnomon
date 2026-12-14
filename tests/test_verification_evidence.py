@@ -332,7 +332,9 @@ class BrowserCheckBehindWrappersTest(unittest.TestCase):
                     "kubectl --context prod exec -it web-0 -- agent-browser snapshot",
                     "docker --context remote exec web agent-browser screenshot",
                     "docker -H ssh://box exec web agent-browser get url",
-                    "docker exec --workdir=/app web agent-browser screenshot"):
+                    "docker exec --workdir=/app web agent-browser screenshot",
+                    "docker compose -f compose.e2e.yml -p e2e exec app agent-browser snapshot",
+                    "docker-compose -f compose.yml exec app agent-browser screenshot"):
             self.assertTrue(bash_inspects_result(cmd), cmd)
 
     def test_acting_or_looking_up_inside_a_container_does_not(self):
