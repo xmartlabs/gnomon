@@ -71,21 +71,6 @@ def _source_sessions(stats):
     return result
 
 
-def release_check_override():
-    """Skip the release check in versions that have one.
-
-    The measured version is rarely the latest release (a branch, a tag, an old
-    pin), and this run is unattended, so the check must not stop it. Versions
-    before the check do not know the flag and would forward it to paxel.
-    """
-    import importlib.util
-    try:
-        has_check = importlib.util.find_spec("gnomon.cli.freshness") is not None
-    except ImportError:
-        has_check = False
-    return ["--allow-stale-cli"] if has_check else []
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--since", required=True)
@@ -105,7 +90,6 @@ def main(argv=None):
     from gnomon.cli.gnomon_cli import main as gnomon_main
     sys.argv = ["gnomon", "--local", "--since=" + args.since, "--until=" + args.until,
                 "--no-open", "--quiet", "--include-low-volume", "--output-dir=" + out]
-    sys.argv += release_check_override()
     try:
         gnomon_main()
     except SystemExit as exc:

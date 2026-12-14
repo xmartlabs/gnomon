@@ -436,33 +436,6 @@ class MeasureTest(unittest.TestCase):
             result = self.measure.build(self.STATS, {}, "2026-11-01", "2026-11-30")
         self.assertEqual(result["commit"], "abc1234")
 
-    def _gnomon_argv(self, *, has_release_check):
-        seen = {}
-        real_find_spec = importlib.util.find_spec
-
-        def find_spec(name, *args, **kwargs):
-            if name == "gnomon.cli.freshness" and not has_release_check:
-                return None
-            return real_find_spec(name, *args, **kwargs)
-
-        with tempfile.TemporaryDirectory() as out:
-            with mock.patch("gnomon.cli.gnomon_cli.main", lambda: seen.update(argv=list(sys.argv))), \
-                    mock.patch.object(importlib.util, "find_spec", find_spec), \
-                    mock.patch("sys.argv", list(sys.argv)), mock.patch.dict(os.environ):
-                with self.assertRaises(SystemExit):
-                    self.measure.main(["--since", "2026-11-01", "--until", "2026-11-30",
-                                       "--out", out])
-        return seen["argv"]
-
-    def test_a_version_with_a_release_check_is_told_to_skip_it(self):
-        # The measured version is rarely the latest release (a branch, a tag, an old
-        # pin), and the run is unattended, so the check must not stop it.
-        self.assertIn("--allow-stale-cli", self._gnomon_argv(has_release_check=True))
-
-    def test_a_version_without_a_release_check_gets_no_unknown_flag(self):
-        # gnomon 0.4.0 does not know the flag and would forward it to paxel.
-        self.assertNotIn("--allow-stale-cli", self._gnomon_argv(has_release_check=False))
-
     def test_a_run_that_writes_nothing_never_reads_an_earlier_run(self):
         with tempfile.TemporaryDirectory() as out:
             for name in ("stats.json", "summary.json"):

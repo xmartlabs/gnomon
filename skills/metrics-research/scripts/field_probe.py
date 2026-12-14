@@ -54,11 +54,6 @@ def session_rows(since, until, root, out):
     os.environ["BROWSER"] = "true"
     argv = ["claude", "--local", f"--since={since}", f"--until={until}", "--no-open", "--quiet",
             "--include-low-volume", f"--claude-dir={root}", f"--output-dir={out}"]
-    # Never stopped by the release check: this measures whatever gnomon is installed.
-    # Versions before the check do not know the flag, so it is only passed to theirs.
-    import importlib.util
-    if importlib.util.find_spec("gnomon.cli.freshness") is not None:
-        argv.append("--allow-stale-cli")
     try:
         main(argv)
     except SystemExit as e:
