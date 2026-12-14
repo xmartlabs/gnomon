@@ -208,15 +208,25 @@ def _is_low_volume(value):
 
 
 # Private key _run_paxel uses to hand the low-volume sidecar to the upload functions;
-# they pop it before anything can serialize the summary.
+# they pop it before anything can serialize the summary, and _upload_summary strips it
+# again so a caller that forgets can't send it.
 _LOW_VOLUME_KEY = "_low_volume"
+
+
+def _valid_low_volume_drops(dropped):
+    """True for a non-empty {source name: positive session count} mapping."""
+    return (isinstance(dropped, dict) and bool(dropped)
+            and all(isinstance(src, str) and type(n) is int and n > 0
+                    for src, n in dropped.items()))
 
 
 def _take_low_volume(summary):
     """Pop the low-volume sidecar off a paxel summary; a result dict when it explains an
-    empty window, else None."""
+    empty window, else None. A malformed sidecar is ignored, so the window reads as
+    plain "no activity" instead of aborting the run."""
     info = summary.pop(_LOW_VOLUME_KEY, None)
-    if not isinstance(info, dict) or not info.get("dropped") or not _summary_is_empty(summary):
+    if (not isinstance(info, dict) or not _valid_low_volume_drops(info.get("dropped"))
+            or not _summary_is_empty(summary)):
         return None
     return {"outcome": "low_volume", "dropped": info["dropped"],
             "threshold": info.get("threshold")}
@@ -273,6 +283,8 @@ def _upload_summary(mirdash_base, token, summary):
     """
     import urllib.error
     import urllib.request
+    if isinstance(summary, dict) and _LOW_VOLUME_KEY in summary:
+        summary = {k: v for k, v in summary.items() if k != _LOW_VOLUME_KEY}
     body = json.dumps(summary, default=str).encode("utf-8")
     if len(body) >= _INGEST_MAX_BYTES:
         raise PayloadTooLarge(

@@ -202,6 +202,17 @@ class TestLowVolumeSourceFiltering(unittest.TestCase):
         self.assertIn("low-volume: left out claude (4 sessions)", stdout)
         self.assertIn("--include-low-volume", stdout)
 
+    def test_sidecar_is_git_ignored_and_documented(self):
+        # `gnomon --local` and `paxel.py --summary` write the sidecar to the current
+        # directory by default, next to summary.json, so it needs the same hygiene.
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(repo, ".gitignore"), encoding="utf-8") as fh:
+            ignored = {line.strip() for line in fh}
+        self.assertIn(local.LOW_VOLUME_FILE, ignored)
+        for doc in ("README.md", os.path.join("docs", "get-started", "usage.md")):
+            with self.subTest(doc=doc), open(os.path.join(repo, doc), encoding="utf-8") as fh:
+                self.assertIn(f"`{local.LOW_VOLUME_FILE}`", fh.read())
+
     def test_include_low_volume_reports_no_drops(self):
         sources = self._sources(
             _source_events("claude", [f"low-{i}" for i in range(4)]),
@@ -250,6 +261,32 @@ class TestLowVolumeUploadReporting(unittest.TestCase):
         (result, _), upload, _ = self._upload_window(summary)
         self.assertEqual(result, {"reportUrl": "/r"})
         self.assertNotIn("_low_volume", upload.call_args.args[2])
+
+    def test_upload_summary_strips_the_sidecar_key_itself(self):
+        # Defense in depth: a caller that forgets to pop the sidecar still must not
+        # send it to the server.
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"reportUrl": "/r"}'
+        summary = dict(self._summary(12), _low_volume=self.LOW)
+        with mock.patch("urllib.request.urlopen", return_value=response) as urlopen:
+            self.assertEqual(mirdash._upload_summary("https://mirdash", "token", summary), "/r")
+        sent = json.loads(urlopen.call_args.args[0].data)
+        self.assertNotIn("_low_volume", sent)
+        self.assertEqual(sent["context"]["total_sessions"], 12)
+        self.assertIn("_low_volume", summary)  # the caller's dict is left alone
+
+    def test_malformed_sidecar_reads_as_no_activity(self):
+        for bad in ({"threshold": 10, "dropped": ["claude"]},
+                    {"threshold": 10, "dropped": {"claude": "four"}},
+                    {"threshold": 10, "dropped": {"claude": True}},
+                    {"threshold": 10, "dropped": {"claude": 0}},
+                    ["not", "a", "dict"]):
+            with self.subTest(sidecar=bad):
+                summary = dict(self._summary(0), _low_volume=bad)
+                (result, _), upload, stdout = self._upload_window(summary)
+                self.assertIsNone(result)
+                self.assertIn("no activity", stdout)
+                upload.assert_not_called()
 
     def test_web_window_pushes_low_volume_skip(self):
         server = mock.MagicMock()
