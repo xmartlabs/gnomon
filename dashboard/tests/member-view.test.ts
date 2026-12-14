@@ -221,6 +221,14 @@ describe("UploadSteps", () => {
     expect(html).toContain('<span class="gn-copy-label" aria-live="polite">Copy</span>');
   });
 
+  it("reserves no room for \"Press Ctrl+C\" when the copy fetches its text, since that copy never falls back to it", () => {
+    const html = renderToStaticMarkup(
+      createElement(CopyCommand, { command: "uvx gnomon-cli", copyText: () => Promise.resolve("uvx gnomon-cli --team-token=t") })
+    );
+    const sizers = [...html.matchAll(/<span class="gn-copy-sizer" aria-hidden="true">([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(sizers).toEqual(["Copy", "Copied"]);
+  });
+
   it("offers the token on its own only when the browser blocked the copy", () => {
     // The guide no longer shows the token apart, so a blocked clipboard (plain
     // HTTP has none) would leave the manager without it but for this Reveal.

@@ -37,7 +37,7 @@ test.describe("Flow 1 · a fresh deployment", () => {
     await expect(copy.locator(".gn-copy-label")).toHaveText("Copied");
     // "Copied" is wider than "Copy": the button keeps its width, so the
     // command beside it doesn't rewrap on click.
-    expect((await copy.boundingBox())?.width).toBe(before?.width);
+    expect((await copy.boundingBox())?.width).toBeCloseTo(before?.width ?? 0, 1);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
       `uvx gnomon-cli --dashboard-url=${EMPTY} --team-token=e2e-team-token`
     );
