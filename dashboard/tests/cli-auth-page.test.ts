@@ -1,6 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import CliAuthPage from "@/app/cli-auth/page";
+
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "gnomon.example.com" }) }));
 
 const CB = "http://127.0.0.1:8799/callback";
 
@@ -26,5 +28,12 @@ describe("/cli-auth page", () => {
     const html = await render({ redirect_uri: "https://evil.example/cb", team_token: "sekret-team" });
     expect(html).not.toContain("<form");
     expect(html).not.toContain("sekret-team");
+  });
+
+  it("names this server's upload command without a loopback callback", async () => {
+    const html = await render({});
+    expect(html).toContain("uvx gnomon-cli --dashboard-url=");
+    expect(html).toContain("gnomon.example.com");
+    expect(html).not.toContain("xl-ai-insights");
   });
 });

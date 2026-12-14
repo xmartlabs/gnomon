@@ -85,8 +85,7 @@ These apply when a run uploads your profile: `gnomon --dashboard-url=URL` sends 
 | `--backfill[=N]` | Upload each of the last N months (6 when N is omitted, at most 12) |
 | `--force` | Re-upload every month, up to the last 12, ignoring what the server already has |
 | `--dry-run` | Show what would be uploaded, and why, without uploading |
-| `--mirdash-base=URL` | Upload to another server, such as your [self-hosted dashboard](../teams/dashboard.md#point-the-cli-at-your-dashboard) |
-| `--dashboard-url=URL` | Same as `--mirdash-base`, and wins when both are given |
+| `--dashboard-url=URL` | Upload to another server, such as your [self-hosted dashboard](../teams/dashboard.md#point-the-cli-at-your-dashboard) |
 | `--team-token=TOKEN` | `gnomon` only: the team token to sign in with (or `GNOMON_TEAM_TOKEN`). With `--name` and `--email` it uploads without a browser; alone it prefills the sign-in form. See [Sign in without the browser form](../teams/dashboard.md#sign-in-without-the-browser-form) |
 | `--name=NAME` | `gnomon` only: your name for that sign-in (or `GNOMON_NAME`) |
 | `--email=EMAIL` | `gnomon` only: your email for that sign-in (or `GNOMON_EMAIL`) |
