@@ -727,7 +727,12 @@ def _reads_script_from_stdin(words):
             operand = _shell_operand(args)
             return operand == len(args) or "-s" in args[:operand]
         if name == "ssh":
-            return _ssh_remote_command(words[i:]) == []
+            # `ssh host` runs stdin itself; `ssh host 'bash -s'` hands it to a remote shell.
+            remote = _ssh_remote_command(words[i:])
+            if not remote:
+                return remote == []
+            segments = list(_command_segments(" ".join(remote)))
+            return bool(segments) and _reads_script_from_stdin(segments[-1])
     return False
 
 

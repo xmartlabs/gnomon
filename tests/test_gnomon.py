@@ -1989,7 +1989,8 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
                     "find . -name 'test_*.py' -exec pytest {} \\;", "find tests -execdir pytest {} +",
                     'bash -c "cd web && npm test"', "find tests -ok pytest {} \\;",
                     "ssh -p 2222 ci-host <<EOF\nnpm test\nEOF", "bash -s arg <<EOF\npytest\nEOF",
-                    "docker exec app sh -c 'pytest -q'", "pytest -k bash -c pytest.ini"):
+                    "docker exec app sh -c 'pytest -q'", "pytest -k bash -c pytest.ini",
+                    "ssh host 'bash -s' <<EOF\npytest\nEOF", "ssh host 'sudo bash' <<EOF\nnpm test\nEOF"):
             self.assertTrue(bash_runs_tests(cmd), cmd)
         for cmd in ('bash -c "jest --version"', 'bash -c "echo pytest"', "sh -c 'git commit -m jest'",
                     "bash <<'EOF'\necho pytest done\nEOF", "cat <<'EOF' | bash\nls\nEOF",
