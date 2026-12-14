@@ -96,7 +96,8 @@ def running_installed_release():
     return False
 
 
-def enforce_cli_freshness(release, *, command, refresh_command, purpose, abort_note, allow_stale):
+def enforce_cli_freshness(release, *, command, refresh_command, purpose, abort_note, allow_stale,
+                          override_command=None):
     """Abort when `release` is a confirmed mismatch, unless `allow_stale` is set."""
     if release.get("status") != "mismatch":
         return
@@ -111,6 +112,6 @@ def enforce_cli_freshness(release, *, command, refresh_command, purpose, abort_n
         print(f"\n  Continuing because {ALLOW_STALE_CLI_FLAG} was provided.")
         return
     print("\n  Override:")
-    print(f"      {command} {ALLOW_STALE_CLI_FLAG} ...")
+    print(f"      {override_command or command} {ALLOW_STALE_CLI_FLAG} ...")
     print(f"\n  {abort_note}\n")
     raise SystemExit(1)

@@ -170,6 +170,8 @@ def _enforce_release(argv):
         freshness.check_latest_pypi_release(),
         command="gnomon",
         refresh_command=_CLI_REFRESH_COMMAND,
+        # uvx users have no `gnomon` on PATH; same form as the refresh command.
+        override_command="uvx gnomon-cli",
         purpose="before uploading metrics",
         abort_note="Aborted before auth/upload.",
         allow_stale=_ALLOW_STALE_FLAG in argv,

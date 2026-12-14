@@ -366,7 +366,7 @@ class TestGnomonReleaseCheck(unittest.TestCase):
         self.assertIn("Installed:        0.5.0", out)
         self.assertIn("Published latest: 0.6.0", out)
         self.assertIn("\n      uvx --refresh gnomon-cli\n", out)
-        self.assertIn("\n  Override:\n      gnomon --allow-stale-cli ...\n", out)
+        self.assertIn("\n  Override:\n      uvx gnomon-cli --allow-stale-cli ...\n", out)
         self.assertIn("Aborted before auth/upload.", out)
         main_web.assert_not_called()
         local_main.assert_not_called()
