@@ -671,14 +671,25 @@ class Accumulator:
         return planned
 
     def _branch_links(self):
-        """(reviewed, planned) change-session keys credited by another session on the same
-        branch, over every session the run read, so in a multi-month run a review in a
-        later month still covers the change session's month. Cached
-        until another fact arrives, since every aggregate of a run asks for it."""
+        """{"corpus": (reviewed, planned), month: (reviewed, planned)}: change-session keys
+        credited by another session on the same branch. Signals come from every session
+        the run read, so in a multi-month run a review in a later month still covers the
+        change session's month. In a month, a session is reviewed when the review came
+        after its first code write of THAT month, and planned only in the month of its
+        first code write, as its own planning signal would be counted once. Cached until
+        another fact arrives, since every aggregate of a run asks for it."""
         size = sum(len(facts) for facts in self.session_ordered_tools.values())
         cached = self._branch_links_cache
         if cached is None or cached[0] != size:
-            cached = (size, branch_linked_sessions(self.session_ordered_tools))
+            signals = _branch_signals(self.session_ordered_tools)
+            links = {"corpus": branch_linked_sessions(self.session_ordered_tools, signals)}
+            first = _first_code_writes(self.session_ordered_tools)
+            for month, buckets in self.month_session_ordered_tools.items():
+                reviewed, planned = branch_linked_sessions(buckets, signals)
+                month_first = _first_code_writes(buckets)
+                links[month] = (reviewed, {key for key in planned
+                                           if month_first[key][1] == first[key][1]})
+            cached = (size, links)
             self._branch_links_cache = cached
         return cached[1]
 
@@ -687,21 +698,29 @@ class Accumulator:
         planning signal, Orca workers their coordinator planned for, and change sessions
         another session on the same branch planned for."""
         return (self.planning_skill_sessions | self._orca_planned_workers()
-                | self._branch_links()[1])
+                | self._branch_links()["corpus"][1])
 
     def _review_session_keys(self):
         """Change sessions another session on the same branch reviewed after their first
         code write (aggregate_ordered adds them to its own same-session reviews)."""
-        return self._branch_links()[0]
+        return self._branch_links()["corpus"][0]
+
+    def _month_review_session_keys(self):
+        """Per month, as _review_session_keys (see _branch_links)."""
+        return {month: links[0] for month, links in self._branch_links().items()
+                if month != "corpus"}
 
     def _month_planning_practice_keys(self):
         """Per month, as _planning_practice_keys. A linked session joins a month only where
         it is eligible, as _record_planning_skill_signal does for its own signal."""
-        workers = self._orca_planned_workers() | self._branch_links()[1]
+        workers = self._orca_planned_workers()
+        branch = {month: links[1] for month, links in self._branch_links().items()
+                  if month != "corpus"}
         months = set(self.month_planning_skill_sessions) | set(
             self.month_planning_skill_eligible_sessions)
         return {month: (self.month_planning_skill_sessions.get(month, set())
-                        | (workers & self.month_planning_skill_eligible_sessions.get(month, set())))
+                        | ((workers | branch.get(month, set()))
+                           & self.month_planning_skill_eligible_sessions.get(month, set())))
                 for month in months}
 
     def _counted_plan_sessions(self):
@@ -2272,7 +2291,7 @@ class Accumulator:
             month_session_ordered_tools=month_ordered,
             month_planning_dispatch_calls=self.month_planning_dispatch_calls,
             month_planning_sessions=self._month_planning_practice_keys(),
-            review_session_keys=self._review_session_keys(),
+            month_review_session_keys=self._month_review_session_keys(),
             month_compounding=self.month_compounding, month_shell_test_runs=self.month_shell_test_runs,
             month_plan_sessions=self.month_plan_sessions,
             month_api_errors=self.month_api_errors,
@@ -2793,41 +2812,74 @@ def _linked_branch(fact):
     return branch
 
 
-def branch_linked_sessions(buckets):
-    """(reviewed, planned) keys of `buckets` ({group key: ordered facts}) whose change was
-    reviewed or planned in ANOTHER session on the same non-base git branch (#125).
+def _sorted_facts(facts):
+    return [fact for _index, fact in sorted(enumerate(facts), key=lambda item: (
+        item[1].get("order", float("inf")), item[1].get("ordinal", item[0])))]
 
-    A change session's branch is the one on its first code write. It is reviewed when a
-    review on that branch came after that write, and planned when a planning signal
-    (plan mode, a planning skill, or an `odd/tasks/*.md` write) on that branch came at or
-    before it. Only the buckets given are linked, so a run sees links inside its own window.
-    A planning signal only links when it could count for its own session
-    (`planning_event_eligible`: a root event of a measured source). Facts without a
-    timestamp never link. Only Claude Code records the branch, so only its sessions link."""
-    first_writes = {}
+
+def _timed(fact):
+    order = fact.get("order")
+    return order is not None and order != float("inf")
+
+
+def _first_code_writes(buckets):
+    """{key: (branch, order)} per bucket with a timed code write: the order of its first
+    one, and the branch of the first code write that names one. A linked codex exec
+    worker's writes fold into the bucket without a branch, so they never hide the
+    parent's."""
+    out = {}
+    for key, facts in buckets.items():
+        branch = written_at = None
+        for fact in _sorted_facts(facts):
+            if not (str(fact.get("name") or "") in _WRITE_TOOLS_V5
+                    and fact.get("file_class") == "code"):
+                continue
+            if written_at is None and _timed(fact):
+                written_at = fact["order"]
+            branch = branch or _linked_branch(fact)
+            if branch is not None and written_at is not None:
+                break
+        if written_at is not None:
+            out[key] = (branch, written_at)
+    return out
+
+
+def _branch_signals(buckets):
+    """({branch: [(order, key)]} of reviews, the same of planning signals) on linkable
+    branches. A planning signal is plan mode, a planning skill or subagent, or an
+    `odd/tasks/*.md` write, and only on an event that could count for its own session
+    (`planning_event_eligible`: a root event of a measured source)."""
     reviews, plans = defaultdict(list), defaultdict(list)
     for key, facts in buckets.items():
-        ordered = sorted(enumerate(facts), key=lambda item: (
-            item[1].get("order", float("inf")), item[1].get("ordinal", item[0])))
-        for _index, fact in ordered:
-            order = fact.get("order")
-            timed = order is not None and order != float("inf")
-            is_write = str(fact.get("name") or "") in _WRITE_TOOLS_V5
+        for fact in facts:
             branch = _linked_branch(fact)
-            if is_write and fact.get("file_class") == "code" and key not in first_writes:
-                first_writes[key] = (branch, order if timed else None)
-            if branch is None or not timed:
+            if branch is None or not _timed(fact):
                 continue
             if fact.get("review"):
-                reviews[branch].append((order, key))
+                reviews[branch].append((fact["order"], key))
+            is_write = str(fact.get("name") or "") in _WRITE_TOOLS_V5
             if fact.get("planning_event_eligible") and (
                     fact.get("plan_skill") or fact.get("name") in PLAN_MODE_TOOLS or (
                     is_write and _ODD_TASK_DOC_RE.search(
                         _norm_path_seps(_normalized_ordered_target(fact))))):
-                plans[branch].append((order, key))
+                plans[branch].append((fact["order"], key))
+    return reviews, plans
+
+
+def branch_linked_sessions(buckets, signals=None):
+    """(reviewed, planned) keys of `buckets` ({group key: ordered facts}) whose change was
+    reviewed or planned in ANOTHER session on the same non-base git branch (#125).
+
+    A change session's branch is the one on its first code write that names one. It is
+    reviewed when a review on that branch came after its first code write, and planned
+    when a planning signal on that branch came at or before it. `signals` is
+    _branch_signals over the sessions a run read (default: `buckets` itself), so a month
+    bucket can be linked to a review in a later month. Facts without a timestamp never
+    link. Only Claude Code records the branch, so only its sessions link."""
+    reviews, plans = signals if signals is not None else _branch_signals(buckets)
     reviewed, planned = set(), set()
-    for key, (branch, written_at) in first_writes.items():
-        if branch is None or written_at is None:
+    for key, (branch, written_at) in _first_code_writes(buckets).items():
+        if branch is None:
             continue
         if any(at > written_at and other != key for at, other in reviews.get(branch, ())):
             reviewed.add(key)

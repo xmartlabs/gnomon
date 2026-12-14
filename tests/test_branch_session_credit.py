@@ -9,6 +9,7 @@ import os
 import tempfile
 import unittest
 
+from gnomon.cli.accumulator import branch_linked_sessions
 from gnomon.cli.local import _accumulate
 
 BRANCH, CWD = "dhaka/export", "/repo"
@@ -128,6 +129,43 @@ class BranchSessionCreditTests(unittest.TestCase):
         self.assertEqual(self._reviewed(_change(day="2026-06-30"),
                                         _review("2026-07-01T09:00:00Z")),
                          [(1, 1)] * 4)
+
+    def _monthly(self, field, *sessions):
+        stats, _ = self._run(*sessions)
+        return {m["month"]: (m["stats_full"]["behavior"][field],
+                             m["stats_full"]["behavior"]["eligible_change_sessions"])
+                for m in stats["_scoring_monthly_full"]
+                if m["stats_full"]["behavior"]["eligible_change_sessions"]}
+
+    def _two_months(self):
+        """A change session that writes two files on June 30 and two more on July 1."""
+        return _change(day="2026-06-30") + [
+            _tool("change", "2026-07-01T10:00:00Z", "Write",
+                  {"file_path": "/repo/src/c.py", "content": "c = 1\n"}),
+            _tool("change", "2026-07-01T10:00:01Z", "Write",
+                  {"file_path": "/repo/src/d.py", "content": "d = 1\n"})]
+
+    def test_a_review_covers_only_the_months_whose_code_it_came_after(self):
+        reviewed = self._monthly("review_covered_change_sessions", self._two_months(),
+                                 _review("2026-07-01T09:00:00Z"))
+        self.assertEqual(reviewed, {"2026-06": (1, 1), "2026-07": (0, 1)})
+
+    def test_a_linked_plan_counts_in_the_month_the_build_began(self):
+        planned = self._monthly("planning_skill_sessions", _plan("2026-06-29T09:00:00Z"),
+                                self._two_months())
+        self.assertEqual(planned, {"2026-06": (1, 1), "2026-07": (0, 1)})
+
+    def test_a_first_write_without_a_branch_takes_the_branch_of_a_later_write(self):
+        # A linked codex exec worker's write folds into its parent's bucket without a branch.
+        def write(order, branch):
+            return {"name": "Write", "file_class": "code", "target": f"/repo/{order}.py",
+                    "order": order, "git_branch": branch}
+        buckets = {
+            ("claude", "change"): [write(1.0, None), write(2.0, BRANCH)],
+            ("claude", "reviewer"): [{"name": "Bash", "order": 3.0, "review": True,
+                                      "git_branch": BRANCH}],
+        }
+        self.assertEqual(branch_linked_sessions(buckets), ({("claude", "change")}, set()))
 
     def test_a_reviewer_that_fixes_what_it_found_covers_only_the_earlier_change(self):
         # The scheduled reviewer reviews, then writes the fix: its own first write comes
