@@ -120,12 +120,12 @@ Only `summary.json` is uploaded; prompts and file contents never leave each mach
 | `LLM_API_KEY` | No | An Anthropic API key. Turns on the AI coach: short written suggestions on each profile and for the team. Without it the coach is hidden, and a coach failure never breaks a page |
 | `LLM_MODEL` | No | The coach's model. Defaults to `claude-haiku-4-5` |
 | `MAX_INGEST_BYTES` | No | Largest accepted upload, in bytes. Defaults to 900 KiB, the same limit the CLI applies before sending |
-| `DEMO_MODE` | No | Set to `1` to run a public demo: a fictional team, open to anyone as the manager view, with the team token shown to everyone. Each visitor sees only their own uploads, in their own browser. Needs `TEAM_TOKEN`, not `DASHBOARD_KEY`. See [Run a public demo](#run-a-public-demo) |
+| `DEMO_MODE` | No | Set to `1` to run a public demo: a fictional team, open to anyone as the manager view, with the dashboard key and the team token shown to everyone. Each visitor sees only their own uploads, in their own browser. Needs `TEAM_TOKEN` and a different `DASHBOARD_KEY`. See [Run a public demo](#run-a-public-demo) |
 | `DEMO_MAX_VISITOR_MB` | No | Demo mode only: how much space the visitors' databases may use before the demo takes no new visitors or uploads. Databases unused for 30 days are deleted. Default `1024` |
 
 ## Run a public demo
 
-To let people outside your team try gnomon, run a second copy with `DEMO_MODE=1` and its own `TEAM_TOKEN`. It needs no `DASHBOARD_KEY`: in demo mode every page opens without signing in, as the manager view. Company sign-in works in the demo too: set the OIDC variables with `OIDC_ALLOWED_DOMAINS=*` and visitors can upload through the provider instead of the team token. Either way the upload stays in the browser that signed in.
+To let people outside your team try gnomon, run a second copy with `DEMO_MODE=1`, its own `TEAM_TOKEN` and its own `DASHBOARD_KEY`. Visitors sign in as on any dashboard, but `/login` shows the dashboard key filled in and says it is because this is a demo, so they walk through the real sign-in without hunting for a secret. Whoever signs in, with the key or through the provider, sees the team view. A wrong key is not throttled in demo mode, for the same reason as the token below. Company sign-in works in the demo too: set the OIDC variables with `OIDC_ALLOWED_DOMAINS=*` and visitors can upload through the provider instead of the team token. Either way the upload stays in the browser that signed in.
 
 It shows a team of made-up people whose months follow the calendar, so the demo never looks stale. Visitors can upload their own profile from the header's Upload metrics button: the team token is shown to everyone, filled in on the CLI sign-in page and in the copied upload command. They sign in with their own email; the made-up people's addresses are turned away, so nobody can pose as one of them.
 
@@ -133,9 +133,9 @@ Each visitor's upload is private to their browser. Signing in from the browser g
 
 When the month changes, the made-up people move forward and the visitors' uploads stay. Mount a volume as for any dashboard, or the uploads are lost on the next deploy. Each visitor who signs in adds a small database under `demo-visitors/` on it. Since the token is public, two guards keep a script from filling the volume: at most 30 new visitors a minute (one count for everyone behind Railway's proxy), and once `demo-visitors/` reaches `DEMO_MAX_VISITOR_MB` (1024 by default) the demo takes no new visitors or uploads. Returning visitors still see what they uploaded. A visitor's database that nobody opened for 30 days is deleted, so a full demo takes visitors again as old ones go. A wrong token is not throttled in demo mode: the token is public anyway, and a shared count would let one script lock everyone out.
 
-The demo keeps its data next to the real database, in `demo.db` and `demo-visitors/`. If you set `DEMO_MODE=1` on your real dashboard by mistake, your team's data is hidden, not shown and not deleted: unset it and the data is back. Its `TEAM_TOKEN` is another matter: the demo shows the team token to every visitor, so while the flag was on anyone could copy your real one. Rotate `TEAM_TOKEN` after you turn the flag off, and give a demo a token of its own.
+The demo keeps its data next to the real database, in `demo.db` and `demo-visitors/`. If you set `DEMO_MODE=1` on your real dashboard by mistake, your team's data is hidden, not shown and not deleted: unset it and the data is back. Its secrets are another matter: the demo shows the dashboard key and the team token to every visitor, so while the flag was on anyone could copy your real ones. Rotate `DASHBOARD_KEY` and `TEAM_TOKEN` after you turn the flag off, and give a demo secrets of its own.
 
-To try it locally, run `DATA_DIR=/tmp/gnomon-demo DEMO_MODE=1 TEAM_TOKEN=demo pnpm dev` in `dashboard/`. `DATA_DIR` points the databases at a folder you can write to; without it the dashboard uses `/data`, which only exists in the container.
+To try it locally, run `DATA_DIR=/tmp/gnomon-demo DEMO_MODE=1 TEAM_TOKEN=demo DASHBOARD_KEY=demo-key pnpm dev` in `dashboard/`. `DATA_DIR` points the databases at a folder you can write to; without it the dashboard uses `/data`, which only exists in the container.
 
 ## What the dashboard shows
 

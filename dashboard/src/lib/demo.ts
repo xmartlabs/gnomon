@@ -1,7 +1,7 @@
 /**
  * DEMO_MODE=1 turns the dashboard into a public showcase: a fictional team in
- * its own database (demo.db), every page open without signing in, and the team
- * token shown to everyone. Each visitor's uploads go to a database of their
+ * its own database (demo.db), a sign-in page with the dashboard key filled in,
+ * and the team token shown to everyone. Each visitor's uploads go to a database of their
  * own, named by a cookie, so nobody sees what another visitor uploaded. Set by
  * mistake on a real deploy, the team's own database is never opened.
  */

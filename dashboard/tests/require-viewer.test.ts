@@ -56,3 +56,28 @@ describe("requireViewer", () => {
     });
   });
 });
+
+describe("requireViewer in demo mode", () => {
+  beforeEach(() => {
+    useTempDbEnv();
+    Object.assign(process.env, OIDC);
+    process.env.DEMO_MODE = "1";
+    jar.clear();
+  });
+  afterEach(() => {
+    for (const k of [...Object.keys(OIDC), "DEMO_MODE"]) delete process.env[k];
+  });
+
+  it("still sends a stranger to /login", async () => {
+    await expect(requireViewer()).rejects.toThrow("redirect:/login");
+  });
+
+  it("gives a provider sign-in the team view, on manager-only pages too", async () => {
+    jar.set(SESSION_COOKIE, await issueMemberSession("visitor@example.com"));
+    expect(await requireViewer()).toEqual({ kind: "manager" });
+    const { headerLinks, resolveViewer } = await import("@/lib/viewer");
+    const { getDb } = await import("@/lib/db");
+    expect(resolveViewer(getDb(), { kind: "member", email: "visitor@example.com" })).toEqual({ kind: "manager" });
+    expect(headerLinks(getDb(), { kind: "member", email: "visitor@example.com" }, "https://demo.example.com").upload?.signIn.token).toBe("in-command");
+  });
+});

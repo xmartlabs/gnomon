@@ -18,7 +18,8 @@ type Person = { id: number; email: string; name: string };
 export type Viewer = { kind: "manager" } | { kind: "member"; email: string; person: Person | null };
 
 export function resolveViewer(db: Db, session: Session): Viewer {
-  if (session.kind === "manager") return { kind: "manager" };
+  // Demo mode: whoever signed in, with the key or the provider, sees the team.
+  if (demoMode() || session.kind === "manager") return { kind: "manager" };
   return { kind: "member", email: session.email, person: getPersonByEmail(db, session.email) ?? null };
 }
 
@@ -32,12 +33,11 @@ export function resolveViewer(db: Db, session: Session): Viewer {
  * forgets the option stays closed to members rather than open to them.
  */
 export async function requireViewer(opts: { members?: boolean } = {}): Promise<Viewer> {
-  // Demo mode: every visitor gets the team view of the fictional team plus
-  // their own uploads (requestDb picks the visitor's database), so no page
-  // needs a session there.
-  if (demoMode()) return { kind: "manager" };
   const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) redirect("/login");
+  // Demo mode: any session sees the fictional team plus the visitor's own
+  // uploads (requestDb picks the visitor's database), members included.
+  if (demoMode()) return { kind: "manager" };
   // 404, not 403: a member cannot tell a manager-only page from a missing one.
   if (session.kind === "member" && !opts.members) notFound();
   return resolveViewer(getDb(), session);
@@ -94,19 +94,17 @@ export function copyCommandWithToken(): boolean {
  * The header's shortcuts. `myMetrics`: the signed-in person's own latest
  * month, for anyone signed in with the provider who has uploaded, a manager by
  * email included; the DASHBOARD_KEY session is nobody in particular. `upload`:
- * the command and its sign-in step, for anyone signed in and every demo visitor.
+ * the command and its sign-in step, for anyone signed in.
  */
 export function headerLinks(
   db: Db,
   session: Session | null,
   origin: string
 ): { myMetrics: string | null; upload: { command: string; signIn: UploadSignIn } | null } {
-  // The demo has no sessions: every visitor is the team view, and may upload.
-  if (!session && !demoMode()) return { myMetrics: null, upload: null };
-  const person = session?.email ? getPersonByEmail(db, session.email) : undefined;
-  const viewer: Viewer = session ? resolveViewer(db, session) : { kind: "manager" };
+  if (!session) return { myMetrics: null, upload: null };
+  const person = session.email ? getPersonByEmail(db, session.email) : undefined;
   return {
     myMetrics: person ? memberHome(db, person.id) : null,
-    upload: { command: uploadCommand(origin), signIn: uploadSignIn(viewer) },
+    upload: { command: uploadCommand(origin), signIn: uploadSignIn(resolveViewer(db, session)) },
   };
 }

@@ -1,5 +1,4 @@
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
 import { dashboardKey, teamTokenConfigured } from "@/lib/auth";
 import { demoMode } from "@/lib/demo";
 import { oidcSettings } from "@/lib/oidc-config";
@@ -20,13 +19,14 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ next?: string; error?: string }>;
 }) {
-  // Demo mode has nothing to sign in to: every page is open.
-  if (demoMode()) redirect("/");
   const { next, error: errorCode } = await searchParams;
   // The manager signs in with DASHBOARD_KEY; with OIDC on, members sign in
   // with the provider. With neither, nothing can sign in, so the page says why
   // instead of offering a form that can only fail.
   const keyForm = dashboardKey() !== null;
+  // Demo mode shows its key filled in, and says so: a visitor walks through the
+  // sign-in a real dashboard has, without being handed a secret to find.
+  const demo = demoMode();
   const oidc = oidcSettings();
   const configured = keyForm || oidc !== null;
   const error = configured ? loginErrorMessage(errorCode) : null;
@@ -34,7 +34,8 @@ export default async function LoginPage({
   // Without OIDC a teammate never gets past this page, so it is where they
   // learn how to upload. With OIDC they sign in and find it in the header.
   // Without TEAM_TOKEN as well, every upload is refused, so say nothing.
-  const uploadHint = !oidc && teamTokenConfigured() ? uploadCommand(publicOrigin(await headers())) : null;
+  // The demo's sign-in hands every visitor the key, so they upload from the header.
+  const uploadHint = !demo && !oidc && teamTokenConfigured() ? uploadCommand(publicOrigin(await headers())) : null;
 
   return (
     // The card stays light in either theme, so pin the accent and focus ring to
@@ -55,7 +56,11 @@ export default async function LoginPage({
         <h1 className="serif mt-8 mb-2.5 text-[34px] leading-[1.1] font-bold tracking-[-0.01em]">
           {configured ? "Sign in" : "Dashboard closed"}
         </h1>
-        {oidc ? (
+        {demo && configured ? (
+          <p className="mb-6 max-w-[38ch] text-sm text-ink-60">
+            Sign in to see the fictional team&apos;s metrics, and your own once you upload.
+          </p>
+        ) : oidc ? (
           <p className="mb-6 max-w-[38ch] text-sm text-ink-60">
             Sign in to see your own metrics.
             {keyForm && " Whoever runs this dashboard can use the dashboard key to see the whole team."}
@@ -105,9 +110,10 @@ export default async function LoginPage({
               <input
                 id="dashboard_key"
                 name="dashboard_key"
-                type="password"
+                type={demo ? "text" : "password"}
                 required
                 autoFocus={!oidc}
+                defaultValue={demo ? (dashboardKey() ?? undefined) : undefined}
                 placeholder="••••••••••••"
                 // The /cli-auth input: slate-500 placeholder (about 5:1 on white)
                 // and a 2px ring so keyboard focus clears 3:1.
@@ -115,6 +121,12 @@ export default async function LoginPage({
                   text-ink outline-none focus:border-accent focus:ring-2 focus:ring-[var(--focus-ring)] placeholder:text-[var(--slate-500)]"
               />
             </div>
+            {demo && (
+              <p role="note" className="mb-5 max-w-[38ch] rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
+                The key is filled in because this is a demo. On a real dashboard only whoever runs it holds
+                this key, and it opens every person&apos;s metrics.
+              </p>
+            )}
             <button
               type="submit"
               className="mt-2 min-h-[52px] w-full cursor-pointer rounded-[10px] bg-[var(--pink-600)] text-base font-bold text-paper transition-colors hover:bg-[var(--pink-700)]"
