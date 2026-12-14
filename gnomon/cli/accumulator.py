@@ -699,9 +699,10 @@ class Accumulator:
 
     def _orca_links(self):
         """{"corpus": (verified, reviewed), month: (verified, reviewed)} from
-        _orca_checked_workers, cached until another fact arrives (every aggregate of a
-        run asks for it)."""
-        size = sum(len(facts) for facts in self.session_ordered_tools.values())
+        _orca_checked_workers, cached until another fact or tool result arrives (every
+        aggregate of a run asks for it; a check's credit depends on its result)."""
+        size = (sum(len(facts) for facts in self.session_ordered_tools.values()),
+                len(self._tool_result_is_error))
         cached = self._orca_links_cache
         if cached is None or cached[0] != size:
             links = {"corpus": self._orca_checked_workers(self.session_ordered_tools)}

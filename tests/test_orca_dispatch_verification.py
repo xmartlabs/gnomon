@@ -5,7 +5,8 @@ The worker links to its coordinator by the dispatch id, as planning does (#125).
 import unittest
 
 from tests import test_orca_dispatch_planning as planning
-from tests.test_orca_dispatch_planning import COORD, _coordinator, _event, _worker
+from gnomon.cli.accumulator import Accumulator
+from tests.test_orca_dispatch_planning import COORD, _codex_worker, _coordinator, _event, _worker
 
 
 def _shell(ts, call_id, command, is_error=False):
@@ -71,6 +72,54 @@ class TestOrcaDispatchVerification(planning.TestOrcaDispatchPlanning):
                        + _shell("2026-06-01T12:03:00Z", "t-2", "pytest")
                        + _review("2026-06-01T12:04:00Z") + _review("2026-06-01T12:05:00Z"))
         self.assertEqual(self._coverage(coordinator, _worker()), [(1, 1, 1)] * 4)
+
+    def test_a_coordinator_mcp_check_without_an_error_flag_covers_the_worker(self):
+        shot = [_event(COORD, "2026-06-01T12:01:00Z", [{
+                    "type": "tool_use", "id": "m-1",
+                    "name": "mcp__playwright__browser_take_screenshot", "input": {}}]),
+                _event(COORD, "2026-06-01T12:01:30Z", [{
+                    "type": "tool_result", "tool_use_id": "m-1", "content": "ok"}], role="user")]
+        self.assertEqual(self._coverage(_coordinator() + shot, _worker()), [(1, 0, 1)] * 4)
+
+    def test_a_coordinator_from_another_source_credits_the_corpus_not_the_slice(self):
+        # Each source slice reads only its own files, so the Codex slice never sees the
+        # Claude coordinator's test.
+        coordinator = _coordinator() + _shell("2026-06-01T12:01:00Z", "t-1", "pnpm test")
+        stats, narrative = self._run(coordinator, [], codex=_codex_worker())
+        codex = narrative["_per_source_stats"]["codex"]["behavior"]
+        self.assertEqual((stats["behavior"]["test_covered_change_sessions"],
+                          stats["behavior"]["eligible_change_sessions"]), (1, 1))
+        self.assertEqual((codex["test_covered_change_sessions"],
+                          codex["eligible_change_sessions"]), (0, 1))
+
+    def test_a_check_in_the_next_month_credits_the_month_the_worker_wrote_in(self):
+        worker = [dict(e, timestamp=e["timestamp"].replace("2026-06-01T12:00", "2026-06-30T23:50"))
+                  for e in _worker()]
+        coordinator = (_coordinator() + _shell("2026-07-01T09:00:00Z", "t-1", "pnpm test")
+                       + _review("2026-07-01T09:05:00Z"))
+        stats, _narrative = self._run(coordinator, worker)
+        self.assertEqual((stats["behavior"]["test_covered_change_sessions"],
+                          stats["behavior"]["review_covered_change_sessions"]), (1, 1))
+        months = {m["month"]: m["stats_full"]["behavior"] for m in stats["_scoring_monthly_full"]}
+        june = months["2026-06"]
+        self.assertEqual((june["test_covered_change_sessions"],
+                          june["review_covered_change_sessions"],
+                          june["eligible_change_sessions"]), (1, 1, 1))
+        self.assertEqual(months.get("2026-07", {}).get("eligible_change_sessions", 0), 0)
+
+    def test_a_result_that_arrives_after_a_read_still_counts(self):
+        # The link is cached; a tool result changes it without adding an ordered fact.
+        acc = Accumulator()
+        test_call, test_result = _shell("2026-06-01T12:01:00Z", "t-1", "pnpm test")
+        acc.begin_file("claude", "worker.jsonl")
+        for event in _worker():
+            acc.observe(event, None, None)
+        acc.begin_file("claude", "coord.jsonl")
+        for event in _coordinator() + [test_call]:
+            acc.observe(event, None, None)
+        self.assertEqual(acc._verified_session_keys(), set())
+        acc.observe(test_result, None, None)
+        self.assertEqual(acc._verified_session_keys(), {("claude", "orca-worker")})
 
 
 # The inherited planning tests already run from their own module.
