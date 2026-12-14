@@ -637,14 +637,15 @@ class Accumulator:
         the dispatch: the same id comes back later in `worker_done` messages."""
         if (self._cur_src, sid, tool_use_id) not in self._orca_worker_start_calls:
             return
-        match = _ORCA_DISPATCH_RESULT_RE.search(_tool_result_text(content))
         order = self._cur_event_order
-        if not match or order is None:
+        if order is None:
             return
-        dispatch_id = match.group(1)
-        known = self.orca_dispatches.get(dispatch_id)
-        if known is None or order < known[1]:
-            self.orca_dispatches[dispatch_id] = ((self._cur_src, sid), order)
+        # One call can start several workers, so every id in the result is a dispatch.
+        for match in _ORCA_DISPATCH_RESULT_RE.finditer(_tool_result_text(content)):
+            dispatch_id = match.group(1)
+            known = self.orca_dispatches.get(dispatch_id)
+            if known is None or order < known[1]:
+                self.orca_dispatches[dispatch_id] = ((self._cur_src, sid), order)
 
     def _orca_planned_workers(self):
         """Worker sessions whose coordinator showed a planning signal before dispatching them."""
