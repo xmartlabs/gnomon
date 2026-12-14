@@ -304,6 +304,7 @@ class Accumulator:
         self.planning_skill_sessions = set()
         # (fact count, branch_linked_sessions result): see _branch_links.
         self._branch_links_cache = None
+        self._orca_links_cache = None
         self.planning_skill_eligible_sessions = set()
         # Orca (#125): a coordinator that plans and then dispatches a worker planned that
         # worker's change. Kept here: each planning key's earliest signal, each dispatch
@@ -437,6 +438,9 @@ class Accumulator:
         # per file like _pending_error, or results from earlier files would be
         # lost before derive time.
         self._tool_result_is_error = {}
+        # Counts every write to the map above, so a cache can tell when a result
+        # changed, including a repeated tool id that turns into an error.
+        self._tool_result_writes = 0
 
     # ---- file lifecycle ----------------------------------------------------
     def begin_file(self, cur_src, fp):
@@ -670,6 +674,57 @@ class Accumulator:
                 planned.add(worker)
         return planned
 
+    def _orca_checked_workers(self, buckets):
+        """(verified, reviewed): worker keys of `buckets` whose coordinator ran a passing
+        test or browser check, or a review, after the worker's first code write in those
+        buckets (#178). The coordinator's checks come from every session the run read."""
+        verified, reviewed = set(), set()
+        if not self.orca_dispatched_workers:
+            return verified, reviewed   # no Orca worker in this run
+        first = _first_code_writes(buckets)
+        for worker, dispatch_id in self.orca_dispatched_workers.items():
+            dispatch = self.orca_dispatches.get(dispatch_id)
+            if worker not in first or dispatch is None:
+                continue
+            written_at = first[worker][1]
+            for fact in self.session_ordered_tools.get(dispatch[0], ()):
+                if not _timed(fact) or fact["order"] <= written_at:
+                    continue
+                if fact.get("review"):
+                    reviewed.add(worker)
+                if ((fact.get("runs_tests")
+                     and _check_passed(fact, self._tool_result_is_error))
+                        or (fact.get("browser_check")
+                            and _check_passed(fact, self._tool_result_is_error,
+                                              explicit=fact.get("name") == "Bash"))):
+                    verified.add(worker)
+        return verified, reviewed
+
+    def _orca_links(self):
+        """{"corpus": (verified, reviewed), month: (verified, reviewed)} from
+        _orca_checked_workers, cached until another fact or tool result arrives (every
+        aggregate of a run asks for it; a check's credit depends on its result)."""
+        size = (sum(len(facts) for facts in self.session_ordered_tools.values()),
+                self._tool_result_writes)
+        cached = self._orca_links_cache
+        if cached is None or cached[0] != size:
+            links = {"corpus": self._orca_checked_workers(self.session_ordered_tools)}
+            for month, buckets in self.month_session_ordered_tools.items():
+                links[month] = self._orca_checked_workers(buckets)
+            cached = (size, links)
+            self._orca_links_cache = cached
+        return cached[1]
+
+    def _verified_session_keys(self):
+        """Change sessions verified from another session: Orca workers their coordinator
+        tested or checked in a browser after they wrote code."""
+        return self._orca_links()["corpus"][0]
+
+    def _month_verified_session_keys(self):
+        """Per month, as _verified_session_keys."""
+        return {month: links[0] for month, links in self._orca_links().items()
+                if month != "corpus"}
+
     def _branch_links(self):
         """{"corpus": (reviewed, planned), month: (reviewed, planned)}: change-session keys
         credited by another session on the same branch. Signals come from every session
@@ -701,14 +756,16 @@ class Accumulator:
                 | self._branch_links()["corpus"][1])
 
     def _review_session_keys(self):
-        """Change sessions another session on the same branch reviewed after their first
-        code write (aggregate_ordered adds them to its own same-session reviews)."""
-        return self._branch_links()["corpus"][0]
+        """Change sessions another session reviewed after their first code write: one on
+        the same branch, or an Orca worker's coordinator (aggregate_ordered adds them to
+        its own same-session reviews)."""
+        return self._branch_links()["corpus"][0] | self._orca_links()["corpus"][1]
 
     def _month_review_session_keys(self):
         """Per month, as _review_session_keys (see _branch_links)."""
-        return {month: links[0] for month, links in self._branch_links().items()
-                if month != "corpus"}
+        orca = self._orca_links()
+        return {month: links[0] | orca.get(month, (set(), set()))[1]
+                for month, links in self._branch_links().items() if month != "corpus"}
 
     def _month_planning_practice_keys(self):
         """Per month, as _planning_practice_keys. A linked session joins a month only where
@@ -897,6 +954,7 @@ class Accumulator:
                     self._tool_result_is_error.setdefault(result_key, None)
                 elif self._tool_result_is_error.get(result_key) is not True:
                     self._tool_result_is_error[result_key] = is_error
+                self._tool_result_writes += 1
 
     def record_routing_link(self, ev, dt):
         """Store one delegated-child routing link for the snapshot join."""
@@ -1291,6 +1349,7 @@ class Accumulator:
                                 self._tool_result_is_error.setdefault(_result_key, None)
                             elif self._tool_result_is_error.get(_result_key) is not True:
                                 self._tool_result_is_error[_result_key] = _is_error
+                            self._tool_result_writes += 1
                         if b.get("is_error"):
                             self.tool_errors += 1
                             if mkey:
@@ -1838,7 +1897,8 @@ class Accumulator:
         # across the WHOLE corpus (not per-session derive_ordered_behavior).
         _agg = aggregate_ordered(
             self.session_ordered_tools.values(), self._tool_result_is_error,
-            self._planning_practice_keys(), self._review_session_keys())
+            self._planning_practice_keys(), self._review_session_keys(),
+            self._verified_session_keys())
         _eligible = _agg["eligible"]
         _planned = _agg["planned"]
         _evidence = _agg["evidence"]
@@ -2294,6 +2354,7 @@ class Accumulator:
             month_planning_dispatch_calls=self.month_planning_dispatch_calls,
             month_planning_sessions=self._month_planning_practice_keys(),
             month_review_session_keys=self._month_review_session_keys(),
+            month_verified_session_keys=self._month_verified_session_keys(),
             month_compounding=self.month_compounding, month_shell_test_runs=self.month_shell_test_runs,
             month_plan_sessions=self.month_plan_sessions,
             month_api_errors=self.month_api_errors,
@@ -2320,7 +2381,8 @@ class Accumulator:
         _source_ordered = _drop_linked_child_buckets(self.session_ordered_tools, src_name)
         _s_agg = aggregate_ordered(
             _source_ordered.values(), self._tool_result_is_error,
-            self._planning_practice_keys(), self._review_session_keys())
+            self._planning_practice_keys(), self._review_session_keys(),
+            self._verified_session_keys())
         _s_eligible = _s_agg["eligible"]
         _s_test_covered = _s_agg["test_covered"]
         _s_orchestratable = _s_agg["orchestratable"]
@@ -2655,22 +2717,12 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
             # (recorded as None), so only an error or a missing result fails it. A shell
             # command's result carries the flag, so a Bash check needs an explicit success,
             # like a shell test run.
-            tuid = event.get("tool_use_id")
-            session_key = event.get("_session_key")
-            if (tuid is not None and isinstance(session_key, tuple)
-                    and len(session_key) == 2):
-                result_key = (*session_key, tuid)
-                outcome = tool_result_is_error.get(result_key, True)
-                if outcome is False or (outcome is None and name != "Bash"):
-                    browser_checked = True
+            if _check_passed(event, tool_result_is_error, explicit=name == "Bash"):
+                browser_checked = True
         if (event.get("static_check") and not static_checked
                 and first_code_write is not None and index > first_code_write):
             # Same rule as a shell test: only an explicit success counts.
-            tuid = event.get("tool_use_id")
-            session_key = event.get("_session_key")
-            if (tuid is not None and isinstance(session_key, tuple)
-                    and len(session_key) == 2
-                    and tool_result_is_error.get((*session_key, tuid)) is False):
+            if _check_passed(event, tool_result_is_error):
                 static_checked = True
         if (event.get("runs_tests") and not ran_test
                 and first_code_write is not None and index > first_code_write):
@@ -2678,15 +2730,10 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
             # later index, since events are time-sorted and code writes are
             # processed below in this same ascending pass) instead of
             # re-deriving order. Fail-closed: a tool_use_id absent from the
-            # map (no result observed) or True (errored) does not count.
-            tuid = event.get("tool_use_id")
-            session_key = event.get("_session_key")
-            if (tuid is not None and isinstance(session_key, tuple)
-                    and len(session_key) == 2):
-                result_key = (*session_key, tuid)
-                # A shell test reports its outcome: only an explicit success counts.
-                if tool_result_is_error.get(result_key) is False:
-                    ran_test = True
+            # map (no result observed) or True (errored) does not count. A shell test
+            # reports its outcome: only an explicit success counts.
+            if _check_passed(event, tool_result_is_error):
+                ran_test = True
         target = _normalized_ordered_target(event)
         is_write = name in _WRITE_TOOLS_V5
         file_class = event.get("file_class")
@@ -2821,6 +2868,18 @@ def _sorted_facts(facts):
         item[1].get("order", float("inf")), item[1].get("ordinal", item[0])))]
 
 
+def _check_passed(fact, tool_result_is_error, explicit=True):
+    """Whether a check's observed result is a success. A shell result carries is_error, so
+    it needs an explicit success (`explicit`); a Claude MCP result without the flag (None)
+    counts unless it errored. A missing result never counts."""
+    tuid = fact.get("tool_use_id")
+    session_key = fact.get("_session_key")
+    if tuid is None or not (isinstance(session_key, tuple) and len(session_key) == 2):
+        return False
+    outcome = (tool_result_is_error or {}).get((*session_key, tuid), True)
+    return outcome is False or (outcome is None and not explicit)
+
+
 def _timed(fact):
     order = fact.get("order")
     return order is not None and order != float("inf")
@@ -2903,7 +2962,7 @@ def _fact_group_key(fact):
 
 
 def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys=None,
-                      review_session_keys=None):
+                      review_session_keys=None, verified_session_keys=None):
     """C4 — cross-session consume-once plan credit. `sessions` is an iterable
     of per-session ordered-fact lists (values of session_ordered_tools, or a
     single month's bucket of the same shape). Each session is derived via
@@ -2919,12 +2978,16 @@ def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys
     unresolved or errored test result.
 
     `review_session_keys` are change sessions reviewed from another session
-    (branch_linked_sessions); they count as reviewed like a same-session review."""
+    (branch_linked_sessions); they count as reviewed like a same-session review.
+    `verified_session_keys` are change sessions another session tested or checked in a
+    browser after their first code write (an Orca coordinator, #178); they count as
+    test-covered like a same-session test run."""
     sessions = [list(facts or ()) for facts in sessions]
     derived = [derive_session_ordered_facts(facts, tool_result_is_error)
                for facts in sessions]
     planning_session_keys = set(planning_session_keys or ())
     review_session_keys = set(review_session_keys or ())
+    verified_session_keys = set(verified_session_keys or ())
 
     artifacts = []
     for d in derived:
@@ -2959,14 +3022,17 @@ def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys
     # v18 — Verification coverage numerator: eligible change-sessions that also ran a
     # shell test, computed HERE beside `eligible` so the coverage ratio shares the exact
     # same eligibility population (no duplicated eligibility logic downstream).
-    test_covered = sum(1 for d in derived if d["eligible"] and d.get("ran_test"))
+    tested = [d.get("ran_test") or any(_fact_group_key(f) in verified_session_keys
+                                        for f in facts)
+              for d, facts in zip(derived, sessions)]
+    test_covered = sum(1 for d, t in zip(derived, tested) if d["eligible"] and t)
     review_covered = sum(
         1 for d, facts in zip(derived, sessions) if d["eligible"] and (
             d.get("reviewed") or any(_fact_group_key(f) in review_session_keys for f in facts)))
     browser_checked = sum(1 for d in derived if d["eligible"] and d.get("browser_checked"))
     # Sessions whose only verification was a typecheck or lint: half credit in aq.
-    static_only = sum(1 for d in derived if d["eligible"] and d.get("static_checked")
-                      and not d.get("ran_test"))
+    static_only = sum(1 for d, t in zip(derived, tested)
+                      if d["eligible"] and d.get("static_checked") and not t)
     # Planning practice is scored only for sources that can tell a human root session
     # from a delegated child (PLANNING_SESSION_SCOPE_BY_SOURCE). Eligible change
     # sessions from other sources are disclosed as unmeasured, never counted.
