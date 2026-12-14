@@ -275,11 +275,14 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     expect(latestUploads(held).map((u) => u.email)).toContain("visitor@gmail.com");
   });
 
+  // Each new visitor creates a database file and seeds the demo team into it.
+  // That takes about a second here but went past vitest's 5s default on a slow
+  // CI runner, so this test gets its own limit.
   it("keeps the open visitor databases bounded however many visitors sign in at once", async () => {
     const { dbFor, _openVisitorDbsForTests } = await import("@/lib/demo-db");
     for (let i = 0; i < 300; i++) dbFor(crypto.randomUUID(), { create: true });
     expect(_openVisitorDbsForTests()).toBeLessThanOrEqual(128);
-  });
+  }, 30_000);
 
   it("asks to sign in again when the visitor's database is gone, and does not recreate it", async () => {
     const res = await signIn("visitor@gmail.com");
