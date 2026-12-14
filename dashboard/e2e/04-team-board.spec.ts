@@ -26,7 +26,7 @@ test.describe("Flow 4 · reading the team board", () => {
     await page.screenshot(shot("04-board-default"));
   });
 
-  test("the header's Upload metrics opens the command and the team token step, on the page's colours", async ({ page }) => {
+  test("the header's Upload metrics opens the command and the sign-in step, on the page's colours", async ({ page }) => {
     await page.goto(SEEDED);
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
     await page.getByRole("button", { name: "Upload metrics" }).click();
@@ -37,10 +37,10 @@ test.describe("Flow 4 · reading the team board", () => {
     // Rendered outside the dark header band: a white card in the light theme.
     expect(await dialog.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
 
-    // The manager reveals the team token on click; it is not in the page before.
+    // The copied command carries the token, so step 2 does not show it again.
     expect(await page.content()).not.toContain("e2e-team-token");
-    await dialog.getByRole("button", { name: "Reveal team token" }).click();
-    await expect(dialog.getByText("e2e-team-token")).toBeVisible();
+    await expect(dialog.getByText("The command opens a browser tab with the team token filled in.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Reveal team token" })).toHaveCount(0);
     await page.screenshot(shot("04-upload-dialog"));
 
     await page.keyboard.press("Escape");

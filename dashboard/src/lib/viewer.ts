@@ -71,8 +71,8 @@ export function canSeeProfile(viewer: Viewer, personId: number): boolean {
 
 /**
  * The upload guide's sign-in step. `in-command`: the manager's Copy puts
- * TEAM_TOKEN in the command, so the browser tab comes with it filled in; they
- * may still reveal it. `reveal`: the same manager with COPY_COMMAND_WITH_TOKEN=0,
+ * TEAM_TOKEN in the command, so the browser tab comes with it filled in; the
+ * guide reveals it apart only if the copy fails (CopyFailure). `reveal`: the same manager with COPY_COMMAND_WITH_TOKEN=0,
  * who copies the bare command and reveals the token apart. `ask-manager`: a
  * member needs it but never sees it here; it exists to limit uploads to people
  * the manager gave it to. `none`: no token to mention.

@@ -128,7 +128,7 @@ export default async function LoginPage({
               />
             </div>
             {demo && (
-              <p role="note" className="mb-5 max-w-[38ch] rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
+              <p role="note" className="mb-5 rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
                 The key is filled in because this is a demo. On a real dashboard only whoever runs it holds
                 this key, and it opens every person&apos;s metrics.
               </p>

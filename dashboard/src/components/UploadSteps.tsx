@@ -74,21 +74,17 @@ export function signInTitle(signIn: UploadSignIn): string {
 }
 
 /**
- * What to do in that tab. The token itself is fetched on click by RevealToken
- * and only for a manager, whose copied command may already carry it; a member
- * is told to ask for it.
+ * What to do in that tab. A manager's copied command carries the token, or,
+ * with COPY_COMMAND_WITH_TOKEN=0, RevealToken fetches it on click; a member is
+ * told to ask for it.
  */
 export function SignInStep({ signIn }: { signIn: UploadSignIn }) {
   // With OIDC off, /cli-auth also asks for a name and email.
   const signInThere = signIn.provider ? `, then sign in with ${signIn.provider}` : " and enter your name and email";
   if (signIn.token === "in-command") {
+    // The copied command carries the token, so it is not shown again here.
     const there = signIn.provider ? `Sign in with ${signIn.provider} there.` : "Enter your name and email there.";
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-        <span>A browser tab opens with the team token already filled in. {there} If you need the token on its own:</span>
-        <RevealToken />
-      </div>
-    );
+    return <span>The command opens a browser tab with the team token filled in. {there}</span>;
   }
   if (signIn.token === "reveal") {
     return (

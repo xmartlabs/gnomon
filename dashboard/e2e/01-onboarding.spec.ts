@@ -40,13 +40,20 @@ test.describe("Flow 1 · a fresh deployment", () => {
     await expect(page.getByText("e2e-team-token")).toHaveCount(0);
   });
 
-  test("the team token stays hidden until asked for, then hides itself again", async ({ page }) => {
+  test("with the clipboard refused, the team token is revealed on demand, then hides itself again", async ({ page }) => {
+    // Plain HTTP has no Clipboard API: the copied command can't carry the token,
+    // so the guide offers it on its own, and only then.
+    await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
     await page.clock.install();
     await page.goto(EMPTY);
 
-    // Never part of the page itself: only the Reveal click fetches it.
+    // Never part of the page itself, and no Reveal while the copy carries it.
     expect(await (await page.request.get(EMPTY)).text()).not.toContain("e2e-team-token");
     await expect(page.getByText("e2e-team-token")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reveal team token" })).toHaveCount(0);
+
+    await page.getByRole("main").getByRole("button", { name: "Copy command with the team token" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Couldn't copy" })).toBeVisible();
 
     await page.getByRole("button", { name: "Reveal team token" }).click();
     await expect(page.locator("code", { hasText: "e2e-team-token" })).toBeVisible();
@@ -62,14 +69,17 @@ test.describe("Flow 1 · a fresh deployment", () => {
     await expect(page.getByRole("button", { name: "Reveal team token" })).toBeVisible();
   });
 
-  test("revealing after the session is gone asks to sign in again, never shows the token", async ({ page, context }) => {
+  test("copying after the session is gone asks to sign in again, never shows the token", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: EMPTY });
     await page.goto(EMPTY);
     await context.clearCookies();
 
-    await page.getByRole("button", { name: "Reveal team token" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Copy command with the team token" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Your session expired" })).toHaveText(
       "Your session expired. Reload the page to sign in again."
     );
+    // The token could not be had, so a Reveal would only fail the same way.
+    await expect(page.getByRole("button", { name: "Reveal team token" })).toHaveCount(0);
     await expect(page.getByText("e2e-team-token")).toHaveCount(0);
   });
 
