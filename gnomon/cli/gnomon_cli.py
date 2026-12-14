@@ -165,7 +165,7 @@ def _enforce_release(argv):
     if not freshness.running_installed_release():
         return
     freshness.enforce_cli_freshness(
-        freshness.check_latest_cli_release(),
+        freshness.check_latest_pypi_release(),
         command="gnomon",
         refresh_command=_CLI_REFRESH_COMMAND,
         purpose="before scoring or uploading",

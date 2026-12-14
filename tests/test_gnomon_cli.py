@@ -8,11 +8,10 @@ from tests._retention import isolate_retention_preflight
 
 def setUpModule():
     isolate_retention_preflight()
-    # Never reach GitHub from this suite: the release lookup reports "unknown"
-    # (which never blocks) unless a test stubs it.
-    patcher = patch("gnomon.cli.freshness.check_latest_cli_release",
-                    return_value={"status": "unknown", "current": None, "latest": None,
-                                  "reason": "test"})
+    # Never reach the network from this suite: the release lookup fails, which
+    # reports "unknown" and never blocks, unless a test stubs it.
+    patcher = patch("gnomon.cli.freshness.urllib.request.urlopen",
+                    side_effect=OSError("no network in tests"))
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
 
@@ -346,7 +345,7 @@ class TestGnomonReleaseCheck(unittest.TestCase):
 
         stdout = io.StringIO()
         with patch("gnomon.cli.freshness.running_installed_release", return_value=installed), \
-                patch("gnomon.cli.freshness.check_latest_cli_release", return_value=release) as check, \
+                patch("gnomon.cli.freshness.check_latest_pypi_release", return_value=release) as check, \
                 patch("gnomon.cli.gnomon_cli._maybe_offer_retention"), \
                 patch("gnomon.cli.gnomon_cli._main_web") as main_web, \
                 patch("gnomon.cli.gnomon_cli.local.main") as local_main, \
@@ -413,6 +412,41 @@ class TestGnomonReleaseCheck(unittest.TestCase):
         _, out, _, _, _ = self._run(["--help"], self.STALE)
 
         self.assertIn("--allow-stale-cli", out)
+
+
+class TestLatestPypiRelease(unittest.TestCase):
+    """gnomon compares against PyPI, what `uvx gnomon-cli` installs.
+
+    The release workflow creates the GitHub Release before it publishes to PyPI,
+    so between the two, GitHub's latest is a version `uvx --refresh` cannot get.
+    """
+
+    def _lookup(self, installed, payload):
+        import importlib.metadata
+        from unittest.mock import MagicMock
+        from gnomon.cli import freshness
+
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = payload
+        with patch.object(importlib.metadata, "version", return_value=installed), \
+                patch("gnomon.cli.freshness.urllib.request.urlopen", return_value=response) as urlopen:
+            return freshness.check_latest_pypi_release(), urlopen
+
+    def test_queries_pypi_and_compares_its_version(self):
+        result, urlopen = self._lookup("0.5.0", b'{"info": {"version": "0.6.0"}}')
+
+        self.assertEqual(urlopen.call_args.args[0], "https://pypi.org/pypi/gnomon-cli/json")
+        self.assertEqual(result["status"], "mismatch")
+        self.assertEqual((result["current"], result["latest"]), ("0.5.0", "0.6.0"))
+
+        result, _ = self._lookup("0.6.0", b'{"info": {"version": "0.6.0"}}')
+        self.assertEqual(result["status"], "current")
+
+    def test_unreadable_or_non_stable_version_is_unknown(self):
+        for payload in (b"not json", b'{"info": {}}', b'{"info": {"version": "0.7.0rc1"}}'):
+            with self.subTest(payload=payload):
+                result, _ = self._lookup("0.5.0", payload)
+                self.assertEqual(result["status"], "unknown")
 
 
 class TestRunningInstalledRelease(unittest.TestCase):

@@ -8,6 +8,10 @@ import urllib.request
 from gnomon.config import _DISTRIBUTION_NAMES, installed_version
 
 LATEST_CLI_RELEASE_URL = "https://api.github.com/repos/xmartlabs/gnomon/releases/latest"
+# What `uvx gnomon-cli` installs. The release workflow creates the GitHub Release
+# before it publishes to PyPI, so GitHub can name a version uvx cannot get yet.
+PYPI_RELEASE_URL = "https://pypi.org/pypi/gnomon-cli/json"
+_STABLE_VERSION = r"v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"
 ALLOW_STALE_CLI_FLAG = "--allow-stale-cli"
 
 
@@ -23,11 +27,27 @@ def parse_stable_release_tag(release_text):
         return None
     if not isinstance(tag_name, str):
         return None
-    match = re.fullmatch(r"v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))", tag_name)
+    match = re.fullmatch(_STABLE_VERSION, tag_name)
     return match.group(1) if match else None
 
 
-def check_latest_cli_release(timeout=1.5):
+def parse_pypi_version(project_text):
+    """Return normalized X.Y.Z from PyPI's project JSON, else None."""
+    try:
+        version = json.loads(project_text).get("info", {}).get("version")
+    except (AttributeError, json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(version, str):
+        return None
+    match = re.fullmatch(_STABLE_VERSION, version)
+    return match.group(1) if match else None
+
+
+def check_latest_pypi_release(timeout=1.5):
+    return check_latest_cli_release(timeout, url=PYPI_RELEASE_URL, parse=parse_pypi_version)
+
+
+def check_latest_cli_release(timeout=1.5, *, url=LATEST_CLI_RELEASE_URL, parse=parse_stable_release_tag):
     try:
         current = installed_version()
     except Exception as exc:
@@ -37,12 +57,12 @@ def check_latest_cli_release(timeout=1.5):
         return release_result("unknown", reason="current-version-missing")
 
     try:
-        with urllib.request.urlopen(LATEST_CLI_RELEASE_URL, timeout=timeout) as response:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
             latest_text = response.read().decode("utf-8")
     except Exception as exc:
         return release_result("unknown", current=current, reason=f"latest-fetch:{exc.__class__.__name__}")
 
-    latest = parse_stable_release_tag(latest_text)
+    latest = parse(latest_text)
     if not latest:
         return release_result("unknown", current=current, reason="latest-version-missing")
 
