@@ -188,6 +188,8 @@ def bootstrap(payload, n, rng):
                 p_t = (w.get(tested) or 0) / tot
                 # Static-only sessions are the ones tested does not cover, so malformed counts
                 # (tested + static-only above eligible) leave static-only what tested leaves.
+                # The scorer clamps the weighted sum instead, so for such a payload the range
+                # can sit below the printed AQ; the input is malformed either way.
                 p_s = min((w.get(static) or 0) / tot, max(0.0, 1 - p_t))
                 draws = [rng.random() for _ in range(tot)]
                 cwb[tested] = sum(u < p_t for u in draws)

@@ -216,7 +216,8 @@ class CalibrationKitTests(unittest.TestCase):
 
     def test_bootstrap_caps_static_only_at_the_sessions_tested_leaves(self):
         # Malformed counts (tested + static-only above eligible) cannot both be drawn from one
-        # set of sessions: static-only gets what tested leaves, like the scorer's clamp.
+        # set of sessions: static-only gets what tested leaves. (The scorer clamps the
+        # weighted sum instead; this pins the kit's own rule.)
         payload = copy.deepcopy(self.covered)
         b = _behavior(payload)
         b["test_covered_change_sessions"], b["static_only_change_sessions"] = 80, 40
