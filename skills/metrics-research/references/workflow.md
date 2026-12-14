@@ -90,7 +90,7 @@ The offload target moves everyone's AQ most, so it is the first to calibrate; th
 |---|---|---|
 | alice.json | 85 | 84.1 to 85.3 |
 
-This 85 could have come out anywhere from 84.1 to 85.3 with the same practice. Two months of the same practice differ by less than about 0.7 times that width (0.85 points here) in 95% of cases, so a move from 85 to 85.5 next month is not evidence of a change, while a move to 86 is just outside the noise.
+This 85 could have come out anywhere from 84.1 to 85.3 with the same practice. Two months of the same practice differ by less than about 0.7 times that width (0.85 points here) in 95% of cases, so a move from 85 to 85.5 next month is not evidence of a change. A move to 86 clears that bound, but the range is a floor (only the session shares are resampled), so it is not proof of a change either.
 
 Payloads that `replay` refuses are counted and skipped. Multi-source payloads replay as approximate: their per-person AQ is not exact, and replay returns no per-axis signals for them, so they count in tables 2 and 3 but not in table 1. The first line of the output says how many. The tables say where people are, not where they should be: the target is still the user's decision (class B).
 
