@@ -25,7 +25,7 @@ gnomon checkout, so the replay uses the formula under review:
 import argparse, copy, glob, json, math, os, random, statistics, sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
-from gnomon.scoring import aq, calibration, replay  # noqa: E402
+from gnomon.scoring import aq, replay  # noqa: E402
 
 # target constant -> (axis name, signal key) whose value the target is compared against
 TARGET_SIGNAL = {
@@ -75,6 +75,9 @@ SESSION_SHARES = [("review_covered_change_sessions", "eligible_change_sessions")
 BINS = 8
 CONTROL = "(control: moves nothing)"
 FAMILY_RATE = 0.05
+# Each month's 95% range is about 3.92 sd wide; the difference of two independent months has
+# sd sqrt(2) times one month's, so 95% of differences stay under 1.96 * sqrt(2) sd.
+MONTH_DIFF_RATIO = 1.96 * math.sqrt(2) / 3.92
 
 
 def score(payload):
@@ -180,9 +183,14 @@ def bootstrap(payload, n, rng):
         c = copy.deepcopy(payload)
         for w, cwb in zip(windows, _behaviors(c)):
             tot = w.get(eligible) or 0
+            # Without a tested count the scorer ignores static-only, so neither is resampled.
             if tot and w.get(tested) is not None:
                 p_t = (w.get(tested) or 0) / tot
-                p_s = (w.get(static) or 0) / tot
+                # Static-only sessions are the ones tested does not cover, so malformed counts
+                # (tested + static-only above eligible) leave static-only what tested leaves.
+                # The scorer clamps the weighted sum instead, so for such a payload the range
+                # can sit below the printed AQ; the input is malformed either way.
+                p_s = min((w.get(static) or 0) / tot, max(0.0, 1 - p_t))
                 draws = [rng.random() for _ in range(tot)]
                 cwb[tested] = sum(u < p_t for u in draws)
                 if w.get(static) is not None:
@@ -283,11 +291,9 @@ def main():
         print("\nNo payload has session shares to resample.")
         return
     w = statistics.median(widths)
-    # Each month's 95% range is about 3.92 sd wide; the difference of two independent months
-    # has sd sqrt(2) times one month's, so 95% of differences stay under 1.96 * sqrt(2) sd.
     print(f"\nmedian width: {w:.1f} AQ points, over the {len(widths)} payload(s) with session shares. "
           f"Two months of the same practice differ by less than about 0.7 times that width "
-          f"({0.71 * w:.1f} points) in 95% of cases, so a smaller move is not evidence of a change. "
+          f"({MONTH_DIFF_RATIO * w:.1f} points) in 95% of cases, so a smaller move is not evidence of a change. "
           "It is a floor: only the session-share terms are resampled (Verification's tested and "
           "static-only sessions together), and review and delegation are treated as independent.")
 
