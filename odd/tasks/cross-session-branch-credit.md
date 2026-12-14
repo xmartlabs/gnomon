@@ -1,0 +1,29 @@
+# Cross-session review and planning credit by branch (#125)
+
+Objective: credit a change session with a review or a plan done in another Claude session on the same non-base git branch.
+Branch: `dhaka/cross-session-credit`. Delivery: single PR (`ask-on-risk`). Tests: `BROWSER=true python3 -m unittest discover -s tests`.
+
+## Specs
+
+- **S1 Link key.** User choice: "Branch, Claude only (Recommended)". Two sessions are linked when both worked on the same git branch, read from Claude's `gitBranch` event field. Base branches (`main`, `master`, `develop`, `trunk`, `HEAD`) and empty branches never link. Other sources keep same-session credit only.
+- **S2 Review credit.** User choice: "Review and planning (Recommended)". A change session counts as reviewed (`review_covered_change_sessions`) when another session ran a review on the same branch after the change session's first code write. Same-session review is unchanged.
+- **S3 Planning credit.** Same choice as S2. A change session counts toward planning practice when another session on the same branch showed a planning signal (a planning skill, or a write of `odd/tasks/*.md`) before the change session's first code write. Own-session planning and the Orca link (#169) are unchanged.
+- **S4 Scope.** The credit applies to the corpus, each month (a review in a later month still covers the change session's month), and the Claude per-source slice. It never credits a session from its own signals twice, and the branch of a change session is the branch at its first code write.
+- **S5 Contract.** User choice: "Same contract 21". No version bump; docs for v21 (whats-new, scoring reference, version-diff classification, Verification and Discipline pages) describe the new credit and drop the "does not count yet" limits.
+- **S6 Issue.** #125's cases: a scheduled reviewer that reviews a PR branch written in other sessions, and a spec planned in one session and built in a fresh one. Known limit: the same branch name in two repositories links them (assumption: rare, since branch names carry workspace prefixes).
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S1-S4 | inline | pending | |
+| T2 | S5-S6 | inline | pending | |
+| T3 | S2-S4 | inline | pending | corpus differential |
+
+Route evidence: one behavior in one module (`gnomon/cli/accumulator.py`) plus its threading into `gnomon/scoring/inputs.py`; no parallel units, so no writer trigger.
+
+## Log
+
+- **L1 (2026-12-14, user):** "Ya mergie, sigamos con todo lo que falta usando odd"
+- **L2 (2026-12-14, user answers):** link key "Branch, Claude only (Recommended)"; credit "Review and planning (Recommended)"; contract "Same contract 21".
+- **L3 (2026-12-14, evidence):** the last 400 local Claude sessions all carry `gitBranch` (752 feature-branch values, 125 base; 156 sessions switch branch). Explorer: no other source exposes a branch; `aggregate_ordered` decides `reviewed` per session (accumulator.py:2721) and planning practice from `planning_session_keys` (accumulator.py:2834), which the Orca link already extends.

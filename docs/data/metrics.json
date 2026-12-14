@@ -565,7 +565,7 @@
             ]
           },
           "counts": [
-            "Planning habit: the session's main thread entered or left plan mode, or used a planning skill or planning subagent (a name containing plan, brainstorm, spec, office-hours, autoplan, grill, ceo-review, eng-review, design-review, sdd-propose, sdd-design, sdd-tasks or groom).",
+            "Planning habit: the session's main thread entered or left plan mode, or used a planning skill or planning subagent (a name containing plan, brainstorm, spec, office-hours, autoplan, grill, ceo-review, eng-review, design-review, sdd-propose, sdd-design, sdd-tasks or groom). Planning in another Claude Code session on the same git branch (not main, master, develop or trunk) counts too, when it came before this session's first code edit.",
             "Planned changes: before its first code edit, the session wrote a to-do list with 3 or more distinct steps, wrote a plan file of 8 or more lines, or used a planning skill.",
             "Plan files: .claude/plans/*.md, anything under .cursor/plans/, files in .context/ with plan in the name, and .md, .mdx or .txt files directly inside a plans/ folder.",
             "A plan from an earlier session counts when it was written in the same project folder. Each plan credits one change session."
@@ -671,11 +671,11 @@
             "A test command that runs after the first code edit of the session and finishes without an error: pytest, unittest, tox, jest, vitest, playwright test, go test, cargo test or nextest, rspec, phpunit and other common runners, also after a monorepo filter such as pnpm --filter web test. An e2e run counts too: a pnpm, npm, yarn or bun e2e script, cypress run, detox test or maestro test.",
             "A browser or simulator check after the first code edit: a Chrome, Playwright, mobile or iOS simulator MCP tool that reads the result back, such as a screenshot (including the computer tool's screenshot action), a page snapshot, the console or network log, page text or a script evaluation, and that does not end in an error. Scraper and crawler servers do not count. It covers the session like a test run.",
             "A successful typecheck or lint after the first code edit (tsc, a typecheck, lint or check script, eslint, biome, ruff check, mypy, pyright, cargo check or clippy, go vet, golangci-lint and similar) counts half a session when nothing else verified it. It shows the code compiles and follows its rules, not that it behaves.",
-            "Reviews after the first code write, including one that leads to more fixes: a review skill (code-review, requesting-code-review, security-review, any skill named *-review, *-reviews or review-*, verify and judgment-day), called by the agent or typed as a slash command, a review subagent (a subagent type with a word starting review, verif, refut or judge), or a review command (gentle-ai review start, capture-result, capture-validation, capture-correction-plan or acknowledge-approved; codex review; gh pr review; tribunal-engine run). Status, assess and mode commands do not count."
+            "Reviews after the first code write, including one that leads to more fixes: a review skill (code-review, requesting-code-review, security-review, any skill named *-review, *-reviews or review-*, verify and judgment-day), called by the agent or typed as a slash command, a review subagent (a subagent type with a word starting review, verif, refut or judge), or a review command (gentle-ai review start, capture-result, capture-validation, capture-correction-plan or acknowledge-approved; codex review; gh pr review; tribunal-engine run). Status, assess and mode commands do not count. A review in another Claude Code session on the same git branch also counts, when it comes after this session's first code write, such as a scheduled reviewer that checks out your PR's branch."
           ],
           "excluded": [
             "A test run or a check that fails, or one that ran before the first code edit of the session. Navigating or clicking in a browser without reading the result back, e2e setup scripts such as e2e:stack up, and cypress open. A runner named only in text, such as a commit message, an echo or a search, or asked only for its version or help (jest --version).",
-            "A review that runs before the first code write of the session, a review run from another session (it does not cover this one yet), and ready-for-review, which only lists PRs.",
+            "A review that runs before the first code write of the session, a review from another session on main, master, develop or trunk, or from a tool that records no git branch (only Claude Code does), and ready-for-review, which only lists PRs.",
             "Planning reviews: plan-eng-review, plan-ceo-review, eng-review, ceo-review, design-review and any skill whose name starts with plan.",
             "Sessions that only touch docs, configuration, lockfiles or tests; they are not change sessions."
           ]
@@ -1286,7 +1286,7 @@
           {
             "name": "Planning practice",
             "share": 0.25,
-            "definition": "Share of planning-measured eligible change sessions with a qualified planning signal or an odd/tasks/*.md document written before the first code write. Sessions from sources that cannot measure planning are reported separately as planning_skill_unmeasured_sessions.",
+            "definition": "Share of planning-measured eligible change sessions with a qualified planning signal or an odd/tasks/*.md document written before the first code write, in the session itself or in another Claude Code session on the same non-base git branch. Sessions from sources that cannot measure planning are reported separately as planning_skill_unmeasured_sessions.",
             "target_label": "full credit at 30% of measured change sessions",
             "requires": [
               "planning_signal"
