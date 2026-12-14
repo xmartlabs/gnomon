@@ -61,9 +61,10 @@ _HELP_TEXT = """Usage:
     --output-dir=PATH
                   copy final artifacts into PATH
     --allow-stale-cli
-                  run even when a newer gnomon release is published. Without it,
-                  an installed gnomon that is not the latest release stops and
-                  prints the command to update (runs from a checkout skip the check)
+                  upload even when a newer gnomon release is published. Without it,
+                  an installed gnomon that is not the latest release stops before
+                  uploading and prints the command to update (--local runs and
+                  runs from a checkout skip the check)
 """
 
 # URL options also accept their value as the next token (see _cli_option_value).
@@ -157,10 +158,11 @@ def _announce_start(quiet, action):
 
 
 def _enforce_release(argv):
-    """Stop an installed gnomon that is not the published release.
+    """Stop an upload from an installed gnomon that is not the published release.
 
-    Runs from a checkout are development runs and skip the check. An offline or
-    failed lookup never blocks.
+    Only uploads reach this: --local promises no network calls. Runs from a
+    checkout are development runs and skip the check. An offline or failed
+    lookup never blocks.
     """
     if not freshness.running_installed_release():
         return
@@ -168,8 +170,8 @@ def _enforce_release(argv):
         freshness.check_latest_pypi_release(),
         command="gnomon",
         refresh_command=_CLI_REFRESH_COMMAND,
-        purpose="before scoring or uploading",
-        abort_note="Aborted before running.",
+        purpose="before uploading metrics",
+        abort_note="Aborted before auth/upload.",
         allow_stale=_ALLOW_STALE_FLAG in argv,
     )
 
@@ -200,8 +202,6 @@ def main(argv=None):
     if "--help" in argv or "-h" in argv:
         print(_HELP_TEXT)
         raise SystemExit(0)
-
-    _enforce_release(argv)
 
     quiet = "--quiet" in argv
     dry_run = "--dry-run" in argv
@@ -236,6 +236,7 @@ def main(argv=None):
         )
         raise SystemExit(1)
 
+    _enforce_release(argv)
     _announce_start(quiet, "uploading to "
                     + (urllib.parse.urlparse(dashboard_url).netloc or dashboard_url))
     no_open = "--no-open" in argv

@@ -367,23 +367,34 @@ class TestGnomonReleaseCheck(unittest.TestCase):
         self.assertIn("Published latest: 0.6.0", out)
         self.assertIn("\n      uvx --refresh gnomon-cli\n", out)
         self.assertIn("\n  Override:\n      gnomon --allow-stale-cli ...\n", out)
+        self.assertIn("Aborted before auth/upload.", out)
         main_web.assert_not_called()
         local_main.assert_not_called()
 
-    def test_stale_release_aborts_local_run_too(self):
-        code, out, _, _, local_main = self._run(["--local", "claude"], self.STALE)
+    def test_local_run_makes_no_release_lookup(self):
+        # --local promises no network calls, so it never checks the release.
+        code, out, check, _, local_main = self._run(["--local", "claude"], self.STALE)
 
-        self.assertEqual(code, 1)
-        self.assertIn("uvx --refresh gnomon-cli", out)
-        local_main.assert_not_called()
+        self.assertIsNone(code)
+        check.assert_not_called()
+        self.assertNotIn("published release", out)
+        local_main.assert_called_once()
+
+    def test_static_dry_run_plan_makes_no_release_lookup(self):
+        code, _, check, main_web, _ = self._run(
+            ["--dashboard-url=https://dashboard.example", "--dry-run", "--force"], self.STALE)
+
+        self.assertEqual(code, 0)
+        check.assert_not_called()
+        main_web.assert_not_called()
 
     def test_allow_stale_cli_warns_and_continues(self):
-        code, out, _, _, local_main = self._run(
-            ["--local", "--allow-stale-cli", "claude"], self.STALE)
+        code, out, _, main_web, _ = self._run(
+            ["--dashboard-url=https://dashboard.example", "--allow-stale-cli", "claude"], self.STALE)
 
         self.assertIsNone(code)
         self.assertIn("Continuing because --allow-stale-cli was provided.", out)
-        self.assertEqual(local_main.call_args.kwargs["argv"], ["claude", "--summary"])
+        self.assertEqual(main_web.call_args.kwargs["paxel_forward"], ["claude"])
 
     def test_current_or_unknown_release_runs_without_warning(self):
         for release in (self.CURRENT, self.UNKNOWN):
@@ -395,12 +406,12 @@ class TestGnomonReleaseCheck(unittest.TestCase):
                 main_web.assert_called_once()
 
     def test_checkout_run_skips_the_check(self):
-        code, out, check, _, local_main = self._run(
-            ["--local", "claude"], self.STALE, installed=False)
+        code, out, check, main_web, _ = self._run(
+            ["--dashboard-url=https://dashboard.example", "claude"], self.STALE, installed=False)
 
         self.assertIsNone(code)
         check.assert_not_called()
-        local_main.assert_called_once()
+        main_web.assert_called_once()
 
     def test_help_skips_the_check(self):
         code, _, check, _, _ = self._run(["--help"], self.STALE)

@@ -54,7 +54,7 @@ uvx --refresh gnomon-cli --local
 
 To keep the commands installed instead, run `uv tool install gnomon-cli` once and `uv tool upgrade gnomon-cli` after each release. Then `gnomon`, `gnomon-cli` and `xl-ai-insights` are on your `PATH`.
 
-An installed `gnomon` stops when it is not the latest release, `--local` included, and prints the command to update; pass `--allow-stale-cli` to run it anyway. `xl-ai-insights` only checks uploads to the default server. See [Release check](../teams/sharing.md#release-check).
+`--local` runs work with any version. Uploading requires the latest release; see [Release check](../teams/sharing.md#release-check).
 
 ## Claude Code transcript retention
 
