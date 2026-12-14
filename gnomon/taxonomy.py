@@ -567,8 +567,12 @@ _NOT_RUNNERS = frozenset({
     "git", "gh", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more",
     "head", "tail", "sed", "awk", "jq", "yq", "find", "ls", "which", "whereis", "type", "man",
     "curl", "wc", "sort", "uniq", "diff", "ps", "pgrep", "pkill", "kill", "killall", "mkdir", "cd",
-    "rm", "touch", "cp", "mv", "for", "case",
+    "rm", "touch", "cp", "mv", "for", "case", "stat", "chmod", "chown", "fd", "tree",
+    "dirname", "basename", "file", "realpath", "readlink", "export", "unset", "alias",
 })
+# The shell's file tests (`[ -x node_modules/.bin/jest ]`); after a launcher, `test` is a
+# script (`hatch run test`).
+_SHELL_TESTS = frozenset({"test", "[", "[["})
 # Shell keywords that start a segment before its command (`then pytest`, `! grep -q jest f`).
 _SHELL_KEYWORDS = frozenset({"if", "then", "do", "else", "elif", "while", "until", "!", "{"})
 # Wrappers that run the rest of the line, with the flags that take a value; `timeout` also
@@ -582,6 +586,8 @@ _REDIRECT_RE = re.compile(r"\d*[<>]")
 
 
 _V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
+# `-V` alone prints the version for these; `ctest -V` and `mvn test -V` run verbosely.
+_CAPITAL_V_IS_VERSION = frozenset({"pytest", "py.test", "tox", "nox", "mocha"})
 # Shells run a script handed to them: `bash -c "<cmd>"`, `bash <<EOF`, `ssh host <<EOF`.
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
 _FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
@@ -694,7 +700,7 @@ def _package_subcommand(args):
     for arg in args:
         if arg in _PM_VALUE_FLAGS or arg == "workspace":
             next(args, None)
-        elif not arg.startswith("-"):
+        elif not arg.startswith("-") and arg not in ("tool", "global"):
             return arg
     return None
 
@@ -718,7 +724,7 @@ def _substitutions(cmd):
 def _test_run_segment(words):
     while words and _ASSIGNMENT_RE.match(words[0]):
         words = words[1:]
-    inner = words
+    inner, launched = words, False
     # Peel launchers down to the command they run, refusing a text or lookup command at
     # any level (`xargs grep pytest`, `command -v jest`).
     while inner:
@@ -727,7 +733,7 @@ def _test_run_segment(words):
             return _git_runs_tests(inner)
         if name == "find":
             return _find_runs_tests(inner)
-        if name in _NOT_RUNNERS:
+        if name in _NOT_RUNNERS or name in _SHELL_TESTS and not launched:
             return False
         if name == "ssh":
             remote = _ssh_remote_command(inner)
@@ -746,9 +752,9 @@ def _test_run_segment(words):
             continue
         launcher = _LAUNCHERS.get(name)
         if launcher == 1:
-            inner = _skip_launcher_args(inner[1:], name)
+            inner, launched = _skip_launcher_args(inner[1:], name), True
         elif launcher and len(inner) > 1 and inner[1] in launcher:
-            inner = _skip_launcher_args(inner[2:], name)
+            inner, launched = _skip_launcher_args(inner[2:], name), True
         else:
             break
     script = _shell_script(inner)
@@ -765,11 +771,12 @@ def _test_run_segment(words):
             tail = tail[:i] + ([word[:redirect.start()]] if redirect.start() else [])
             break
     # Only the runner's own flags count: `docker run --init img pytest` still runs it.
-    # `-V` alone prints the version; `-v` alone does only for these runners (`pytest -v`
-    # is verbose and runs the suite).
+    # A lone `-V` or `-v` prints the version only for the runners listed above: `pytest -v`
+    # and `ctest -V` are verbose and run the suite.
     if any(word in _INFO_FLAGS for word in tail):
         return False
-    return tail != ["-V"] and not (tail == ["-v"] and name in _V_IS_VERSION)
+    return not (tail == ["-V"] and name in _CAPITAL_V_IS_VERSION
+                or tail == ["-v"] and name in _V_IS_VERSION)
 
 
 def _reads_script_from_stdin(words):
@@ -857,7 +864,7 @@ _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # rest of the opener line stays (`cat <<EOF | mypy -`); `<<<` here-strings and `1 << 3`
 # shifts are not heredocs, and `<<-` allows a tab-indented terminator.
 _HEREDOC_RE = re.compile(
-    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n(.*?))??(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
+    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_][\w.-]*)\1([^\n]*)(?:\n(.*?))??(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
     re.S)
 # Outside quotes, a `#` that starts a word comments out the rest of its line and a
 # newline ends a command. Quoted strings and escapes match first, so a `#` or a newline
