@@ -1977,14 +1977,15 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
     def test_a_runner_asked_for_its_version_or_help_is_not_a_test_run(self):
         from gnomon.taxonomy import bash_runs_tests
         for cmd in ("jest --version", "pytest --version", "npx vitest --help", "pytest -h",
-                    "pytest -V", "npx jest -v", "uv run pytest --version", "jest --init"):
+                    "pytest -V", "npx jest -v", "vitest -v", "uv run pytest --version", "jest --init"):
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
     def test_a_runner_behind_wrappers_pipes_and_launchers_still_counts(self):
         from gnomon.taxonomy import bash_runs_tests
         for cmd in ("cd web && npm test", "CI=true npm test", "timeout 600 uv run pytest -q",
                     "docker compose exec web pytest", 'bash -c "uv run pytest"',
-                    "pytest -v tests/", "pytest -q 2>&1 | tail -5", "pytest | tee log.txt",
+                    "pytest -v tests/", "pytest -v", "uv run pytest -v", "poetry run pytest -v",
+                    "go test -v ./...", "pytest -q 2>&1 | tail -5", "pytest | tee log.txt",
                     "rtk pytest", "npm test -- --watch=false", "env -u X pnpm --filter web test",
                     "python3 -m pytest tests/test_a.py", "git stash && pytest && git stash pop",
                     "cd web\nnpm test", "sudo -u ci make test", "xvfb-run -a npm test",

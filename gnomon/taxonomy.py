@@ -570,6 +570,9 @@ _NOT_RUNNERS = frozenset({
 })
 
 
+_V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
+
+
 def _test_run_segment(words):
     while words and _ASSIGNMENT_RE.match(words[0]):
         words = words[1:]
@@ -591,8 +594,11 @@ def _test_run_segment(words):
             inner = _skip_launcher_args(inner[2:], name)
         else:
             break
-    if len(inner) == 2 and inner[1] in _VERSION_ONLY:
-        return False   # `pytest -V`, `npx jest -v`
+    # `-V` alone prints the version; `-v` alone does only for these runners (`pytest -v`
+    # is verbose and runs the suite).
+    if len(inner) == 2 and (inner[1] == "-V" or (
+            inner[1] == "-v" and os.path.basename(inner[0]) in _V_IS_VERSION)):
+        return False
     return bool(_SHELL_TEST_RE.search(" ".join(words)))
 
 
