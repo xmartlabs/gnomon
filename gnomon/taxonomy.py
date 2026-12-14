@@ -1019,6 +1019,12 @@ def _is_inspect_command(words):
 # that take a value. The container (or compose service) name follows the flags.
 _CONTAINER_EXEC_VALUE_FLAGS = frozenset({"-e", "--env", "--env-file", "-u", "--user", "-w",
                                          "--workdir", "--detach-keys", "--index"})
+# Global flags that take a value before the subcommand (`kubectl -n staging exec`,
+# `docker --context remote exec`).
+_CONTAINER_GLOBAL_VALUE_FLAGS = frozenset({
+    "-n", "--namespace", "--context", "--cluster", "--kubeconfig", "-s", "--server",
+    "--user", "--token", "-H", "--host", "-c", "--config", "-l", "--log-level",
+    "-f", "--file", "-p", "--project-name", "--profile", "--env-file"})
 
 
 # Every shell browser check names one of these tools.
@@ -1029,13 +1035,13 @@ def _container_exec_command(words):
     """The command a container exec runs (`docker exec -w /app web <cmd>`, `docker compose
     exec app <cmd>`, `kubectl exec pod -- <cmd>`), or None when the words are not one."""
     name = os.path.basename(words[0])
-    rest = words[1:]
+    rest = _skip_flags(words[1:], _CONTAINER_GLOBAL_VALUE_FLAGS)
     if name == "kubectl":
         if rest[:1] != ["exec"] or "--" not in rest:
             return None
         return rest[rest.index("--") + 1:]
     if name == "docker" and rest[:1] in (["container"], ["compose"]):
-        rest = rest[1:]
+        rest = _skip_flags(rest[1:], _CONTAINER_GLOBAL_VALUE_FLAGS)   # `compose -f x.yml`
     elif name not in ("docker", "podman", "docker-compose"):
         return None
     if rest[:1] != ["exec"]:

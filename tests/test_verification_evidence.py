@@ -327,7 +327,12 @@ class BrowserCheckBehindWrappersTest(unittest.TestCase):
                     "timeout 30 agent-browser screenshot /tmp/a.png",
                     "rtk proxy agent-browser snapshot",
                     "docker exec -i web bash <<EOF\nagent-browser screenshot /tmp/a.png\nEOF",
-                    "URL=$(docker exec web agent-browser get url)"):
+                    "URL=$(docker exec web agent-browser get url)",
+                    "kubectl -n staging exec web-0 -- agent-browser screenshot",
+                    "kubectl --context prod exec -it web-0 -- agent-browser snapshot",
+                    "docker --context remote exec web agent-browser screenshot",
+                    "docker -H ssh://box exec web agent-browser get url",
+                    "docker exec --workdir=/app web agent-browser screenshot"):
             self.assertTrue(bash_inspects_result(cmd), cmd)
 
     def test_acting_or_looking_up_inside_a_container_does_not(self):
@@ -340,6 +345,9 @@ class BrowserCheckBehindWrappersTest(unittest.TestCase):
                     "docker exec web sh -c 'echo agent-browser screenshot'",
                     "kubectl exec web-0 -- agent-browser open http://x",
                     "docker exec web",
+                    "kubectl exec web-0 agent-browser screenshot",   # no `--`: not run
+                    "docker exec web command -v agent-browser",
+                    "docker --context remote ps",
                     "docker ps", "docker compose up -d"):
             self.assertFalse(bash_inspects_result(cmd), cmd)
 
