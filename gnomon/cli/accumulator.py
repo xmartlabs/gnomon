@@ -2652,14 +2652,16 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
                 and first_code_write is not None and index > first_code_write):
             # A browser or simulator check counts like a test run when its result was seen
             # and is not an error. MCP results rarely carry an explicit success flag
-            # (recorded as None), so only an error or a missing result fails it.
+            # (recorded as None), so only an error or a missing result fails it. A shell
+            # command's result carries the flag, so a Bash check needs an explicit success,
+            # like a shell test run.
             tuid = event.get("tool_use_id")
             session_key = event.get("_session_key")
             if (tuid is not None and isinstance(session_key, tuple)
                     and len(session_key) == 2):
                 result_key = (*session_key, tuid)
-                if (result_key in tool_result_is_error
-                        and tool_result_is_error[result_key] is not True):
+                outcome = tool_result_is_error.get(result_key, True)
+                if outcome is False or (outcome is None and name != "Bash"):
                     browser_checked = True
         if (event.get("static_check") and not static_checked
                 and first_code_write is not None and index > first_code_write):

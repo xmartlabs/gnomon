@@ -981,7 +981,9 @@ def bash_runs_static_check(cmd):
 # a simulator or device screenshot, and Playwright's one-shot screenshot.
 _AGENT_BROWSER_INSPECT_VERBS = frozenset({"screenshot", "snapshot", "eval", "console",
                                           "errors", "get", "is"})
-# `agent-browser` global flags that take the next word as their value.
+# `agent-browser` global flags that take the next word as their value, kept by hand from
+# the forms seen in transcripts. An unlisted one hides the verb behind its value, so the
+# check is missed (never over-credited); `--flag=value` is one word and always skips.
 _AGENT_BROWSER_VALUE_FLAGS = frozenset({
     "--session", "--session-name", "--profile", "--cdp", "-p", "--provider", "--state",
     "--proxy", "--headers", "--user-agent", "--executable-path", "--args", "--extension",
@@ -1005,6 +1007,7 @@ def _is_inspect_command(words):
         return (bool(rest) and rest[0] in _AGENT_BROWSER_INSPECT_VERBS
                 and "--clear" not in rest[1:])
     if head == "xcrun":
+        # `xcrun simctl io <device> screenshot <file>`: the device sits at words[3].
         return words[1:3] == ["simctl", "io"] and words[4:5] == ["screenshot"]
     if head == "adb":
         rest = _skip_flags(words[1:], _ADB_VALUE_FLAGS)

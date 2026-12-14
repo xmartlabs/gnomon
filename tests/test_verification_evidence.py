@@ -282,6 +282,8 @@ class BrowserCheckFromTheShellTest(unittest.TestCase):
                     "agent-browser console 2>&1 | tail -20",
                     "agent-browser errors",
                     "agent-browser --session $S get url",
+                    "agent-browser --session=mirdash screenshot",
+                    "agent-browser --headed --json snapshot -i",
                     "agent-browser is visible @e3",
                     "agent-browser open http://localhost:3000 && agent-browser screenshot",
                     "npx agent-browser snapshot",
@@ -297,6 +299,9 @@ class BrowserCheckFromTheShellTest(unittest.TestCase):
                     "agent-browser set viewport 1920 1080", "agent-browser reload",
                     "agent-browser console --clear", "agent-browser errors --clear",
                     "agent-browser skills get core", "agent-browser session id",
+                    # An unlisted flag that takes a value hides the verb: missed, never
+                    # over-credited.
+                    "agent-browser --timeout 5000 screenshot",
                     "agent-browser screenshot --help", "agent-browser --version",
                     "echo 'run agent-browser screenshot'",
                     "grep -r 'agent-browser snapshot' docs",
@@ -316,8 +321,12 @@ class BrowserCheckFromTheShellThroughTheAccumulatorTest(unittest.TestCase):
                                     {"file_path": path, "content": "x\n"}), None, None)
         acc.observe(_fact_event("s1", "2026-01-01T00:00:02Z", "Bash", {"command": command},
                                 tool_use_id="shot"), None, None)
-        acc.observe(_tool_result_event("s1", "2026-01-01T00:00:03Z", "shot",
-                                       is_error=is_error), None, None)
+        result = _tool_result_event("s1", "2026-01-01T00:00:03Z", "shot")
+        if is_error == "missing":
+            result["message"]["content"][0].pop("is_error")
+        else:
+            result["message"]["content"][0]["is_error"] = is_error
+        acc.observe(result, None, None)
         return aggregate_ordered([_facts_for(acc, "claude", "s1")], acc._tool_result_is_error)
 
     def test_a_shell_screenshot_after_the_write_covers_the_session(self):
@@ -329,6 +338,12 @@ class BrowserCheckFromTheShellThroughTheAccumulatorTest(unittest.TestCase):
         agg = self._session("agent-browser screenshot /tmp/a.png", True)
         self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
         agg = self._session("agent-browser click @e2", False)
+        self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
+
+    def test_a_shell_screenshot_needs_an_explicit_success_like_a_shell_test(self):
+        # MCP results often omit is_error on success; a shell result carries it, so a
+        # Bash result without the flag is unknown, as it is for a shell test run.
+        agg = self._session("agent-browser screenshot /tmp/a.png", "missing")
         self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
 
     def test_a_shell_test_run_still_covers_the_session_without_a_browser_check(self):
