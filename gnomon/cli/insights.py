@@ -51,7 +51,6 @@ _HELP_TEXT = """Usage:
     --force       re-upload all months (ignores what has already been uploaded)
     --dry-run     show what would be uploaded (and why) without uploading anything
     --dashboard-url=URL upload to this server instead of mirdash
-    --mirdash-base=URL  deprecated; use --dashboard-url, which wins when both are given
     --window=N    trailing window size in months for each scored point (default 1)
     --no-open     skip redirecting to the mirdash report at the end
     --quiet       only print errors and the final report URL
