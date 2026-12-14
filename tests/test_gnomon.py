@@ -1957,6 +1957,41 @@ class TestTestRunnersWithFlags(unittest.TestCase):
 
 
 
+class TestTestRunsAreCommandsNotText(unittest.TestCase):
+    """A runner's name in text a command carries (a commit message, an echo, a search
+    pattern, a heredoc body, a comment) or a runner asked only for its version or help is
+    not a test run. The runner still counts behind wrappers, pipes and launchers."""
+
+    def test_a_runner_named_in_text_is_not_a_test_run(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ('git commit -m "fix flaky jest setup"',
+                    'git add a.ts && git commit -q -m "test: cover pytest fixtures"',
+                    'echo "run pytest next"', "printf 'vitest done\\n'",
+                    "grep -rn vitest package.json", "rg -l pytest", "ls node_modules/.bin | grep vitest",
+                    'gh pr create --title "chore: upgrade vitest" --body "bump"',
+                    "cat > notes.md <<'EOF'\nthen run pytest -q\nEOF",
+                    "ls  # run pytest after this", "which jest", "command -v vitest",
+                    "ps -ax | grep -E 'cargo test|pytest'"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_a_runner_asked_for_its_version_or_help_is_not_a_test_run(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("jest --version", "pytest --version", "npx vitest --help", "pytest -h",
+                    "pytest -V", "npx jest -v", "uv run pytest --version", "jest --init"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_a_runner_behind_wrappers_pipes_and_launchers_still_counts(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("cd web && npm test", "CI=true npm test", "timeout 600 uv run pytest -q",
+                    "docker compose exec web pytest", 'bash -c "uv run pytest"',
+                    "pytest -v tests/", "pytest -q 2>&1 | tail -5", "pytest | tee log.txt",
+                    "rtk pytest", "npm test -- --watch=false", "env -u X pnpm --filter web test",
+                    "python3 -m pytest tests/test_a.py", "git stash && pytest && git stash pop",
+                    "cd web\nnpm test", "sudo -u ci make test", "xvfb-run -a npm test",
+                    'echo start; pytest -q; echo "done"'):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+
+
 class TestEndToEndRunners(unittest.TestCase):
     """An e2e suite is a test run: the package-manager `e2e` script and the common e2e
     runners. Starting or stopping the e2e stack is setup, not a run."""

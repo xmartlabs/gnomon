@@ -674,7 +674,7 @@
             "Reviews after the first code write, including one that leads to more fixes: a review skill (code-review, requesting-code-review, security-review, any skill named *-review, *-reviews or review-*, verify and judgment-day), called by the agent or typed as a slash command, a review subagent (a subagent type with a word starting review, verif, refut or judge), or a review command (gentle-ai review start, capture-result, capture-validation, capture-correction-plan or acknowledge-approved; codex review; gh pr review; tribunal-engine run). Status, assess and mode commands do not count."
           ],
           "excluded": [
-            "A test run or a check that fails, or one that ran before the first code edit of the session. Navigating or clicking in a browser without reading the result back, e2e setup scripts such as e2e:stack up, and cypress open.",
+            "A test run or a check that fails, or one that ran before the first code edit of the session. Navigating or clicking in a browser without reading the result back, e2e setup scripts such as e2e:stack up, and cypress open. A runner named only in text, such as a commit message, an echo or a search, or asked only for its version or help (jest --version).",
             "A review that runs before the first code write of the session, a review run from another session (it does not cover this one yet), and ready-for-review, which only lists PRs.",
             "Planning reviews: plan-eng-review, plan-ceo-review, eng-review, ceo-review, design-review and any skill whose name starts with plan.",
             "Sessions that only touch docs, configuration, lockfiles or tests; they are not change sessions."

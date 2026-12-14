@@ -561,10 +561,47 @@ _SHELL_TEST_RE = re.compile(
     r')(?=$|[\s;&|):])', re.I)   # trailing guard kills ava.json / nox/ / tox.ini / *cache; ':' keeps npm test:unit
 
 
+# Commands that carry a runner's name as text, not run it: a commit message, an echo, a
+# search pattern, a PR body, a lookup.
+_NOT_RUNNERS = frozenset({
+    "git", "gh", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more",
+    "head", "tail", "sed", "awk", "jq", "yq", "find", "ls", "which", "whereis", "type", "man",
+    "curl", "wc", "sort", "uniq", "diff", "ps", "pgrep",
+})
+
+
+def _test_run_segment(words):
+    while words and _ASSIGNMENT_RE.match(words[0]):
+        words = words[1:]
+    if not words or any(word in _INFO_FLAGS for word in words[1:]):
+        return False
+    inner = words
+    # Peel launchers down to the command they run, refusing a text or lookup command at
+    # any level (`xargs grep pytest`, `command -v jest`).
+    while inner:
+        name = os.path.basename(inner[0])
+        if name in _NOT_RUNNERS:
+            return False
+        if name == "command" and inner[1:2] in (["-v"], ["-V"]):
+            return False
+        launcher = _LAUNCHERS.get(name)
+        if launcher == 1:
+            inner = _skip_launcher_args(inner[1:], name)
+        elif launcher and len(inner) > 1 and inner[1] in launcher:
+            inner = _skip_launcher_args(inner[2:], name)
+        else:
+            break
+    if len(inner) == 2 and inner[1] in _VERSION_ONLY:
+        return False   # `pytest -V`, `npx jest -v`
+    return bool(_SHELL_TEST_RE.search(" ".join(words)))
+
+
 def bash_runs_tests(cmd):
-    return bool(_SHELL_TEST_RE.search(cmd or ""))
-
-
+    """Whether a shell command runs a test suite. Each command of the line is checked on its
+    own words, so a runner named in a commit message, an echo, a search, a heredoc body or a
+    comment does not count, nor does a runner asked only for its version or help. The
+    runner may sit behind a wrapper (`timeout`, `docker compose exec`, `bash -c`)."""
+    return any(_test_run_segment(words) for words in _command_segments(cmd))
 
 
 # Static checks: a typecheck or a linter. They prove the code compiles and follows its
