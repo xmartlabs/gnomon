@@ -111,7 +111,18 @@ export function CopyCommand({
       <span className="gn-terminal-actions">
         <button type="button" className="gn-copy" data-status={status} aria-label={copyLabel} onClick={copy}>
           {status === "copied" ? <CheckIcon /> : <CopyIcon />}
-          <span aria-live="polite">{LABEL[status]}</span>
+          {/* Every label this button can show sits in the same cell, the unused
+              ones hidden, so the button keeps the width of the longest and the
+              command beside it never rewraps when the label changes. A copy
+              that fetches its text (copyText) never falls back to "manual". */}
+          <span className="gn-copy-labels">
+            <span className="gn-copy-label" aria-live="polite">{LABEL[status]}</span>
+            {(copyText ? [LABEL.idle, LABEL.copied] : Object.values(LABEL)).map((label) => (
+              <span key={label} className="gn-copy-sizer" aria-hidden="true">
+                {label}
+              </span>
+            ))}
+          </span>
         </button>
         {children}
       </span>

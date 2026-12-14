@@ -472,6 +472,18 @@ body {
 .gn-copy[data-status="copied"] {
   color: #7FC79E;
 }
+/* The shown label and hidden copies of every label share one grid cell, so
+   the button is as wide as its longest label whatever it shows. */
+.gn-copy-labels {
+  display: inline-grid;
+  justify-items: start;
+}
+.gn-copy-labels > * {
+  grid-area: 1 / 1;
+}
+.gn-copy-sizer {
+  visibility: hidden;
+}
 
 /* Numbered first-run steps: the order is the instruction. */
 .gn-steps {
