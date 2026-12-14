@@ -2,7 +2,7 @@
 
 # miraudit
 
-<p class="gn-thesis">miraudit is a Claude Code skill that checks whether your AQ reflects what you actually did. It reproduces your published number on your own machine, re-measures each axis from your transcripts, and reports any gap with proof you can run.</p>
+<p class="gn-thesis">miraudit is a Claude Code skill that checks whether your AQ reflects your work. It reproduces your published number on your machine, re-measures each axis from your transcripts and reports gaps with runnable evidence.</p>
 
 ## Quick start
 

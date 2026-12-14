@@ -6,7 +6,7 @@ const COLOR: Record<Weight, string> = {
   subtle: "var(--rule-subtle)",
 };
 
-/** Hairline rule — the primary structural device. No cards, no boxes: grouping is a Divider plus whitespace. */
+/** Hairline rule — separates sub-sections inside a Card; the Card itself groups a whole section. */
 export function Divider({
   orientation = "horizontal",
   weight = "default",

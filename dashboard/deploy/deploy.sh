@@ -83,10 +83,23 @@ load_image() {
 
 # Polls the published port from the host — the same endpoint
 # .github/workflows/dashboard-image.yml already uses as a readiness probe.
+# /api/health opens the database; the pages redirect to /login before they
+# touch it. Images built before /api/health existed answer it with 404, and a
+# rollback must still find those healthy, so a 404 falls back to the board they
+# served without a sign-in: a 200 on /. A current image redirects / to /login,
+# so one that lost /api/health cannot pass this way.
+http_code() {
+  curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HTTP_PORT$1" 2>/dev/null || true
+}
+
 healthy() {
-  local deadline=$((SECONDS + HEALTH_TIMEOUT))
+  local deadline=$((SECONDS + HEALTH_TIMEOUT)) code
   while [ "$SECONDS" -lt "$deadline" ]; do
-    if curl -fsS -o /dev/null "http://127.0.0.1:$HTTP_PORT/"; then
+    code=$(http_code /api/health)
+    if [ "$code" = 200 ]; then
+      return 0
+    fi
+    if [ "$code" = 404 ] && [ "$(http_code /)" = 200 ]; then
       return 0
     fi
     sleep "$HEALTH_INTERVAL"

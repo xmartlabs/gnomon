@@ -9,7 +9,7 @@ from gnomon.sources.cursor import _cursor_jsonl_events, _cursor_sqlite_events
 from gnomon.sources.antigravity import _antigravity_cli_events, _antigravity_ide_export_events
 
 
-def _iter_events_raw(fp, fmt, cursor_twins=None):
+def _iter_events_raw(fp, fmt, cursor_twins=None, codex_exec_links=None):
     """Yield Claude-shaped event dicts for any supported source format."""
     if fmt == "claude":
         try:
@@ -39,7 +39,7 @@ def _iter_events_raw(fp, fmt, cursor_twins=None):
                 else:
                     yield {"__bad__": True}
     elif fmt == "codex":
-        yield from _codex_events(fp)
+        yield from _codex_events(fp, codex_exec_links=codex_exec_links)
     elif fmt == "gemini":
         yield from _gemini_events(fp)
     elif fmt == "pi":
@@ -58,9 +58,10 @@ def _iter_events_raw(fp, fmt, cursor_twins=None):
         yield from _antigravity_ide_export_events(fp)
 
 
-def iter_events(fp, fmt, cursor_twins=None):
+def iter_events(fp, fmt, cursor_twins=None, codex_exec_links=None):
     """Yield canonical events with a stable adapter ordinal for timestamp ties."""
-    for ordinal, event in enumerate(_iter_events_raw(fp, fmt, cursor_twins)):
+    for ordinal, event in enumerate(_iter_events_raw(
+            fp, fmt, cursor_twins, codex_exec_links)):
         if isinstance(event, dict) and "__ordinal__" not in event:
             event = dict(event, __ordinal__=ordinal)
         yield event

@@ -44,7 +44,7 @@ export function fmtMonthLabel(monthKey: string): string {
   return `${name} ${y}`;
 }
 
-/** "2026-08" -> "aug" — the three-month history chart's column labels. */
+/** "2026-08" -> "Aug" — the month blocks' captions ("Aug · 74") and "vs Aug". */
 export function fmtMonthShort(monthKey: string): string {
-  return fmtMonthLabel(monthKey).slice(0, 3).toLowerCase();
+  return fmtMonthLabel(monthKey).slice(0, 3);
 }

@@ -1,7 +1,7 @@
 # miraudit
 
 Audits a score that someone else's code computed about your work, and tells you whether it
-reflects what you actually did.
+reflects your work.
 
 It is built for gnomon / xl-ai-insights AQ reports, but the checks are written as shapes of
 infidelity rather than as a list of that tool's known bugs, so they survive the formula
@@ -103,8 +103,8 @@ flowchart TD
     PUB -.-> GATE
 ```
 
-An empty `findings` list with a populated `dismissed` list is a normal, useful result: it
-says the run worked and that what it looked at went through a filter.
+An empty `findings` list with a populated `dismissed` list is a normal result: the run
+worked and its candidates did not pass the filter.
 
 `references/example-run/miraudit-2026-08-10.json` is one, in full: a real run against
 `c6401cc`, two private file paths redacted and nothing else touched. Its `process_friction`
@@ -116,14 +116,14 @@ of the copy and reported the right number by coincidence.
 ## What it checks
 
 **Anchor.** Reproduces the published number locally before measuring anything. If the base
-run does not reproduce it, the method is wrong before any finding is, and the run stops.
-Prints a corpus fingerprint first, because counts compared across machines mean nothing
-without one.
+run does not reproduce it, the run stops because later findings would be unsafe to trust.
+It prints a corpus fingerprint so counts from different machines can be compared against
+the same data.
 
-It also probes the audited tool's predicates for *behaviour* before spending minutes on the
-pipeline. Checking that a symbol still exists is easy and catches the cheap failure; the
-expensive one is a definition that tightens while the name stays, after which every check
-keeps running and quietly stops meaning what its labels say. That happened here: a section
+It also probes the audited tool's predicates for *behaviour* before running the pipeline.
+Checking that a symbol still exists catches a missing definition. The expensive failure is a
+definition that tightens while its name stays the same: every check keeps running and
+quietly stops meaning what its label says. That happened here: a section
 reported scratchpad contamination for a long time after the tool began excluding scratchpad
 writes itself, and it was found by reading a diff, not by any run. `contract-probe.py`
 asserts eighteen behaviours and names the check that leans on each one. Every assertion was
@@ -148,7 +148,7 @@ against: the same failure, one level up, as the ones this skill reports. The cou
 longer written down anywhere either. The correction that fixed the missing axis replaced a
 wrong hand-typed number with a right one, and the right one was stale the next day.
 
-**A tag is not a measurement**, which is what `--run` separates. On its own the manifest
+**A tag is not a measurement**, and `--run` keeps the two apart. On its own the manifest
 greps `# miraudit-covers:` out of source comments, and a comment says a script claims an
 axis. It does not say the script ran, that it exited 0, or that anyone recorded a gap and a
 direction. Given the run's own JSON, `axis-coverage.py --run` splits the axes into measured,
@@ -156,8 +156,8 @@ declared without a recorded measurement, and uncovered, and fails while anything
 the first. Reported the weaker way, a run once verdicted "11 of 11" while its own artifact
 held six, with two axes appearing in no run's records at all.
 
-**Terms, not only axes.** An axis can be covered while a term inside it is invisible, which
-is where the one hard finding of this audit lived: 30% of Skill fluency is a substring match
+**Terms, too.** An axis can be covered while a term inside it is invisible. The one hard
+finding of this audit was that 30% of Skill fluency is a substring match
 on five skill names that appears in no signal. `scripts/axis-terms.py` generalises that
 recovery. It parses each axis's terms from the scoring source, evaluates the ones the payload
 publishes, and solves for a single remaining unknown by algebra on the tool's own
@@ -190,7 +190,7 @@ scores move, using the tool's own scoring function as the oracle. The run valida
 method before trusting it, by bisecting a threshold it could have imported and checking the
 two agree.
 
-**A refutation gate.** Nothing is reported until it survives eight attempts to kill it. Each
+**A refutation gate.** A finding is reported only after it survives eight attempts to kill it. Each
 attempt exists because it killed a real finding that was about to be sent; the write-ups
 are in `references/refutation.md`. Findings that die are recorded in `dismissed` with the
 fact that killed them, so nobody reopens them. The gate is deterministic on purpose, and
@@ -205,13 +205,13 @@ order. The gate reads structure and not honesty, and prints that limit on every 
 eight verdicts of `pass` get through it, and what it removed was the failure of not
 answering at all.
 
-**A third destination for a finding.** True, survived the gate, and deliberately not sent.
+**A third destination for a finding.** A finding can be true, survive the gate and still be deliberately not sent.
 Filing that under `dismissed` would claim something killed it and filing it under `findings`
 would claim the run is raising it, so `not_raised` carries it with the reason and the
 condition that would reopen it. Without the condition the list becomes a graveyard the next
 run derives from scratch.
 
-**Sending, which is optional and often correct to skip.** `render-issue.py` assembles the
+**Sending is optional, and often right to skip.** `render-issue.py` assembles the
 draft from `findings[]` and refuses when there is nothing to send, when the anchor failed, or
 when a finding lacks a field the structure needs. The structure is not a guess about what
 maintainers like: it is the shape of the one report that landed on the audited tool's own
@@ -272,14 +272,14 @@ for whoever owns that repository.
 Or describe the symptom and let the agent pick it up: "my score dropped four points and I
 did not change how I work."
 
-**Give it room to run, in the foreground.** Phase 0 copies a checkout and reproduces the
+**Run it in the foreground.** Phase 0 copies a checkout and reproduces the
 published number, and the counterfactual checks read the whole transcript corpus. That is
 minutes, not seconds, so run it where nothing will cut it short: a subagent with a watchdog
 kills it partway and reports nothing useful.
 
-Do NOT background it and wait. This paragraph used to say "run it in the background", which
-is the opposite of what `SKILL.md` tells the model and the opposite of what works: a run
-that backgrounded the pipeline and waited for a notification lost its entire audit, printing
+Do NOT background it and wait. A previous version of this paragraph said "run it in the background", the opposite of
+what `SKILL.md` tells the model and of what works.
+A run that backgrounded the pipeline and waited for a notification lost its audit, printing
 `waiting` while the `stats.json` it was waiting for had already been written. If it looks
 hung, it is not -- `anchor.py` launches the pipeline with `PYTHONUNBUFFERED=1` precisely so
 a foreground call streams instead of going silent for minutes.
@@ -295,14 +295,13 @@ python3 scripts/anchor.py --checkout /path/to/gnomon --since 2026-07-07 --until 
 It copies the checkout, reproduces the published number on the copy, prints the corpus
 fingerprint, and tells you where `stats.json` landed.
 
-**Pass `--published`.** With it the anchor compares and exits non-zero when the two numbers
+**Pass `--published`.** With it, the anchor compares the two numbers and exits non-zero when they
 disagree, saying which is which. Without it the script prints the number and asks you to
-compare it yourself, which is what it used to do, and a gate nobody is forced through is not
-a gate. A number that did not reproduce makes every later finding unsafe to read, so this is
+compare it yourself, which is what it used to do. Without the comparison, the gate is optional. A number that did not reproduce makes every later finding unsafe to read, so this is
 the one place worth failing loudly.
 
-`--expect-contract` **defaults from the pin**, so the contract half is gated whether or not
-you remember the flag, and there is no value to paste: the pin names a ref and the contract is
+`--expect-contract` **defaults from the pin**, so the contract check runs whether or not
+you remember the flag. There is no value to paste: the pin names a ref and the contract is
 derived from the code at it. That is why this example no longer carries one. It used to, and
 the literal drifted from the block it was supposed to quote, which is the worst way for a
 pasteable command to be wrong. The pin lives once, in a ```pin block at the top of
@@ -339,8 +338,8 @@ the report does.
 `--stats` points at the anchored run's `stats.json`. Axis scores are read from there and
 never baked into the scripts, so a header cannot go stale when an axis moves.
 
-They import the scoring tool's own predicates on purpose. A denominator you define yourself
-produces a number that is true and means nothing. That mistake is documented in
+They import the scoring tool's own predicates on purpose. A denominator you define yourself can produce a
+number that does not describe the tool's measurement. That mistake is documented in
 `references/refutation.md`.
 
 ### Running it on a second corpus
@@ -348,7 +347,7 @@ produces a number that is true and means nothing. That mistake is documented in
 The `saturated` shape is the one finding a single corpus cannot settle: it cannot tell "the
 axis saturates" from "this person clears every bar."
 
-**The entire ask is one command**, and it installs nothing:
+Run one command. It installs nothing:
 
 ```bash
 uvx --from "git+https://github.com/xmartlabs/gnomon#subdirectory=skills/miraudit" \

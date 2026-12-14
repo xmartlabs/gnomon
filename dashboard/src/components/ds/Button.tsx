@@ -64,6 +64,8 @@ export function Button({
   disabled,
   fullWidth,
   ariaLabel,
+  ariaControls,
+  ariaHasPopup,
   iconLeft,
   iconRight,
   onClick,
@@ -75,6 +77,9 @@ export function Button({
   disabled?: boolean;
   fullWidth?: boolean;
   ariaLabel?: string;
+  /** Id of the element this button opens, e.g. a dialog. */
+  ariaControls?: string;
+  ariaHasPopup?: "dialog" | "menu";
   iconLeft?: React.ReactNode;
   iconRight?: React.ReactNode;
   onClick?: () => void;
@@ -90,9 +95,9 @@ export function Button({
     justifyContent: "center",
     gap: "var(--space-4)",
     fontFamily: "var(--font-ui)",
-    fontWeight: "var(--weight-medium)",
+    fontWeight: "var(--weight-semibold)",
     letterSpacing: 0,
-    borderRadius: "var(--radius-sm)",
+    borderRadius: "var(--radius-md)",
     cursor: disabled ? "not-allowed" : "pointer",
     opacity: disabled ? 0.4 : 1,
     transition: "var(--transition-control)",
@@ -102,9 +107,10 @@ export function Button({
     background: v.background,
     color: v.color,
     border: v.border,
-    borderBottom: v.borderBottom,
-    padding: v.padding,
-    height: v.height,
+    // Only the link variant overrides the box; an undefined key here would wipe the size's values.
+    ...(v.borderBottom ? { borderBottom: v.borderBottom } : null),
+    ...(v.padding ? { padding: v.padding } : null),
+    ...(v.height ? { height: v.height } : null),
     ...(!disabled && hover ? v.hover : null),
     ...(!disabled && active ? v.active : null),
   };
@@ -115,6 +121,8 @@ export function Button({
       disabled={disabled}
       onClick={onClick}
       aria-label={ariaLabel}
+      aria-controls={ariaControls}
+      aria-haspopup={ariaHasPopup}
       style={style}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => {

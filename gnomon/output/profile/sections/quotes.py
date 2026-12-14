@@ -109,11 +109,11 @@ def _pool(value):
 
 def _empty(target, prompts):
     messages = {
-        "goto": "No go-to prompt this month — nothing you typed repeated 3+ times "
+        "goto": "No go-to prompt this month. Nothing you typed repeated 3+ times "
                  "across 2+ sessions.",
-        "crashout": "No crash-out this month — none of your {:,} prompts read as heated. "
+        "crashout": "No crash-out this month. None of your {:,} prompts read as heated. "
                     "It shows up once one does.",
-        "cuff": "No off-the-cuff line this month — none of your {:,} prompts made it "
+        "cuff": "No off-the-cuff line this month. None of your {:,} prompts made it "
                 "through the secrets/PII filter as a short, unfiltered ask.",
     }
     message = messages[target]
@@ -179,7 +179,7 @@ def render(ctx) -> str:
 
     if goto:
         goto_text, count, sessions = goto
-        goto_detail = "Your most-repeated prompt — {:,} times across {} sessions.".format(
+        goto_detail = "Your most-repeated prompt appeared {:,} times across {} sessions.".format(
             count, sessions)
     else:
         goto_text = None
@@ -202,7 +202,7 @@ def render(ctx) -> str:
         _quote_card(
             "Off the cuff?", "cuff", cryptics[0] if cryptics else None,
             cryptics, _empty("cuff", prompts),
-            "One of your more unfiltered asks — straight from the keyboard, unedited.",
+            "One of your unfiltered asks, straight from the keyboard.",
             quote_js),
     ]
 
@@ -227,7 +227,7 @@ def render(ctx) -> str:
         '<div class="quotes-column">'
         '<h3>In your own words</h3>'
         '<p class="quotes-hint">Verbatim from {}, filtered for secrets and PII. '
-        'The off-the-cuff line goes on the shared image — reroll until you like it.</p>'
+        'The off-the-cuff line goes on the shared image. Reroll to choose another.</p>'
         '{}'
         '</div>{}'.format(_source_phrase(ctx), "".join(cards), script)
     )

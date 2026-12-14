@@ -45,7 +45,7 @@ class TestPlanningSessionIdentity(unittest.TestCase):
                 event = next(e for e in _codex_events(path) if e.get("type") == "user")
                 self.assertIs(event["isSidechain"], expected)
 
-    def _opencode_json_events(self, session, *, planning_marker=False):
+    def _opencode_json_events(self, session, *, planning_marker=False, change_session=False):
         root = tempfile.mkdtemp(prefix="opencode-json-")
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         sid = session["id"]
@@ -72,6 +72,21 @@ class TestPlanningSessionIdentity(unittest.TestCase):
                         },
                     },
                 }, handle)
+        if change_session:
+            # Planning practice is scored over change sessions: two code writes.
+            with open(os.path.join(message_dir, "m2.json"), "w") as handle:
+                json.dump({"id": "m2", "role": "assistant",
+                           "time": {"created": 1782900002000}}, handle)
+            part_dir = os.path.join(root, "storage", "part", "m2")
+            os.makedirs(part_dir)
+            for n in range(2):
+                with open(os.path.join(part_dir, f"w{n}.json"), "w") as handle:
+                    json.dump({
+                        "id": f"w{n}", "type": "tool", "tool": "write",
+                        "time": {"start": 1782900003000 + n},
+                        "state": {"status": "completed", "input": {
+                            "filePath": f"/x/src/m{n}.py", "content": "x = 1\n"}},
+                    }, handle)
         with mock.patch("gnomon.sources.opencode.discovery.OPENCODE_DIR", root):
             return list(_opencode_events(session_path))
 
@@ -97,7 +112,7 @@ class TestPlanningSessionIdentity(unittest.TestCase):
             with self.subTest(planning_marker=planning_marker):
                 events = self._opencode_json_events(
                     {"id": f"legacy-{planning_marker}", "directory": "/x"},
-                    planning_marker=planning_marker,
+                    planning_marker=planning_marker, change_session=True,
                 )
                 acc = Accumulator()
                 acc.begin_file("opencode", "legacy-session.json")

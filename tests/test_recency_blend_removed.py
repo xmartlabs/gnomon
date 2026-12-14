@@ -68,17 +68,8 @@ _NO_CHURN = {"repos_seen": 0, "repos_with_commits": 0, "insertions": 0,
 _MONTH_ARGS = ["--since=2026-05-01", "--until=2026-05-31"]
 _OUTSIDE_THE_OLD_BUCKET = "2026-05-01T12:00:00Z"
 _INSIDE_THE_OLD_BUCKET = "2026-05-20T12:00:00Z"
-# Test runs authored on each of those two days -- `shell_test_runs` stays a published
-# Verification diagnostic (v18 moved its SCORED half to a per-session coverage fraction,
-# which this fixture never reaches -- no Edit/Write anywhere, so eligible_change_sessions
-# is 0 and coverage is N/A). review-Skill calls are added alongside them so Verification's
-# ONE remaining per-tool-call RATE term (review_skills) is genuinely scored on both sides of
-# the old bucket boundary: `tool_calls_total` is the sum of every call below, split the same
-# way, so the mixed-basis assertion stays non-vacuous -- a blend-primary reading would see
-# only the mid-month day. Both slices are kept well above the rate evidence floor
-# (REVIEW_SKILLS_PER_CALL_TARGET implies ~250 tool calls total), so the Verification axis is
-# genuinely scored -- a thinner corpus drops the axis entirely and the comparison becomes
-# 0 == 0.
+# Test runs and review-Skill calls remain diagnostics in the fixture; S8 scores
+# review coverage over eligible change sessions, not the per-call review rate.
 _TEST_RUNS_OUTSIDE = 140
 _TEST_RUNS_INSIDE = 60
 _REVIEW_CALLS_OUTSIDE = 40
@@ -184,16 +175,11 @@ class _RealRun(unittest.TestCase):
         self.assertGreater(_TEST_RUNS_INSIDE, 0)
         self.assertGreater(_REVIEW_CALLS_OUTSIDE, 0)
         self.assertGreater(_REVIEW_CALLS_INSIDE, 0)
-        # The Verification axis must actually be scored, or `review_skills` never reaches
-        # `signals` in either component and the mixed-basis comparison reads 0 == 0.
-        # `shell_test_runs` is a published diagnostic on the same axis (v18 dropped its
-        # scored rate term), checked here too so both signals stay reachable.
+        # S8: this fixture has no eligible change sessions; Verification may be absent.
         signals = {name: axis["signals"]
                    for pillar in self.stats["agentic"]["pillars"]
                    for name, axis in ((axis["name"], axis) for axis in pillar["axes"])}
-        self.assertIn("Verification", signals)
-        self.assertIn("shell_test_runs", signals["Verification"])
-        self.assertIn("review_skills", signals["Verification"])
+        self.assertNotIn("Verification", signals)
 
 
 class TestThePublishedScoreIsNoLongerBlended(_RealRun):
@@ -225,11 +211,14 @@ class TestThePublishedScoreIsNoLongerBlended(_RealRun):
         """`signals` is what mirdash renders under each axis. The blend copied them from
         `recent_30d`, so the payload described a 30-day slice while every count beside it
         described the calendar month."""
-        verification = next(axis for pillar in self.summary["profile"]["aq"]["pillars"]
-                            for axis in pillar["axes"] if axis["name"] == "Verification")
-        self.assertEqual(verification["signals"]["shell_test_runs"],
-                         self.stats["behavior"]["shell_test_runs"])
-        self.assertEqual(verification["signals"]["tool_calls"],
+        # S8 left this fixture without a scored Verification axis (no eligible change
+        # session), so the window is checked on Skill fluency, which counts the same
+        # review-skill calls on both sides of the old bucket boundary.
+        skill = next(axis for pillar in self.summary["profile"]["aq"]["pillars"]
+                     for axis in pillar["axes"] if axis["name"] == "Skill fluency")
+        self.assertEqual(skill["signals"]["skills_total"],
+                         _REVIEW_CALLS_OUTSIDE + _REVIEW_CALLS_INSIDE)
+        self.assertEqual(skill["signals"]["tool_calls"],
                          self.stats["volume"]["tool_calls_total"])
 
 
@@ -244,23 +233,19 @@ class TestToolsDiagnosticReadsOneWindow(_RealRun):
     per-tool-call rate and is still read straight off `stats['agentic']`, so it is exactly as
     exposed to the recency-blend bug this class pins."""
 
-    def _verification_signals(self):
-        return next(axis["signals"] for pillar in self.stats["agentic"]["pillars"]
-                    for axis in pillar["axes"] if axis["name"] == "Verification")
-
+    # S8: the per-call review rate is a --tools diagnostic only, and this fixture has no
+    # eligible change session, so Verification is not scored. The diagnostic must still
+    # count every review call of the scoring window over that window's tool calls.
     def test_counts_come_from_the_same_window_as_the_denominator(self):
-        self.assertEqual(
-            self.tools_record["counts"]["review_skills"],
-            self._verification_signals()["review_skills"],
-            "the --tools table counted review-skill calls over the trailing-30-day "
-            "recency bucket while dividing by the full scoring window's tool calls")
+        self.assertEqual(self.tools_record["counts"]["review_skills"],
+                         _REVIEW_CALLS_OUTSIDE + _REVIEW_CALLS_INSIDE)
 
     def test_the_denominator_is_the_scoring_window(self):
         self.assertEqual(self.tools_record["tool_calls"],
                          self.stats["volume"]["tool_calls_total"])
 
     def test_the_reported_rate_is_that_single_ratio(self):
-        expected = round(self._verification_signals()["review_skills"]
+        expected = round((_REVIEW_CALLS_OUTSIDE + _REVIEW_CALLS_INSIDE)
                          / self.stats["volume"]["tool_calls_total"], 6)
         self.assertEqual(self.tools_record["rates"]["review_skills"], expected)
 

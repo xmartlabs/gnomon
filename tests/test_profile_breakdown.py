@@ -25,7 +25,7 @@ def _aq(not_applicable=None):
             ("Tool command (MCP + CLI)", .67), ("Discipline", .44),
         ],
         "Craft": [
-            ("Verification", .73), ("Grounding", .62),
+            ("Verification", .73),
             ("Context Intelligence", .58), ("Compounding", .49),
         ],
         "Efficiency": [("Steering leverage", .40), ("Recovery", .91)],
@@ -50,11 +50,11 @@ class TestProfileBreakdown(unittest.TestCase):
         self.assertEqual(_axis_value({"normalized_score": .812}), "81")
         self.assertEqual(_axis_value({"normalized_score": 0}), "0")
 
-    def test_renders_four_pillars_and_all_twelve_axes_without_weights(self):
+    def test_renders_four_pillars_and_eleven_axes_without_weights(self):
         page = render(_context(_aq()))
         self.assertEqual(page.count('class="aq-pillar"'), 4)
-        self.assertEqual(page.count('class="aq-axis"'), 12)
-        self.assertEqual(page.count('class="gn-bar"'), 12)
+        self.assertEqual(page.count('class="aq-axis"'), 11)
+        self.assertEqual(page.count('class="gn-bar"'), 11)
         self.assertIn("Agentic Quotient · 4 pillars</h2>", page)
         self.assertNotIn("0–100 scale", page)
         self.assertIn("81", page)

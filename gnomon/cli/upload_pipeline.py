@@ -13,6 +13,7 @@ from gnomon.config import BASE
 from gnomon.scoring.versioning import SCORE_CONTRACT_ID
 from gnomon.upload.auth import (
     _capture_cli_token,
+    _request_cli_tokens,
     _wait_for_auth_tokens,
     _SHARE_AUTH_TIMEOUT,
     _WEB_AUTH_TIMEOUT,
@@ -79,6 +80,25 @@ _SUGGESTED_RETENTION_DAYS = 180
 
 _DEFAULT_SETTINGS_PATH = os.path.join(os.path.dirname(BASE), "settings.json")
 
+def _retention_offer_skip_reason(path):
+    """Return why the retention offer cannot prompt, or None when it might.
+
+    Cheap checks only (a tty probe and one small JSON read), so callers can run
+    them before the expensive history preflight. A malformed or unreadable
+    settings file returns None: the offer itself reports that case.
+    """
+    if not sys.stdin.isatty():
+        return "non-tty"
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = fh.read()
+        existing = json.loads(raw) if raw.strip() else {}
+    except (OSError, ValueError):
+        return None
+    if isinstance(existing, dict) and "cleanupPeriodDays" in existing:
+        return "already_set"
+    return None
+
 def offer_retention_config(settings_path=None):
     """Interactive-only offer to set `cleanupPeriodDays` in
     ~/.claude/settings.json (design decision F). Returns a dict describing
@@ -97,8 +117,9 @@ def offer_retention_config(settings_path=None):
     """
     path = settings_path or _DEFAULT_SETTINGS_PATH
 
-    if not sys.stdin.isatty():
-        return {"action": "skipped", "reason": "non-tty"}
+    skip_reason = _retention_offer_skip_reason(path)
+    if skip_reason:
+        return {"action": "skipped", "reason": skip_reason}
 
     existing = {}
     if os.path.isfile(path):
@@ -115,9 +136,6 @@ def offer_retention_config(settings_path=None):
                 f"{_SUGGESTED_RETENTION_DAYS} to that file."
             )
             return {"action": "declined", "reason": "malformed"}
-
-    if "cleanupPeriodDays" in existing:
-        return {"action": "skipped", "reason": "already_set"}
 
     print(
         "\n  We detected that you use Claude Code as an AI tool.\n"
@@ -181,8 +199,13 @@ def _maybe_offer_retention(dry_run, quiet, argv=None, default_window=None):
     """
     if dry_run or quiet:
         return
+    # The preflight reads every Claude transcript, which takes minutes on a large
+    # history; skip it when the offer would not prompt anyway.
+    if _retention_offer_skip_reason(_DEFAULT_SETTINGS_PATH):
+        return
     from gnomon.cli.local import _claude_history_preflight
 
+    print("  Checking your Claude Code history...", flush=True)
     if not _claude_history_preflight(argv or [], default_window=default_window):
         return
     offer_retention_config()
@@ -248,6 +271,8 @@ def _require_pipeline_inputs(mirdash_base, dashboard_url, mode, token_count):
     The keyword defaults exist so callers can pass ``dashboard_url`` instead of the
     legacy positional ``mirdash_base``; they are not optional inputs.
     """
+    from gnomon.cli.local import refuse_upload_in_window_only
+    refuse_upload_in_window_only()
     base = dashboard_url if dashboard_url is not None else mirdash_base
     if not base:
         raise ValueError("dashboard_url (or mirdash_base) is required")
@@ -257,19 +282,40 @@ def _require_pipeline_inputs(mirdash_base, dashboard_url, mode, token_count):
         raise ValueError("token_count is required")
     return base
 
+def _has_full_credentials(credentials):
+    """True when the team token, name and email are all set: no browser needed."""
+    return bool(credentials) and all(
+        credentials.get(key) for key in ("team_token", "name", "email")
+    )
+
+
+def _auth_url(base, port, token_count, credentials=None):
+    """The /cli-auth URL the browser sign-in opens.
+
+    A known team token (``gnomon --team-token`` without a name and email) goes
+    in the URL so the form opens prefilled and only the name and email are left
+    to type.
+    """
+    redirect_uri = f"http://127.0.0.1:{port}/callback"
+    auth_url = f"{base}/cli-auth?redirect_uri={urllib.parse.quote(redirect_uri, safe='')}"
+    if token_count > 1:
+        auth_url += f"&count={token_count}"
+    team_token = (credentials or {}).get("team_token")
+    if team_token:
+        auth_url += f"&team_token={urllib.parse.quote(team_token, safe='')}"
+    return auth_url
+
+
 def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forward=None,
               no_open=False, quiet=False, verbose=False, output_dir=None,
               window_months=_DEFAULT_WINDOW_MONTHS, *, dry_run=False,
-              brand="xl-ai-insights", dashboard_url=None):
+              brand="xl-ai-insights", dashboard_url=None, credentials=None):
     """Web progress mode: auth + progress in browser, minimal console output."""
 
     mirdash_base = _require_pipeline_inputs(mirdash_base, dashboard_url, mode, token_count)
 
     port = 8799
-    redirect_uri = f"http://127.0.0.1:{port}/callback"
-    auth_url = f"{mirdash_base}/cli-auth?redirect_uri={urllib.parse.quote(redirect_uri, safe='')}"
-    if token_count > 1:
-        auth_url += f"&count={token_count}"
+    auth_url = _auth_url(mirdash_base, port, token_count, credentials)
 
     try:
         server = ProgressServer(port=port, auth_url=auth_url, brand=brand)
@@ -466,33 +512,40 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
 def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_forward=None,
                   no_open=False, quiet=False, verbose=False, output_dir=None,
                   window_months=_DEFAULT_WINDOW_MONTHS, *, dry_run=False,
-                  brand="xl-ai-insights", dashboard_url=None):
-    """Console mode: original behavior with full terminal output."""
+                  brand="xl-ai-insights", dashboard_url=None, credentials=None):
+    """Console mode: original behavior with full terminal output.
+
+    With a team token, name and email in ``credentials`` it signs in without a
+    browser; a team token alone only prefills the browser form.
+    """
 
     mirdash_base = _require_pipeline_inputs(mirdash_base, dashboard_url, mode, token_count)
     brand_cfg = _brand_cfg(brand)
     port = 8799
-    redirect_uri = f"http://127.0.0.1:{port}/callback"
-    auth_url = f"{mirdash_base}/cli-auth?redirect_uri={urllib.parse.quote(redirect_uri, safe='')}"
-    if token_count > 1:
-        auth_url += f"&count={token_count}"
 
-    if not quiet:
-        print(f"\n  {brand_cfg['opening']}... (close the browser or wait {_SHARE_AUTH_TIMEOUT}s to skip)")
+    if _has_full_credentials(credentials):
+        tokens, history = _request_cli_tokens(mirdash_base, credentials, token_count)
+        if not tokens:
+            print("  Sign-in failed -- nothing was analysed or shared.")
+            sys.exit(1)
+    else:
+        auth_url = _auth_url(mirdash_base, port, token_count, credentials)
+        if not quiet:
+            print(f"\n  {brand_cfg['opening']}... (close the browser or wait {_SHARE_AUTH_TIMEOUT}s to skip)")
 
-    try:
-        opened = webbrowser.open(auth_url)
-    except Exception as exc:
-        print(f"  warning: could not open a browser for auth ({exc}) -- nothing was analysed or shared.")
-        sys.exit(0)
-    if not opened:
-        print("  warning: no browser available (headless/CI) -- nothing was analysed or shared.")
-        sys.exit(0)
+        try:
+            opened = webbrowser.open(auth_url)
+        except Exception as exc:
+            print(f"  warning: could not open a browser for auth ({exc}) -- nothing was analysed or shared.")
+            sys.exit(0)
+        if not opened:
+            print("  warning: no browser available (headless/CI) -- nothing was analysed or shared.")
+            sys.exit(0)
 
-    tokens, history = _capture_cli_token(port=port, timeout=_SHARE_AUTH_TIMEOUT, brand=brand)
-    if not tokens:
-        print("  Authentication cancelled or timed out -- nothing was analysed or shared.")
-        sys.exit(0)
+        tokens, history = _capture_cli_token(port=port, timeout=_SHARE_AUTH_TIMEOUT, brand=brand)
+        if not tokens:
+            print("  Authentication cancelled or timed out -- nothing was analysed or shared.")
+            sys.exit(0)
 
     paxel_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "paxel.py")
     paxel_src = os.path.normpath(paxel_src)

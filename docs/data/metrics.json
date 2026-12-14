@@ -1,5 +1,5 @@
 {
-  "contract": "19:19:19",
+  "contract": "21:21:21",
   "levels": [
     {
       "name": "Novice",
@@ -565,7 +565,7 @@
             ]
           },
           "counts": [
-            "Planning habit: the session's main thread entered or left plan mode, or used a planning skill or planning subagent (a name containing plan, brainstorm, spec, office-hours, autoplan, grill, ceo-review, eng-review, design-review, sdd-propose, sdd-design or sdd-tasks).",
+            "Planning habit: the session's main thread entered or left plan mode, or used a planning skill or planning subagent (a name containing plan, brainstorm, spec, office-hours, autoplan, grill, ceo-review, eng-review, design-review, sdd-propose, sdd-design, sdd-tasks or groom).",
             "Planned changes: before its first code edit, the session wrote a to-do list with 3 or more distinct steps, wrote a plan file of 8 or more lines, or used a planning skill.",
             "Plan files: .claude/plans/*.md, anything under .cursor/plans/, files in .context/ with plan in the name, and .md, .mdx or .txt files directly inside a plans/ folder.",
             "A plan from an earlier session counts when it was written in the same project folder. Each plan credits one change session."
@@ -593,35 +593,31 @@
           "base_weight": 35,
           "status": "scored",
           "requires": [],
-          "thesis": "Did anyone check the agent's work before it shipped? Verification counts the change sessions that ran a test and the times a review skill looked at the result.",
+          "thesis": "Verification measures the share of eligible change sessions with a test and the share reviewed after the first code write.",
           "why": "An agent writes plausible code faster than a person can read it. Without a test run or a review pass in the same session, defects reach the main branch just as fast. Teams that verify inside the session catch them while the context is still loaded.",
           "terms": [
             {
-              "name": "Tested change sessions",
+              "name": "Test coverage",
               "share": 0.5,
-              "definition": "Share of change sessions that also ran a test command.",
+              "definition": "Share of eligible change sessions verified after the first code write: a test run or a browser or simulator check counts as one session, a typecheck or lint alone as half.",
               "target_label": "full credit at 100%",
               "requires": [],
               "kind": "fraction",
               "unit": "percent"
             },
             {
-              "name": "Review skill use",
+              "name": "Review coverage",
               "share": 0.5,
-              "definition": "Review-type skills (code review, security review and similar) per tool call. Planning reviews don't count.",
-              "target_label": "full credit at 4 per 1,000 calls",
-              "constants": {
-                "REVIEW_SKILLS_PER_CALL_TARGET": 0.004
-              },
+              "definition": "Share of eligible change sessions with a review after the first code write: a review skill (called by the agent or typed as a slash command), review subagent, or gentle-ai review / Codex review / GitHub PR review lifecycle command.",
+              "target_label": "full credit at 100%",
               "requires": [
                 "skill_reads"
               ],
-              "kind": "target",
-              "target": 0.004,
-              "unit": "per_1000_calls"
+              "kind": "fraction",
+              "unit": "percent"
             }
           ],
-          "eligibility": "A change session wrote code and touched 2 or more files, changed 80 or more lines, or made 10 or more substantive calls. The test share needs at least 5 change sessions and timestamped tool events; otherwise it is left out rather than scored.",
+          "eligibility": "Eligible change sessions require code changes. Review coverage is measured only for sources with the skill_reads capability; per-call review rate is diagnostic only.",
           "code_ref": "gnomon/scoring/aq.py",
           "rubric": [
             {
@@ -657,105 +653,31 @@
           ],
           "improve": "Write the test command into your project instructions (CLAUDE.md, AGENTS.md) so the agent runs it unprompted. Install a review skill and call it before you merge.",
           "example": {
-            "story": "A month with 12 change sessions and 4,000 tool calls.",
+            "story": "A month with 12 eligible change sessions.",
             "inputs": [
               {
-                "term": "Tested change sessions",
-                "label": "9 of the 12 change sessions ran a passing test after their first code edit",
+                "term": "Test coverage",
+                "label": "9 of 12 eligible change sessions ran a test after the first code edit",
                 "value": 0.75
               },
               {
-                "term": "Review skill use",
-                "label": "12 review-skill uses in 4,000 tool calls, which is 3 per 1,000",
-                "value": 0.003
+                "term": "Review coverage",
+                "label": "9 of 12 eligible change sessions had a review after the first code write",
+                "value": 0.75
               }
             ]
           },
           "counts": [
-            "A test command that runs after the first code edit of the session and finishes without an error: pytest, unittest, tox, jest, vitest, playwright test, go test, cargo test, rspec, phpunit and other common runners.",
-            "Review skills: code-review, requesting-code-review, security-review, any skill named *-review or review-*, verify and judgment-day."
+            "A test command that runs after the first code edit of the session and finishes without an error: pytest, unittest, tox, jest, vitest, playwright test, go test, cargo test or nextest, rspec, phpunit and other common runners, also after a monorepo filter such as pnpm --filter web test. An e2e run counts too: a pnpm, npm, yarn or bun e2e script, cypress run, detox test or maestro test.",
+            "A browser or simulator check after the first code edit: a Chrome, Playwright, mobile or iOS simulator MCP tool that reads the result back, such as a screenshot (including the computer tool's screenshot action), a page snapshot, the console or network log, page text or a script evaluation, and that does not end in an error. Scraper and crawler servers do not count. It covers the session like a test run.",
+            "A successful typecheck or lint after the first code edit (tsc, a typecheck, lint or check script, eslint, biome, ruff check, mypy, pyright, cargo check or clippy, go vet, golangci-lint and similar) counts half a session when nothing else verified it. It shows the code compiles and follows its rules, not that it behaves.",
+            "Reviews after the first code write, including one that leads to more fixes: a review skill (code-review, requesting-code-review, security-review, any skill named *-review, *-reviews or review-*, verify and judgment-day), called by the agent or typed as a slash command, a review subagent (a subagent type with a word starting review, verif, refut or judge), or a review command (gentle-ai review start, capture-result, capture-validation, capture-correction-plan or acknowledge-approved; codex review; gh pr review; tribunal-engine run). Status, assess and mode commands do not count."
           ],
           "excluded": [
-            "A test run that fails, or one that ran before the first code edit of the session.",
+            "A test run or a check that fails, or one that ran before the first code edit of the session. Navigating or clicking in a browser without reading the result back, e2e setup scripts such as e2e:stack up, and cypress open. A runner named only in text, such as a commit message, an echo or a search, or asked only for its version or help (jest --version).",
+            "A review that runs before the first code write of the session, a review run from another session (it does not cover this one yet), and ready-for-review, which only lists PRs.",
             "Planning reviews: plan-eng-review, plan-ceo-review, eng-review, ceo-review, design-review and any skill whose name starts with plan.",
             "Sessions that only touch docs, configuration, lockfiles or tests; they are not change sessions."
-          ]
-        },
-        {
-          "id": "grounding",
-          "code_name": "Grounding",
-          "name": "Grounding",
-          "pillar": "craft",
-          "page": "metrics/craft/grounding.md",
-          "base_weight": 25,
-          "status": "scored",
-          "requires": [],
-          "thesis": "Does the agent look before it leaps? Grounding compares exploring and reasoning actions with doing actions.",
-          "why": "Edits made without reading the surrounding code are the main source of agent mistakes that look right and aren't. One explore or reasoning step for every action that changes something is a simple sign that the agent understood before it acted.",
-          "terms": [
-            {
-              "name": "Explore-to-do ratio",
-              "share": 1.0,
-              "definition": "Explore actions (reads, searches, thinking) divided by doing actions (edits, writes, commands). Planning dispatches don't count as doing.",
-              "target_label": "full credit at 1 to 1",
-              "requires": [],
-              "kind": "target",
-              "target": 1.0,
-              "unit": "ratio"
-            }
-          ],
-          "eligibility": "Measured for every source. Known limitation: in the corpora measured so far, almost everyone sits at or near full credit, so this axis separates people mainly below parity.",
-          "code_ref": "gnomon/scoring/aq.py",
-          "rubric": [
-            {
-              "level": "Novice",
-              "looks_like": "The agent edits far more than it reads.",
-              "next": "Ask the agent to read the files it will change before editing."
-            },
-            {
-              "level": "Apprentice",
-              "looks_like": "Some exploration, but edits usually come first.",
-              "next": "Start sessions by asking the agent to map the relevant code."
-            },
-            {
-              "level": "Adequate",
-              "looks_like": "Exploration happens, but well below one look per change.",
-              "next": "Encourage the agent to search for callers before changing a function."
-            },
-            {
-              "level": "Proficient",
-              "looks_like": "Most changes are preceded by reading and search.",
-              "next": "Let the agent reason through the approach before it edits."
-            },
-            {
-              "level": "Advanced",
-              "looks_like": "Exploration nearly matches action.",
-              "next": "Keep the habit on small changes too, not only on large ones."
-            },
-            {
-              "level": "Elite",
-              "looks_like": "At least one explore or reasoning step for every change.",
-              "next": ""
-            }
-          ],
-          "improve": "Give the agent a code map or index so exploring is cheap, and ask it to explain the current behaviour before it changes anything.",
-          "example": {
-            "story": "A month with 1,900 explore actions and 1,580 doing actions.",
-            "inputs": [
-              {
-                "term": "Explore-to-do ratio",
-                "label": "1,900 reads, searches and thinking blocks against 1,580 edits, commands and dispatches, a ratio of 1.2",
-                "value": 1.2
-              }
-            ]
-          },
-          "counts": [
-            "Explore: Read, Grep, Glob, NotebookRead, WebSearch, WebFetch and ToolSearch, MCP calls whose tool name reads (get, list, search, query, fetch and similar), and the model's thinking blocks.",
-            "Doing: Edit, Write, MultiEdit and NotebookEdit, shell commands, Skill calls, subagent dispatches, scheduling tools, and MCP calls that don't read."
-          ],
-          "excluded": [
-            "Plan mode, to-do and worktree tools, AskUserQuestion, and tools gnomon doesn't recognise. They sit on neither side.",
-            "Exploring more than you build earns nothing extra: any ratio above 1 to 1 scores 100."
           ]
         },
         {
@@ -1364,8 +1286,8 @@
           {
             "name": "Planning practice",
             "share": 0.25,
-            "definition": "Share of sessions that used plan mode or a planning skill. Its weight scales with how much of the month the source can measure.",
-            "target_label": "full credit at 30% of sessions",
+            "definition": "Share of planning-measured eligible change sessions with a qualified planning signal or an odd/tasks/*.md document written before the first code write. Sessions from sources that cannot measure planning are reported separately as planning_skill_unmeasured_sessions.",
+            "target_label": "full credit at 30% of measured change sessions",
             "requires": [
               "planning_signal"
             ]

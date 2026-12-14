@@ -728,7 +728,8 @@ class TestVerificationCoverageF7(unittest.TestCase):
         result_event["message"]["content"][0].pop("is_error")
         acc.observe(result_event, None, None)
         facts = _facts_for(acc, "claude", sid)
-        self.assertNotIn(("claude", sid, "tu-unknown"), acc._tool_result_is_error)
+        # Seen without a flag is recorded as None; a shell test still needs an explicit False.
+        self.assertIsNone(acc._tool_result_is_error[("claude", sid, "tu-unknown")])
         agg = aggregate_ordered([facts], acc._tool_result_is_error)
         self.assertEqual(agg["eligible"], 1)
         self.assertEqual(agg["test_covered"], 0)

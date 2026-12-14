@@ -20,6 +20,7 @@ loop, fed from the small info tuple `observe` returns for each genuine prompt.
 import math
 import os
 import re
+import shlex
 import statistics
 import time
 from collections import Counter, defaultdict
@@ -35,16 +36,20 @@ from gnomon.taxonomy import (
     FANOUT_BY_TRANSCRIPT_TOOLS, parse_workflow_agent_dispatch,
     classify_tool, classify_mcp_subcategory, CI_CONTEXT_SUBCATS,
     is_substantive_tool, classify_change_target, is_plan_file_target, SHELL_TOOLS,
-    bash_writes_file, bash_runs_tests, bash_runs_knowledge, _extract_clis,
+    bash_writes_file, bash_runs_tests, bash_runs_knowledge, classify_bash_tool, _extract_clis,
+    mcp_inspects_result, bash_runs_static_check,
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
     extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
 )
 from gnomon.sources.discovery import _AGENT_UNSUPPORTED_SOURCES
+from gnomon.sources.codex_exec_links import (
+    _commands as _shell_commands, _notification_tag, _strip_launch_prefix,
+)
 from gnomon.analysis.churn import git_churn
 from gnomon.analysis.metrics import (
     _error_rate_per_100, _error_recovery_ratio, _iteration_depth_stats,
     _fanout_median, _peak_hours, _preferred_days, _active_hours_and_longest_run,
-    _token_usage_block, _usage_int,
+    _token_usage_block, _usage_int, _is_review_skill_name,
 )
 from gnomon.scoring.aq import (
     compute_aq, CHURN_MIN, WINDOW, PLAN_MIN_LINES, PLAN_MIN_STEPS,
@@ -52,13 +57,69 @@ from gnomon.scoring.aq import (
 )
 from gnomon.scoring.inputs import build_monthly_scoring_stats
 from gnomon.output.summary import _build_monthly_noticed_stats
-from gnomon.analysis.quotes import _POLITE_RE
+from gnomon.analysis.quotes import _POLITE_RE, fun_words
 
 GAP_CAP_S = 600                   # cap idle gaps at 10 min when summing active time
 BURST_GAP_S = 1800                # a gap > 30 min ends a contiguous work "run"
 DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 _KNOWLEDGE_NATIVE_TOOLS = frozenset({"WebFetch", "WebSearch"})
+
+# Orca (#125). A coordinator dispatches a worker with `orca orchestration worker-start`,
+# whose JSON result names the dispatch; the worker's first prompt carries the same id.
+# The call must start a command (the line, or after `;`, `&`, `|` or `(`), so a command that
+# only prints or greps the words is no dispatch.
+_ORCA_WORKER_START_RE = re.compile(
+    r"(?:^|[;&|(])\s*orca\s+orchestration\s+worker-start\b", re.MULTILINE)
+_ORCA_DISPATCH_RESULT_RE = re.compile(r'"dispatchId"\s*:\s*"(ctx_[0-9a-f]+)"')
+_ORCA_WORKER_PROMPT_RE = re.compile(r"--dispatch-id[= ]+(ctx_[0-9a-f]+)")
+
+
+def _tool_result_text(content):
+    """A tool_result's text: a plain string, or its text blocks joined."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(block.get("text", "") for block in content
+                         if isinstance(block, dict) and isinstance(block.get("text"), str))
+    return ""
+
+
+def _shell_skill_reads(command):
+    """Yield skill names only from visible file-reading shell commands."""
+    # `&` next to `>` belongs to a redirect (`&>`, `2>&1`), not a command separator.
+    for segment in re.split(r"[\n;|]+|&&|(?<![>&])&(?![>&])", command or ""):
+        # Skip only stdout redirects (`>`, `>>`, `1>`, `&>`); `2>/dev/null` keeps the read visible.
+        if re.search(r"(?<![\d>])>|(?<!\d)1>", segment):
+            continue
+        try:
+            words = shlex.split(segment, comments=True)
+        except ValueError:
+            continue
+        if not words or os.path.basename(words[0]) not in {"cat", "sed", "head", "tail", "less", "bat"}:
+            continue
+        if words[0].endswith("sed") and (len(words) < 2 or words[1] != "-n"):
+            continue
+        for word in words[1:]:
+            match = _SKILL_MD_RX.search(word.replace("\\", "/"))
+            if match:
+                yield match.group(1)
+
+
+def _drop_linked_child_buckets(ordered, src_name):
+    """Drop buckets that hold only linked codex exec worker work from the Codex slice.
+
+    Linked workers fold into their Claude parent's bucket. The Claude partition adopts
+    that work (`Accumulator.adopt_linked_worker_facts`), so the Codex slice must not
+    count it a second time."""
+    if src_name != "codex":
+        return ordered
+    return {
+        key: facts for key, facts in ordered.items()
+        if not (facts and all(fact.get("_linked_codex_exec_child") for fact in facts))
+    }
+
+
 # Keep native web tools out of Context Intelligence while recalibrating the metric.
 # They remain counted as explore/native tool activity; this only controls whether
 # they can arm a later write session as context-grounded.
@@ -92,11 +153,6 @@ def _zero_tok():
     return {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0}
 
 
-def _notification_tag(text, tag):
-    match = re.search(rf"<{re.escape(tag)}>(.*?)</{re.escape(tag)}>", text or "", re.DOTALL)
-    return match.group(1).strip() if match else None
-
-
 def _normalize_bash_command(raw):
     """Coerce a Bash tool's `command` input to the shell-string shape every regex-based
     classifier here (`bash_runs_tests`, `bash_runs_knowledge`, `bash_writes_file`,
@@ -123,7 +179,17 @@ class Accumulator:
     then one of to_corpus_stats() / to_source_stats() to shape the result.
     """
 
-    def __init__(self):
+    def __init__(self, codex_exec_links=None, partition_source=None):
+        # A per-source partition hands a linked codex exec worker's routing link to the
+        # Claude partition, where its parent's spawn lives (see record_routing_link).
+        self.partition_source = partition_source
+        self.codex_exec_links = codex_exec_links
+        self._linked_codex_exec_children = set(
+            codex_exec_links.children if codex_exec_links is not None else ())
+        # Sessions that are not the developer's own: linked workers (counted in their
+        # parent) and orphan workers of an unknown parent (S7b, volume only).
+        self._orphan_codex_exec = set(getattr(codex_exec_links, "orphans", ()) or ())
+        self._worker_sessions = self._linked_codex_exec_children | self._orphan_codex_exec
         self.files_parsed = 0
         self.lines_total = 0
         self.lines_bad = 0
@@ -184,6 +250,9 @@ class Accumulator:
         #   time; resolved once by _flush_pending_skills().
         self._skill_span_claimed = set()
         self._skill_span_pending = {}
+        # Last attributionSkill seen on a tool fact, per ordered-fact session, so a typed
+        # review skill counts once, where its attributed span starts (see the review flag).
+        self._review_attribution = {}
         self._skill_flush_done = False
         self.subagent_counter = Counter()
         self.agents_per_session = defaultdict(int)
@@ -229,7 +298,17 @@ class Accumulator:
         # by the same event-level predicate.
         self.planning_skill_sessions = set()
         self.planning_skill_eligible_sessions = set()
-        self.planning_skill_unmeasured_sessions = set()
+        # Orca (#125): a coordinator that plans and then dispatches a worker planned that
+        # worker's change. Kept here: each planning key's earliest signal, each dispatch
+        # (id -> coordinator key, dispatch order) read from a `worker-start` result, and
+        # each worker's dispatch id read from its first prompt. Resolved in
+        # _orca_planned_workers, once every file has been observed.
+        self.planning_signal_first_order = {}
+        self.orca_dispatches = {}
+        self.orca_dispatched_workers = {}
+        self._orca_worker_start_calls = set()
+        self._orca_prompted_sessions = set()
+        self._cur_event_order = None
         self.session_ordered_tools = defaultdict(list)
         self.month_session_ordered_tools = defaultdict(lambda: defaultdict(list))
         self.ordered_facts_complete = True
@@ -266,6 +345,7 @@ class Accumulator:
         self.month_recovered_errors = Counter()
         self.month_edits_per_file = defaultdict(list)
         self.month_polite = Counter()
+        self.month_words = defaultdict(Counter)
         self.month_questions = Counter()
         self.month_delegate = Counter()
         self.month_planning_dispatch_calls = Counter()
@@ -276,6 +356,7 @@ class Accumulator:
         self.month_hour_hist = defaultdict(Counter)
         self.month_weekday_hist = defaultdict(Counter)
         self.month_tool_counter = defaultdict(Counter)
+        self.month_cat_counter = defaultdict(Counter)
         self.month_session_ts = defaultdict(lambda: defaultdict(list))
         self.month_skill_counter = defaultdict(Counter)
         self.month_subagent_counter = defaultdict(Counter)
@@ -288,7 +369,6 @@ class Accumulator:
         self.month_plan_sessions = defaultdict(set)   # "YYYY-MM" -> {sessionId with planning}
         self.month_planning_skill_sessions = defaultdict(set)
         self.month_planning_skill_eligible_sessions = defaultdict(set)
-        self.month_planning_skill_unmeasured_sessions = defaultdict(set)
         self.month_api_errors = Counter()
 
         self.model_tokens = defaultdict(_zero_tok)
@@ -403,7 +483,8 @@ class Accumulator:
         gc_until = _gc_until_dt.strftime("%Y-%m-%d")
         return (git_churn(self._git_cwds(), gc_since, gc_until), gc_since, gc_until)
 
-    def _record_skill(self, name, sid, mkey, planning_event_eligible=False, per_turn=False):
+    def _record_skill(self, name, sid, mkey, planning_event_eligible=False, per_turn=False,
+                      count=True):
         """Record one skill signal.
 
         `per_turn=True` (the `attributionSkill` per-turn site ONLY) defers the
@@ -417,13 +498,14 @@ class Accumulator:
         Dedup gates ONLY the two counter increments below. _mark_plan_session,
         _record_planning_skill_signal and _pending_knowledge_grounding stay
         unconditional and immediate so Planning/Context-Intelligence are not
-        perturbed by this change (design decision C)."""
+        perturbed by this change (design decision C). `count=False` (a repeat read of a
+        skill already claimed in this session) keeps those signals and skips the counters."""
         if not name:
             return
         key = (sid or self._cur_fp, name)
         if per_turn:
             self._skill_span_pending.setdefault(key, mkey)
-        else:
+        elif count:
             self.skill_counter[name] += 1
             if mkey:
                 self.month_skill_counter[mkey][name] += 1
@@ -513,10 +595,10 @@ class Accumulator:
         if ev.get("attributionSkill") and cls._is_plan_skill(ev["attributionSkill"]):
             return True
         if name == "Bash":
+            # Same visible-read filter as skill counting: git diff, grep, or a redirect
+            # that only touches a SKILL.md path is not a planning skill being read.
             cmd = _normalize_bash_command(inp.get("command"))
-            for m in _SKILL_MD_RX.finditer(cmd):
-                if cls._is_plan_skill(m.group(1)):
-                    return True
+            return any(cls._is_plan_skill(skill) for skill in _shell_skill_reads(cmd))
         return False
 
     def _is_knowledge_skill(self, name):
@@ -544,8 +626,54 @@ class Accumulator:
             return
         key = (self._cur_src, sid)
         self.planning_skill_sessions.add(key)
+        order = self._cur_event_order
+        if order is not None and order < self.planning_signal_first_order.get(key, float("inf")):
+            self.planning_signal_first_order[key] = order
         if mkey and key in self.month_planning_skill_eligible_sessions[mkey]:
             self.month_planning_skill_sessions[mkey].add(key)
+
+    def _record_orca_dispatch(self, sid, tool_use_id, content):
+        """Read the dispatch id from a `worker-start` call's result. Only that result marks
+        the dispatch: the same id comes back later in `worker_done` messages."""
+        if (self._cur_src, sid, tool_use_id) not in self._orca_worker_start_calls:
+            return
+        order = self._cur_event_order
+        if order is None:
+            return
+        # One call can start several workers, so every id in the result is a dispatch.
+        for match in _ORCA_DISPATCH_RESULT_RE.finditer(_tool_result_text(content)):
+            dispatch_id = match.group(1)
+            known = self.orca_dispatches.get(dispatch_id)
+            if known is None or order < known[1]:
+                self.orca_dispatches[dispatch_id] = ((self._cur_src, sid), order)
+
+    def _orca_planned_workers(self):
+        """Worker sessions whose coordinator showed a planning signal before dispatching them."""
+        planned = set()
+        for worker, dispatch_id in self.orca_dispatched_workers.items():
+            dispatch = self.orca_dispatches.get(dispatch_id)
+            if dispatch is None:
+                continue
+            coordinator, dispatched_at = dispatch
+            planned_at = self.planning_signal_first_order.get(coordinator)
+            if planned_at is not None and planned_at <= dispatched_at:
+                planned.add(worker)
+        return planned
+
+    def _planning_practice_keys(self):
+        """The keys aggregate_ordered credits with planning practice: sessions with their own
+        planning signal plus Orca workers their coordinator planned for."""
+        return self.planning_skill_sessions | self._orca_planned_workers()
+
+    def _month_planning_practice_keys(self):
+        """Per month, as _planning_practice_keys. A worker joins a month only where its
+        session is eligible, as _record_planning_skill_signal does for its own signal."""
+        workers = self._orca_planned_workers()
+        months = set(self.month_planning_skill_sessions) | set(
+            self.month_planning_skill_eligible_sessions)
+        return {month: (self.month_planning_skill_sessions.get(month, set())
+                        | (workers & self.month_planning_skill_eligible_sessions.get(month, set())))
+                for month in months}
 
     def _counted_plan_sessions(self):
         """Plan sessions restricted to the same universe as total_sessions, so the
@@ -560,9 +688,6 @@ class Accumulator:
         # No real timestamps at all — fall back to session_files (synth-only / undated).
         self._plan_sessions_degraded = True
         return min(len(self.plan_sessions), len(self.session_files))
-
-    def _counted_planning_skill_sessions(self):
-        return len(self.planning_skill_sessions & self.planning_skill_eligible_sessions)
 
     @staticmethod
     def _planning_skill_fields(numerator, denominator, unmeasured):
@@ -583,13 +708,6 @@ class Accumulator:
                 round(denominator / (denominator + unmeasured), 6)
                 if state in {"measured", "partial"} else None),
         }
-
-    def _counted_planning_skill_unmeasured_sessions(self, month=None):
-        unresolved = (self.month_planning_skill_unmeasured_sessions.get(month, set())
-                      if month else self.planning_skill_unmeasured_sessions)
-        eligible = (self.month_planning_skill_eligible_sessions.get(month, set())
-                    if month else self.planning_skill_eligible_sessions)
-        return len(unresolved - eligible)
 
     # ---- Context Intelligence (behavioral grounding) helper ----------------
     def _consume_knowledge_grounding(self, sid, mkey):
@@ -629,6 +747,26 @@ class Accumulator:
             "agent_id": None, "status": None, "resolved_model": None,
             "substantive_calls": 0, "writes": 0, "ambiguous": False,
         })
+
+    def _record_linked_codex_dispatch(self, sid, mkey, tool_use_id, model, dt, ordinal):
+        """Count a linked codex_exec Bash call like one general-purpose Agent.
+
+        The delegate category itself (cat_counter / month_delegate) is assigned where
+        every tool call is categorized, so it is counted exactly once."""
+        st = "general-purpose"
+        self.subagent_counter[st] += 1
+        self.agents_per_session[sid] += 1
+        self.session_subagent_types[sid].add(st)
+        for child, pair in self.codex_exec_links.children.items():
+            if pair == (sid, tool_use_id):
+                self.codex_spawn_events[sid].append({
+                    "order": (dt.timestamp(), ordinal) if dt is not None else None,
+                    "model": model, "identity": child, "turn_id": None,
+                })
+        if mkey:
+            self.month_subagent_counter[mkey][st] += 1
+            self.month_fanouts[mkey][sid] += 1
+            self.month_session_subagent_types[mkey][sid].add(st)
 
     def _record_claude_agent_result(self, ev, block, sid):
         result = ev.get("toolUseResult")
@@ -681,6 +819,42 @@ class Accumulator:
             attempt["ambiguous"] = True
         attempt["agent_id"] = attempt["agent_id"] or agent_id
         attempt["status"] = status or attempt["status"]
+
+    def adopt_linked_worker_facts(self, worker_partition):
+        """Give this Claude source partition the work its linked codex exec workers did.
+
+        A linked worker's ordered facts fold into its parent's ("claude", parent) bucket,
+        but in a per-source run they are observed by the Codex partition, whose slice
+        drops those buckets. Without this hand-over neither slice would see the work.
+        The worker's tool results come along so the parent bucket resolves test outcomes
+        exactly as the corpus does. Planning signals do not: a worker is a child session
+        and `_record_planning_skill_signal` never credits a child's planning marker."""
+        for key, facts in worker_partition.session_ordered_tools.items():
+            if key[0] == "claude":
+                self.session_ordered_tools[key].extend(facts)
+                # Only an adopted untimed fact (order inf, see the ordered-fact literal)
+                # makes this slice incomplete; other Codex sessions stay in theirs.
+                if any(fact.get("order") == float("inf") for fact in facts):
+                    self.ordered_facts_complete = False
+        for month, ordered in worker_partition.month_session_ordered_tools.items():
+            for key, facts in ordered.items():
+                if key[0] == "claude":
+                    self.month_session_ordered_tools[month][key].extend(facts)
+        for result_key, is_error in worker_partition._tool_result_is_error.items():
+            if (result_key[0] == "codex"
+                    and result_key[1] in self._linked_codex_exec_children):
+                # Same rule as observe(): an error result is sticky, so a later success
+                # for a reused tool id never hides it.
+                if is_error is None:
+                    self._tool_result_is_error.setdefault(result_key, None)
+                elif self._tool_result_is_error.get(result_key) is not True:
+                    self._tool_result_is_error[result_key] = is_error
+
+    def record_routing_link(self, ev, dt):
+        """Store one delegated-child routing link for the snapshot join."""
+        link = dict(ev.get("routing") or {})
+        link["_order"] = (dt.timestamp(), ev.get("__ordinal__", 0)) if dt else None
+        self.routing_links.append(link)
 
     def _routing_snapshot(self, src_name=None):
         supported = ({src_name} if src_name else set(self.source_sessions)) & {"claude", "codex"}
@@ -854,6 +1028,7 @@ class Accumulator:
         if not admitted:                                      # honor the active window
             return None
         mkey = dt.strftime("%Y-%m") if dt is not None else None
+        self._cur_event_order = dt.timestamp() if dt is not None else None
 
         # Workflow fan-out fix (contract 15:15:15): this event survived the window
         # filter above, so if the CURRENT file is a dispatched Workflow agent
@@ -892,11 +1067,6 @@ class Accumulator:
             self.planning_skill_eligible_sessions.add(_planning_key)
             if mkey:
                 self.month_planning_skill_eligible_sessions[mkey].add(_planning_key)
-        elif _planning_candidate and (
-                not _scope_measured or not _identity_valid):
-            self.planning_skill_unmeasured_sessions.add(_planning_key)
-            if mkey:
-                self.month_planning_skill_unmeasured_sessions[mkey].add(_planning_key)
         # ``__synth_ts__`` marks timestamp provenance, not a fabricated event.
         # Cursor may therefore credit a root admitted by an earlier real event,
         # but it can never create denominator eligibility by itself.
@@ -929,10 +1099,11 @@ class Accumulator:
             self.date_set.add(dt.date().isoformat())
             self.month_dates[mkey].add(dt.date().isoformat())
             if sid:
-                if not _synth_ts:
+                if not _synth_ts and sid not in self._worker_sessions:
                     self.session_ts[sid].append(dt.timestamp())
                     self.month_session_ts[mkey][sid].append(dt.timestamp())
-                self.month_sessions[mkey].add(sid)
+                if sid not in self._worker_sessions:
+                    self.month_sessions[mkey].add(sid)
         if sid:
             self.session_files[sid].add(self._cur_fp)
             self.source_sessions[self._cur_src].add(sid)
@@ -953,10 +1124,25 @@ class Accumulator:
                 child["models"].add(child_model)
 
         if etype == "routing_link":
-            link = dict(ev.get("routing") or {})
-            link["_order"] = (dt.timestamp(), ev.get("__ordinal__", 0)) if dt else None
-            self.routing_links.append(link)
+            child = (ev.get("routing") or {}).get("child_session")
+            if not (self.partition_source == "codex"
+                    and child in self._linked_codex_exec_children):
+                self.record_routing_link(ev, dt)
             return None
+
+        # A linked parent Bash call is a dispatch at observation time. The
+        # pre-scan makes this decision available to every corpus/source partition.
+        linked_calls = (self.codex_exec_links.linked_calls
+                        if self.codex_exec_links is not None else ())
+        if (self._cur_src == "claude" and msg and msg.get("role") == "assistant"
+                and sid and isinstance(msg.get("content"), list)):
+            for block in msg["content"]:
+                if (isinstance(block, dict) and block.get("type") == "tool_use"
+                        and block.get("name") == "Bash"
+                        and (sid, block.get("id")) in linked_calls):
+                    self._record_linked_codex_dispatch(
+                        sid, mkey, block.get("id"), msg.get("model"), dt,
+                        ev.get("__ordinal__", 0))
 
         # ---- API error / retry events (system + assistant) ----------
         if ev.get("isApiErrorMessage") or ev.get("apiErrorStatus"):
@@ -984,10 +1170,25 @@ class Accumulator:
                              if isinstance(b, dict) and b.get("type") == "text"]
                     if parts:
                         text = "\n".join(parts)
+                if (text is not None and sid
+                        and (self._cur_src, sid) not in self._orca_prompted_sessions):
+                    # An Orca worker's FIRST prompt names the dispatch that started it; the
+                    # same words pasted into a later prompt link nothing.
+                    self._orca_prompted_sessions.add((self._cur_src, sid))
+                    _dispatch = _ORCA_WORKER_PROMPT_RE.search(text)
+                    if _dispatch:
+                        self.orca_dispatched_workers[(self._cur_src, sid)] = _dispatch.group(1)
                 if text is not None:
                     is_command = ("<command-name>" in text or
                                   text.lstrip().startswith("<local-command"))
                     cleaned = strip_injections(text)
+                    # Only a typed slash command ends an attributed review span, so typing
+                    # the review again starts a new one. A plain reply ("apply the fixes"),
+                    # a task notification or a system reminder arrives mid-review and does
+                    # not. Keyed by this row's own session, never a linked parent: the
+                    # prompt Claude hands a codex exec worker must not end the parent's span.
+                    if "<command-name>" in text:
+                        self._review_attribution.pop((self._cur_src, sid), None)
                     if is_command and not cleaned:
                         self.command_invocations += 1
                         # A bare slash command IS a human instruction -- it just carries no
@@ -1009,6 +1210,8 @@ class Accumulator:
                             self.polite_prompts += 1
                             if mkey:
                                 self.month_polite[mkey] += 1
+                        if mkey:
+                            self.month_words[mkey].update(fun_words(cleaned))
                         if is_command:
                             self.command_invocations += 1
                         # Narrative quote candidates (opening/longest/cryptic/crash-out)
@@ -1023,14 +1226,22 @@ class Accumulator:
                     if isinstance(b, dict) and b.get("type") == "tool_result":
                         self._record_claude_agent_result(ev, b, sid)
                         _tuid = b.get("tool_use_id")
+                        self._record_orca_dispatch(sid, _tuid, b.get("content"))
                         _is_error = b.get("is_error")
-                        if _tuid and isinstance(_is_error, bool):
+                        # Claude's MCP results omit is_error on success: record a seen result
+                        # without the flag as None, so a check can tell seen from absent.
+                        # Elsewhere a missing flag means the outcome was not read (Codex
+                        # sets it only when the output parses with a boolean `success`).
+                        if _tuid and (isinstance(_is_error, bool)
+                                      or (_is_error is None and self._cur_src == "claude")):
                             # F7: errors are sticky if a tool_use_id somehow
                             # repeats within the same source/session; the map
                             # remains corpus-lifetime so derive runs after all
                             # files have been observed.
                             _result_key = (self._cur_src, sid, _tuid)
-                            if self._tool_result_is_error.get(_result_key) is not True:
+                            if _is_error is None:
+                                self._tool_result_is_error.setdefault(_result_key, None)
+                            elif self._tool_result_is_error.get(_result_key) is not True:
                                 self._tool_result_is_error[_result_key] = _is_error
                         if b.get("is_error"):
                             self.tool_errors += 1
@@ -1108,6 +1319,9 @@ class Accumulator:
                         _bash_cmd = (_normalize_bash_command(inp.get("command"))
                                     if name in SHELL_TOOLS else "")
                         self.tool_use_total += 1
+                        if (sid and b.get("id") and _bash_cmd
+                                and _ORCA_WORKER_START_RE.search(_bash_cmd)):
+                            self._orca_worker_start_calls.add((self._cur_src, sid, b.get("id")))
                         # Identity is an EVENT fact, so it is read here rather than derived
                         # from the session: a parent transcript and its subagent turns share
                         # one sessionId (see _cursor_jsonl_meta / the claude sidechain files),
@@ -1116,7 +1330,13 @@ class Accumulator:
                         if _sidechain_call:
                             self.sidechain_tool_use_total += 1
                         self.tool_counter[name] += 1
-                        _cat = classify_tool(name)
+                        _cat = (classify_bash_tool(name, _bash_cmd)
+                                if name == "Bash" else classify_tool(name))
+                        # A Bash call the pre-scan linked to a codex_exec child is a
+                        # dispatch, not execution: categorize it once, as delegate.
+                        if (self._cur_src == "claude" and self.codex_exec_links is not None
+                                and (sid, b.get("id")) in self.codex_exec_links.linked_calls):
+                            _cat = "delegate"
                         # A dispatch on a source that cannot label sidechain means subagent
                         # calls are about to be counted as top-level. Recorded here (on the
                         # dispatch, where it is observable) so `sidechain_label_state` reflects
@@ -1148,9 +1368,25 @@ class Accumulator:
                                     (x.get("content") or x.get("step") or "")
                                     if isinstance(x, dict) else x for x in _items
                                 ]
-                            _fact_sid = (self._cur_src, sid)
+                            _parent = (self.codex_exec_links.children.get(sid)
+                                       if self.codex_exec_links is not None else None)
+                            _fact_sid = (("claude", _parent[0]) if _parent else (self._cur_src, sid))
+                            # A review skill the developer TYPES (`/code-review`) makes no
+                            # Skill call: Claude Code tags the turns it drives with
+                            # attributionSkill. It counts as one review where that span starts,
+                            # like a Skill call would. Later facts in the span are not a second
+                            # review, so a typed review that starts before any code does not
+                            # cover the code its own turns write. An unattributed fact inside
+                            # the span (a turn the skill does not tag) leaves it open.
+                            _attr = ev.get("attributionSkill")
+                            _attr_review_start = bool(
+                                _is_review_skill_name(_attr)
+                                and self._review_attribution.get(_fact_sid) != _attr)
+                            if _attr:
+                                self._review_attribution[_fact_sid] = _attr
                             _ordered_fact = {
-                                "name": name, "target": _target, "items": _items,
+                                "name": name, "category": _cat,
+                                "target": _target, "items": _items,
                                 "cwd": cwd,
                                 "order": dt.timestamp() if dt is not None else float("inf"),
                                 "ordinal": ev.get(
@@ -1177,6 +1413,8 @@ class Accumulator:
                                     _file_class != "other"
                                     and is_plan_file_target(_classify_target)),
                                 "plan_skill": self._fact_plan_skill(name, inp, ev),
+                                "review": (_is_review_call(name, inp, _bash_cmd)
+                                           or _attr_review_start),
                                 # v17 — per-session Verification COVERAGE numerator: mark a
                                 # Bash fact that ran a shell test (bash_runs_tests), so
                                 # derive_session_ordered_facts/aggregate_ordered can count the
@@ -1185,6 +1423,13 @@ class Accumulator:
                                 "runs_tests": bool(
                                     name == "Bash"
                                     and bash_runs_tests(_bash_cmd)),
+                                # A browser or simulator tool that read the result back.
+                                "browser_check": mcp_inspects_result(name, inp),
+                                # A typecheck or lint run (half credit when it is the
+                                # session's only verification).
+                                "static_check": bool(
+                                    name == "Bash"
+                                    and bash_runs_static_check(_bash_cmd)),
                                 # F7 — needed to resolve this fact's actual
                                 # tool_result (success/error/absent) at derive
                                 # time; see self._tool_result_is_error. Carry
@@ -1192,18 +1437,31 @@ class Accumulator:
                                 # are not corpus-global (Codex call_ids may be
                                 # reused across sessions).
                                 "tool_use_id": b.get("id"),
-                                "_session_key": _fact_sid,
+                                # `_session_key` is the session that made the
+                                # call; tool-result lookups need it. The group
+                                # key is the bucket the fact is scored in: a
+                                # linked codex exec worker's facts fold into
+                                # ("claude", parent), so planning and review
+                                # credit match the parent change session. Both
+                                # keys are equal for every other session.
+                                "_session_key": (self._cur_src, sid),
+                                "_session_group_key": _fact_sid,
+                                "_linked_codex_exec_child": bool(_parent),
                             }
-                            self.session_ordered_tools[_fact_sid].append(_ordered_fact)
-                            if dt is None:
-                                self.ordered_facts_complete = False
-                            if mkey:
-                                self.month_session_ordered_tools[mkey][_fact_sid].append(_ordered_fact)
+                            # Orphan workers keep their tool volume but add no ordered
+                            # facts: they are not a session of the developer (S7b).
+                            if _parent or sid not in self._orphan_codex_exec:
+                                self.session_ordered_tools[_fact_sid].append(_ordered_fact)
+                                if dt is None:
+                                    self.ordered_facts_complete = False
+                                if mkey:
+                                    self.month_session_ordered_tools[mkey][_fact_sid].append(_ordered_fact)
                         if mkey:
                             self.month_tools[mkey] += 1
                             if _sidechain_call:
                                 self.month_sidechain_tools[mkey] += 1
                             self.month_tool_counter[mkey][name] += 1
+                            self.month_cat_counter[mkey][_cat] += 1
                             if _cat == "delegate":
                                 self.month_delegate[mkey] += 1
                         self.cat_counter[_cat] += 1
@@ -1457,10 +1715,11 @@ class Accumulator:
                             if self._cur_src != "claude":
                                 # Claude invokes skills via the Skill tool (counted
                                 # above); other CLIs read SKILL.md through the shell
-                                for _sm in _SKILL_MD_RX.finditer(cmd):
+                                for _skill_name in dict.fromkeys(_shell_skill_reads(cmd)):
+                                    _skill_key = (sid or self._cur_fp, _skill_name)
                                     self._record_skill(
-                                        _sm.group(1), sid, mkey,
-                                        planning_event_eligible)
+                                        _skill_name, sid, mkey, planning_event_eligible,
+                                        count=_skill_key not in self._skill_span_claimed)
                             if bash_writes_file(cmd):
                                 self.bash_write_calls += 1
                                 _bash_nl = cmd.count("\n")
@@ -1500,7 +1759,8 @@ class Accumulator:
         # C4: aggregate_ordered applies cross-session consume-once plan credit
         # across the WHOLE corpus (not per-session derive_ordered_behavior).
         _agg = aggregate_ordered(
-            self.session_ordered_tools.values(), self._tool_result_is_error)
+            self.session_ordered_tools.values(), self._tool_result_is_error,
+            self._planning_practice_keys())
         _eligible = _agg["eligible"]
         _planned = _agg["planned"]
         _evidence = _agg["evidence"]
@@ -1516,7 +1776,8 @@ class Accumulator:
             1 for sid in _orchestratable_sids
             if self.agents_per_session.get(sid, 0) > 0)
         _routing_pairs, _routing_state = self._routing_snapshot()
-        total_sessions = len(self.session_ts) or len(self.session_files)
+        total_sessions = (len(set(self.session_ts) - self._worker_sessions)
+                          or len(set(self.session_files) - self._worker_sessions))
         # Active time = sum of consecutive inter-event gaps, each capped at GAP_CAP_S,
         # so resumed-session reuse and overnight idle don't inflate engaged time.
         durations_min = []
@@ -1558,11 +1819,8 @@ class Accumulator:
         # rather than after the mechanism, which is why reasoning that consults no file
         # still belongs in the numerator.
         #
-        # Known consequence, measured across five corpora in issue #72: reasoning blocks are
-        # 59-81% of this numerator in practice, so the term is dominated by a signal that no
-        # source other than Claude emits. Sources without per-turn thinking blocks are scored
-        # on `cat_counter["explore"]` alone and are NOT renormalized -- see the saturation
-        # note beside `grounding` in scoring/aq.py for why that is currently tolerated.
+        # Known consequence: both Claude and Codex emit thinking blocks, so this ratio is
+        # model-output-dependent and is published descriptively alongside its no-thinking form.
         explore = self.cat_counter.get("explore", 0) + self.thinking_blocks
         produce = self.cat_counter.get("produce", 0)
         execute = self.cat_counter.get("execute", 0)
@@ -1579,6 +1837,8 @@ class Accumulator:
         # nothing to compare its exploring against.
         doing = _adjusted_doing(produce + execute + delegate, self.planning_dispatch_calls)
         planning_ratio = (explore / doing) if doing else 0
+        planning_ratio_without_thinking = (
+            self.cat_counter.get("explore", 0) / doing if doing else 0)
 
         tool_diversity = len(self.tool_counter)
         tot = sum(self.tool_counter.values()) or 1
@@ -1660,7 +1920,7 @@ class Accumulator:
             "scope": "Sources: " + (", ".join(sorted(self.source_files)) or "none"),
             "generated_local_only": True,
             "corpus": {
-                "sources": {s: {"files": self.source_files[s], "sessions": len(self.source_sessions[s]),
+                "sources": {s: {"files": self.source_files[s], "sessions": len(self.source_sessions[s] - self._worker_sessions),
                                 "prompts": self.source_prompts[s]} for s in sorted(self.source_files)},
                 "files_parsed": self.files_parsed,
                 "lines_total": self.lines_total,
@@ -1756,6 +2016,8 @@ class Accumulator:
             },
             "behavior": {
                 "planning_ratio_explore_to_doing": round(planning_ratio, 2),
+                "planning_ratio_without_thinking": round(
+                    planning_ratio_without_thinking, 2),
                 "explore_actions": explore,
                 "produce_actions": produce,
                 "execute_actions": execute,
@@ -1790,11 +2052,13 @@ class Accumulator:
                 "shell_test_runs": self.shell_test_runs,
                 "plan_sessions": self._counted_plan_sessions(),
                 **self._planning_skill_fields(
-                    self._counted_planning_skill_sessions(),
-                    len(self.planning_skill_eligible_sessions),
-                    self._counted_planning_skill_unmeasured_sessions()),
+                    _agg["planning_practice"], _agg["planning_eligible"],
+                    _agg["planning_unmeasured"]),
                 "eligible_change_sessions": _eligible,
                 "test_covered_change_sessions": _test_covered,
+                "review_covered_change_sessions": _agg["review_covered"],
+                "browser_checked_change_sessions": _agg["browser_checked"],
+                "static_only_change_sessions": _agg["static_only"],
                 "planned_eligible_sessions": _planned,
                 "evidence_eligible_sessions": _evidence,
                 "orchestratable_sessions": _orchestratable,
@@ -1896,6 +2160,7 @@ class Accumulator:
             month_edits_per_file=self.month_edits_per_file,
             month_polite=self.month_polite,
             month_questions=self.month_questions,
+            month_words=self.month_words,
             month_delegate=self.month_delegate,
             month_background=self.month_background,
             month_scheduled=self.month_scheduled,
@@ -1914,9 +2179,14 @@ class Accumulator:
             dow=DOW,
         )
 
-    def to_monthly(self, planning_ratio, no_tool_activity, all_sources_no_agent):
+    def to_monthly(self, planning_ratio, no_tool_activity, all_sources_no_agent, src_name=None):
         """Per-month full stats slices, shaped by the same builder for corpus and
-        per-source so window AND month share one code path."""
+        per-source so window AND month share one code path. ``src_name`` scopes the
+        ordered facts like ``to_source_stats`` does for the window."""
+        month_ordered = {
+            month: _drop_linked_child_buckets(ordered, src_name)
+            for month, ordered in self.month_session_ordered_tools.items()
+        }
         return build_monthly_scoring_stats(
             months=sorted(set(self.month_dates) | set(self.month_prompts) | set(self.month_tools)
                           | set(self.month_tokens) | set(self.month_sessions)
@@ -1935,20 +2205,18 @@ class Accumulator:
             month_scheduled=self.month_scheduled, month_fanouts=self.month_fanouts,
             month_session_subagent_types=self.month_session_subagent_types,
             month_tool_counter=self.month_tool_counter, month_session_ts=self.month_session_ts,
+            month_cat_counter=self.month_cat_counter,
             month_skill_counter=self.month_skill_counter, month_subagent_counter=self.month_subagent_counter,
             month_mcp_server_counter=self.month_mcp_server_counter, month_cli_counter=self.month_cli_counter,
             month_mcp_subcategory_counter=self.month_mcp_subcategory_counter,
             month_mcp_subcategory_servers=self.month_mcp_subcategory_servers,
             month_grounded_sessions=self.month_grounded_sessions,
             month_write_sessions=self.month_write_sessions,
-            month_session_ordered_tools=self.month_session_ordered_tools,
+            month_session_ordered_tools=month_ordered,
             month_planning_dispatch_calls=self.month_planning_dispatch_calls,
+            month_planning_sessions=self._month_planning_practice_keys(),
             month_compounding=self.month_compounding, month_shell_test_runs=self.month_shell_test_runs,
             month_plan_sessions=self.month_plan_sessions,
-            month_planning_skill_sessions=self.month_planning_skill_sessions,
-            month_planning_skill_eligible_sessions=self.month_planning_skill_eligible_sessions,
-            month_planning_skill_unmeasured_sessions=(
-                self.month_planning_skill_unmeasured_sessions),
             month_api_errors=self.month_api_errors,
             cwds=self._git_cwds(),
             gap_cap_s=GAP_CAP_S, burst_gap_s=BURST_GAP_S,
@@ -1970,13 +2238,15 @@ class Accumulator:
         self._flush_pending_skills()
         _s_tool_total = self.tool_use_total
         # C4: cross-session consume-once credit, scoped to this source's sessions.
+        _source_ordered = _drop_linked_child_buckets(self.session_ordered_tools, src_name)
         _s_agg = aggregate_ordered(
-            self.session_ordered_tools.values(), self._tool_result_is_error)
+            _source_ordered.values(), self._tool_result_is_error,
+            self._planning_practice_keys())
         _s_eligible = _s_agg["eligible"]
         _s_test_covered = _s_agg["test_covered"]
         _s_orchestratable = _s_agg["orchestratable"]
         _s_orchestratable_sids = set()
-        for (src, sid), facts in self.session_ordered_tools.items():
+        for (src, sid), facts in _source_ordered.items():
             d = derive_session_ordered_facts(facts, self._tool_result_is_error)
             if d["orchestratable"]:
                 _s_orchestratable_sids.add(sid)
@@ -2029,11 +2299,14 @@ class Accumulator:
             _s_produce + _s_execute + _s_cats.get("delegate", 0),
             self.planning_dispatch_calls)
         _s_planning_ratio = round((_s_explore / _s_doing) if _s_doing else 0, 2)
+        _s_planning_ratio_without_thinking = round(
+            (_s_cats.get("explore", 0) / _s_doing) if _s_doing else 0, 2)
 
         # Source-local git window: same intersection formula as to_corpus_stats
         # (design decision D), scoped to this source's own observed span.
         _s_gc, _s_gc_since, _s_gc_until = self._scoped_git_churn(since_dt, until_dt)
-        _s_sessions = len(self.session_ts) or len(self.session_files)
+        _s_sessions = (len(set(self.session_ts) - self._worker_sessions)
+                       or len(set(self.session_files) - self._worker_sessions))
 
         s_stats = {
             "corpus": {"sources": {src_name: {
@@ -2060,6 +2333,7 @@ class Accumulator:
             },
             "behavior": {
                 "planning_ratio_explore_to_doing": _s_planning_ratio,
+                "planning_ratio_without_thinking": _s_planning_ratio_without_thinking,
                 "actions_per_prompt": _s_actions_per_prompt,
                 "questions_asked": self.questions_asked,
                 "error_recovery_ratio": (round(_s_recov, 3)
@@ -2077,11 +2351,13 @@ class Accumulator:
                 "shell_test_runs": self.shell_test_runs,
                 "plan_sessions": self._counted_plan_sessions(),
                 **self._planning_skill_fields(
-                    self._counted_planning_skill_sessions(),
-                    len(self.planning_skill_eligible_sessions),
-                    self._counted_planning_skill_unmeasured_sessions()),
+                    _s_agg["planning_practice"], _s_agg["planning_eligible"],
+                    _s_agg["planning_unmeasured"]),
                 "eligible_change_sessions": _s_eligible,
                 "test_covered_change_sessions": _s_test_covered,
+                "review_covered_change_sessions": _s_agg["review_covered"],
+                "browser_checked_change_sessions": _s_agg["browser_checked"],
+                "static_only_change_sessions": _s_agg["static_only"],
                 "planned_eligible_sessions": _s_agg["planned"],
                 "evidence_eligible_sessions": _s_agg["evidence"],
                 "orchestratable_sessions": _s_orchestratable,
@@ -2149,7 +2425,7 @@ class Accumulator:
             "agentic": {},
         }
         s_stats["_scoring_monthly_full"] = self.to_monthly(
-            _s_planning_ratio, _s_no_tool, _s_all_no_agent)
+            _s_planning_ratio, _s_no_tool, _s_all_no_agent, src_name=src_name)
         return s_stats
 _WRITE_TOOLS_V5 = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _EVIDENCE_TOOLS_V5 = {"Read", "Grep", "Glob", "NotebookRead"}
@@ -2173,6 +2449,59 @@ def _normalized_ordered_target(event):
     if cwd and not _is_abs_path(target):
         target = os.path.join(cwd, target)
     return os.path.normpath(target)
+
+
+# Subagent types that review work: a name word (split on punctuation and camelCase) that
+# starts with one of these stems, so "pr-reviews" and "codeReviewer" count while a word
+# that only contains the letters ("previewer") does not.
+_REVIEW_AGENT_STEMS = ("review", "verif", "refut", "judge")
+
+
+def _is_review_agent(subagent_type):
+    words = re.findall(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])", str(subagent_type or ""))
+    return any(word.lower().startswith(_REVIEW_AGENT_STEMS) for word in words)
+
+
+# Review lifecycle commands that record a completed review (status/assess/mode do not).
+_REVIEW_COMMAND_PREFIXES = (
+    ("gentle-ai", "review", "start"),
+    ("gentle-ai", "review", "capture-result"),
+    ("gentle-ai", "review", "capture-validation"),
+    ("gentle-ai", "review", "capture-correction-plan"),
+    ("gentle-ai", "review", "acknowledge-approved"),
+    ("codex", "review"), ("gh", "pr", "review"),
+    # Tribunal's engine, as unattended sessions run it (`/goal`, scheduled reviewers);
+    # interactively it starts as the `tribunal:review-pr` skill instead.
+    ("tribunal-engine", "run"),
+)
+
+
+def _is_review_call(name, inp, command=""):
+    """Whether one tool call is a code review (S8): a review skill, a review subagent, a
+    SKILL.md read of a review skill, or a review lifecycle command."""
+    if name == "Skill":
+        return _is_review_skill_name(inp.get("skill"))
+    if name in {"Agent", "Task"}:
+        return _is_review_agent(inp.get("subagent_type"))
+    if name == "Read":
+        # Loading a review skill's SKILL.md is a skill use, exactly as skill counting
+        # credits it.
+        return _is_review_skill_name(extract_skill_name_from_path(inp.get("file_path")))
+    if name != "Bash":
+        return False
+    command = command or str(inp.get("command") or "")
+    # Codex and Cursor invoke a skill by reading its SKILL.md; the same visible-read
+    # filter as skill counting keeps `git diff` or `grep` on the file out.
+    if any(_is_review_skill_name(skill) for skill in _shell_skill_reads(command)):
+        return True
+    # Same quote-aware shell splitting and launch-prefix stripping as codex exec linking.
+    for segment in _shell_commands(command):
+        tokens = tuple(_strip_launch_prefix(segment))
+        # A tool called by its full path (`/usr/local/bin/gh pr review`) is the same tool.
+        tokens = (os.path.basename(tokens[0]),) + tokens[1:] if tokens else tokens
+        if any(tokens[:len(prefix)] == prefix for prefix in _REVIEW_COMMAND_PREFIXES):
+            return True
+    return False
 
 
 def derive_session_ordered_facts(events, tool_result_is_error=None):
@@ -2231,12 +2560,37 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
     todo_threshold_hit = None       # (cwd, order) once >=PLAN_MIN_STEPS is first reached
     plan_file_events = []           # (cwd, order, loc) for plan-file writes before the cutoff
     saw_plan_skill = False
+    odd_doc_before_first_write = False
     # F7: a successful shell-test Bash fact that ran AFTER first_code_write
     # (v18 counted ANY runs_tests fact, regardless of order or outcome).
     ran_test = False
+    browser_checked = False
+    static_checked = False
 
     for index, event in enumerate(events):
         name = str(event.get("name") or "")
+        if (event.get("browser_check") and not browser_checked
+                and first_code_write is not None and index > first_code_write):
+            # A browser or simulator check counts like a test run when its result was seen
+            # and is not an error. MCP results rarely carry an explicit success flag
+            # (recorded as None), so only an error or a missing result fails it.
+            tuid = event.get("tool_use_id")
+            session_key = event.get("_session_key")
+            if (tuid is not None and isinstance(session_key, tuple)
+                    and len(session_key) == 2):
+                result_key = (*session_key, tuid)
+                if (result_key in tool_result_is_error
+                        and tool_result_is_error[result_key] is not True):
+                    browser_checked = True
+        if (event.get("static_check") and not static_checked
+                and first_code_write is not None and index > first_code_write):
+            # Same rule as a shell test: only an explicit success counts.
+            tuid = event.get("tool_use_id")
+            session_key = event.get("_session_key")
+            if (tuid is not None and isinstance(session_key, tuple)
+                    and len(session_key) == 2
+                    and tool_result_is_error.get((*session_key, tuid)) is False):
+                static_checked = True
         if (event.get("runs_tests") and not ran_test
                 and first_code_write is not None and index > first_code_write):
             # Reuse first_code_write (already resolved by the time we reach a
@@ -2249,8 +2603,8 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
             if (tuid is not None and isinstance(session_key, tuple)
                     and len(session_key) == 2):
                 result_key = (*session_key, tuid)
-                if (result_key in tool_result_is_error
-                        and not tool_result_is_error[result_key]):
+                # A shell test reports its outcome: only an explicit success counts.
+                if tool_result_is_error.get(result_key) is False:
                     ran_test = True
         target = _normalized_ordered_target(event)
         is_write = name in _WRITE_TOOLS_V5
@@ -2274,9 +2628,15 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
                     seen_reads.add(key)
             else:
                 substantive += 1
-                if classify_tool(name) != "delegate":
+                category = (event["category"] if "category" in event
+                            else classify_tool(name))
+                if category != "delegate":
                     orchestration_substantive += 1
         if first_code_write is None:
+            if (is_write and re.search(
+                    r"(^|/)odd/tasks/[^/]+\.md$",
+                    _norm_path_seps(target))):
+                odd_doc_before_first_write = True
             items = event.get("items") or []
             if name in {"TodoWrite", "TaskCreate"}:
                 before_n = len(actionable_plan_steps)
@@ -2320,8 +2680,16 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
         "eligible": eligible,
         "orchestratable": orchestratable,
         "planned_intra": planned_intra,
+        "odd_doc_before_first_write": odd_doc_before_first_write,
         "evidence": eligible and evidence_before,
-        "ran_test": ran_test,
+        "ran_test": ran_test or browser_checked,
+        "browser_checked": browser_checked,
+        "static_checked": static_checked,
+        # A review anywhere after the first code write reviewed this session's code. Gating
+        # on the LAST write instead made a review that found something score worse than one
+        # that found nothing: its fix became the last write and the session went unreviewed.
+        "reviewed": bool(first_code_write is not None and any(
+            event.get("review") for event in events[first_code_write + 1:])),
         "first_write_order": first_write_order,
         "cwd": first_write_cwd,
         "plan_artifacts": plan_artifacts,
@@ -2353,7 +2721,12 @@ def derive_ordered_behavior(events):
     }
 
 
-def aggregate_ordered(sessions, tool_result_is_error=None):
+def _fact_group_key(fact):
+    """The bucket an ordered fact is scored in (see the ordered-fact literal)."""
+    return fact.get("_session_group_key", fact.get("_session_key"))
+
+
+def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys=None):
     """C4 — cross-session consume-once plan credit. `sessions` is an iterable
     of per-session ordered-fact lists (values of session_ordered_tools, or a
     single month's bucket of the same shape). Each session is derived via
@@ -2367,8 +2740,10 @@ def aggregate_ordered(sessions, tool_result_is_error=None):
     unchanged so each fact resolves its own `(source, session_id,
     tool_use_id)` key and `ran_test`/`test_covered` can fail-closed on an
     unresolved or errored test result."""
+    sessions = [list(facts or ()) for facts in sessions]
     derived = [derive_session_ordered_facts(facts, tool_result_is_error)
                for facts in sessions]
+    planning_session_keys = set(planning_session_keys or ())
 
     artifacts = []
     for d in derived:
@@ -2404,5 +2779,36 @@ def aggregate_ordered(sessions, tool_result_is_error=None):
     # shell test, computed HERE beside `eligible` so the coverage ratio shares the exact
     # same eligibility population (no duplicated eligibility logic downstream).
     test_covered = sum(1 for d in derived if d["eligible"] and d.get("ran_test"))
+    review_covered = sum(1 for d in derived if d["eligible"] and d.get("reviewed"))
+    browser_checked = sum(1 for d in derived if d["eligible"] and d.get("browser_checked"))
+    # Sessions whose only verification was a typecheck or lint: half credit in aq.
+    static_only = sum(1 for d in derived if d["eligible"] and d.get("static_checked")
+                      and not d.get("ran_test"))
+    # Planning practice is scored only for sources that can tell a human root session
+    # from a delegated child (PLANNING_SESSION_SCOPE_BY_SOURCE). Eligible change
+    # sessions from other sources are disclosed as unmeasured, never counted.
+    # Sessions without a key (hand-built facts) are treated as measured.
+    # Every fact in a session list shares its bucket key, so the first one decides.
+    def _planning_measured(facts):
+        key = next((_fact_group_key(f) for f in facts if _fact_group_key(f)), None)
+        return key is None or planning_session_scope(key[0]) == "measured"
+
+    planning_eligible = planning_unmeasured = planning_practice = 0
+    for d, facts in zip(derived, sessions):
+        if not d["eligible"]:
+            continue
+        if not _planning_measured(facts):
+            planning_unmeasured += 1
+            continue
+        planning_eligible += 1
+        if d.get("odd_doc_before_first_write") or any(
+                _fact_group_key(f) in planning_session_keys for f in facts):
+            planning_practice += 1
     return {"eligible": eligible, "planned": planned, "evidence": evidence,
-            "orchestratable": orchestratable, "test_covered": test_covered}
+            "orchestratable": orchestratable, "test_covered": test_covered,
+            "planning_practice": planning_practice,
+            "planning_eligible": planning_eligible,
+            "planning_unmeasured": planning_unmeasured,
+            "review_covered": review_covered,
+            "browser_checked": browser_checked,
+            "static_only": static_only}

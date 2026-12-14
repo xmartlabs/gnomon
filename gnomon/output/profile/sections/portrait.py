@@ -133,7 +133,7 @@ def _trait_values(ctx):
     preferred_days = rhythm.get("preferred_days") or ["—"]
     busy_day = _DAYFULL.get(preferred_days[0], preferred_days[0])
     weekend_detail = (
-        "Your busiest day is {} — and you logged time most days, weekends included."
+        "Your busiest day is {}. You logged time most days, including weekends."
         if weekend_answer == "No days off" else
         "Your busiest day is {}; weekends stay quiet."
     ).format(html.escape(str(busy_day)))
@@ -143,9 +143,9 @@ def _trait_values(ctx):
     two_gears = average_length > median_length * 2
     prompt_answer = "Short, with the odd essay" if two_gears else "Consistent length"
     prompt_detail = (
-        "Half run under {:,.0f} characters — quick commands — but the average is {:,.0f}."
+        "Half are quick commands under {:,.0f} characters, but the average is {:,.0f}."
         if two_gears else
-        "Median {:,.0f} characters, average {:,.0f} — pretty steady."
+        "Median {:,.0f} characters, average {:,.0f}. Lengths are consistent."
     ).format(median_length, average_length)
 
     total_prompts = volume.get("total_prompts", 0) or 0
@@ -165,9 +165,9 @@ def _trait_values(ctx):
     teammate = polite_rate >= 0.05 or question_rate >= 0.04
     teammate_answer = "Like a teammate" if teammate else "Like a tool"
     teammate_detail = (
-        "You bounce ideas off it and ask for pushback — more collaborator than command line."
+        "You bounce ideas off it and ask for pushback, more collaborator than command line."
         if teammate else
-        "You hand it work and check the result — more command line than collaborator."
+        "You hand it work and check the result, more command line than collaborator."
     )
 
     longest_run = behavior.get("longest_run_minutes", 0) or 0

@@ -122,10 +122,6 @@ def _render_success_page(brand="xl-ai-insights"):
     )
 
 
-# Keep the legacy private constant available to callers that inspect it.
-_SUCCESS_PAGE = _render_success_page()
-
-
 def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-insights"):
     """Start a one-shot HTTP server on 127.0.0.1:<port>.
 
@@ -182,6 +178,61 @@ def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-i
         captured.get("tokens"),
         captured.get("history") or {"state": "legacy", "months": []},
     )
+
+
+_LEGACY_HISTORY = {"state": "legacy", "months": []}
+
+
+def _request_cli_tokens(base_url, credentials, count):
+    """Sign in with TEAM_TOKEN, a name and an email, without a browser.
+
+    POSTs the same fields as the /cli-auth form to /api/cli-auth with
+    ``Accept: application/json``, so the dashboard answers with the tokens and
+    the upload history as JSON instead of redirecting to a loopback callback.
+
+    Returns (tokens, history) like _capture_cli_token: tokens is None when the
+    server refuses the sign-in or cannot be reached, after printing why. The
+    team token is never printed.
+    """
+    import urllib.error
+    import urllib.request
+
+    body = urllib.parse.urlencode({
+        "team_token": credentials["team_token"],
+        "name": credentials["name"],
+        "email": credentials["email"],
+        "count": str(count),
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base_url}/api/cli-auth",
+        data=body,
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            message = json.loads(exc.read().decode("utf-8", errors="replace")).get("error")
+        except Exception:
+            message = None
+        print(f"  error: the dashboard refused the sign-in ({exc.code}): {message or exc.reason}")
+        return (None, dict(_LEGACY_HISTORY))
+    except Exception as exc:
+        print(f"  error: could not reach the dashboard to sign in: {exc}")
+        return (None, dict(_LEGACY_HISTORY))
+
+    tokens = data.get("tokens") if isinstance(data, dict) else None
+    if not isinstance(tokens, list) or not tokens:
+        print("  error: the dashboard answered the sign-in without upload tokens")
+        return (None, dict(_LEGACY_HISTORY))
+    history = data.get("uploaded_history")
+    parsed = {"uploaded_history": [json.dumps(history)]} if history is not None else {}
+    return ([str(t) for t in tokens], _history_from_query(parsed))
 
 
 _ORIGINAL_CAPTURE_CLI_TOKEN = _capture_cli_token

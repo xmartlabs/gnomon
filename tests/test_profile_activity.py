@@ -46,7 +46,7 @@ class TestProfileActivity(unittest.TestCase):
         page = render(_context(_stats()))
 
         self.assertIn("Activity · Jun 2026", page)
-        self.assertIn("Counts — none of these are graded.", page)
+        self.assertIn("Counts. These are not graded.", page)
         keys = ("git_lines", "subagents", "prompts", "sessions", "errors")
         positions = [page.index('class="activity-count" data-key="{}"'.format(key))
                      for key in keys]

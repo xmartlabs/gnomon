@@ -241,9 +241,13 @@ if _v:
     # nobody quotes one of them as if it were the other.
     _sig = _v.get("signals") or {}
     if _sig.get("test_coverage") is not None:
+        # Since v21 a session verified only by a typecheck or lint adds half a session
+        # (`static_only_change_sessions`), so the numerator is not the covered count alone.
+        _static = _sig.get("static_only_change_sessions") or 0
+        _num = (f"({_sig.get('test_covered_change_sessions')} + 0.5×{_static})"
+                if _static else f"{_sig.get('test_covered_change_sessions')}")
         print(f"  their coverage (C2 eligibility)   : "
-              f"{_sig.get('test_covered_change_sessions')}/"
-              f"{_sig.get('eligible_change_sessions')} = {_sig['test_coverage']}")
+              f"{_num}/{_sig.get('eligible_change_sessions')} = {_sig['test_coverage']}")
 else:
     print("  the axis scores                   : not read (pass --stats)")
 # miraudit-covers: Context Intelligence

@@ -52,11 +52,14 @@ test.describe("Flow 3 · the CLI uploads a month", () => {
     });
     expect(res.status()).toBe(200);
 
-    // The CLI prints this URL; it must actually resolve on this server.
+    // The CLI opens this URL; it must resolve on this server. It lands on the
+    // public upload confirmation, which links on to the profile.
     const { reportUrl } = await res.json();
-    expect(reportUrl).toMatch(/^\/p\/\d+\/2026-07$/);
+    expect(reportUrl).toMatch(/^\/uploaded\?next=%2Fp%2F\d+%2F2026-07$/);
 
     await page.goto(`${SEEDED}${reportUrl}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Profile uploaded");
+    await page.getByRole("link", { name: "Open the team dashboard" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ada Byron");
     await expect(page.getByText("77", { exact: true }).first()).toBeVisible();
     await page.screenshot({ path: "test-results/flows/03-uploaded-profile.png", fullPage: true });
@@ -111,11 +114,11 @@ test.describe("Flow 3 · the CLI uploads a month", () => {
       });
 
     const first = await upload(400, token);
-    const { reportUrl } = await first.json();
+    const profileUrl = new URL((await first.json()).reportUrl, SEEDED).searchParams.get("next");
 
     // Claude Code's shrinking retention makes a later run legitimately smaller.
     expect((await upload(40, token2)).status()).toBe(200);
-    await page.goto(`${SEEDED}${reportUrl}`);
+    await page.goto(`${SEEDED}${profileUrl}`);
     await expect(page.getByText("400", { exact: true })).toBeVisible(); // kept the fuller snapshot
 
     // ...unless the CLI explicitly forces it.

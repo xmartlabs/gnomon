@@ -283,8 +283,6 @@ class TestDashboardUrlArgParsing(unittest.TestCase):
         cases = (
             ["--dashboard-url=https://x.example", "claude"],
             ["--dashboard-url", "https://x.example", "claude"],
-            ["--mirdash-base=https://x.example", "claude"],
-            ["--mirdash-base", "https://x.example", "claude"],
         )
         for argv in cases:
             with self.subTest(argv=argv):
@@ -295,6 +293,24 @@ class TestDashboardUrlArgParsing(unittest.TestCase):
     def test_bare_url_option_does_not_swallow_a_following_flag(self):
         _, paxel_forward = self._upload_call(["claude", "--mirdash-base", "--include-low-volume"])
         self.assertEqual(paxel_forward, ["claude", "--include-low-volume"])
+
+    def test_removed_mirdash_base_stops_before_any_upload(self):
+        with (
+            patch.object(_insights, "_check_latest_cli_release") as mock_check,
+            patch.object(_upload_pipeline, "offer_retention_config"),
+            patch.object(_insights, "_main_web") as mock_main_web,
+            patch.object(_insights, "_main_console") as mock_main_console,
+        ):
+            with self.assertRaises(SystemExit) as raised:
+                _insights.main(["--mirdash-base=https://self-hosted.example", "claude"])
+
+        self.assertEqual(
+            str(raised.exception.code),
+            "--mirdash-base is no longer supported; use --dashboard-url instead.",
+        )
+        mock_check.assert_not_called()
+        mock_main_web.assert_not_called()
+        mock_main_console.assert_not_called()
 
     def test_local_mode_drops_url_options(self):
         with (
@@ -590,7 +606,7 @@ class TestCliReleaseFreshness(unittest.TestCase):
         mock_main_web.assert_called_once()
         self.assertNotIn("uvx --refresh", stdout.getvalue())
 
-    def test_custom_mirdash_base_skips_public_release_check(self):
+    def test_custom_dashboard_url_skips_public_release_check(self):
         with (
             patch.object(_insights, "_check_latest_cli_release") as mock_check,
             patch.object(_upload_pipeline, "offer_retention_config"),  # never prompt/write in tests
@@ -598,7 +614,7 @@ class TestCliReleaseFreshness(unittest.TestCase):
             patch.object(
                 _insights.sys,
                 "argv",
-                ["xl-ai-insights", "--mirdash-base=https://mirdash.internal.example", "claude"],
+                ["xl-ai-insights", "--dashboard-url=https://mirdash.internal.example", "claude"],
             ),
         ):
             _insights.main()

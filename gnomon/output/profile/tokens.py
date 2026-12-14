@@ -53,8 +53,7 @@ LIGHT_CSS = """:root {
   --accent-pressed: var(--blue-800);
   --accent-on: var(--grey-0);
   --accent-subtle: var(--blue-50);
-  --accent-mark: var(--blue-500);
-  --accent-mark-shadow: var(--blue-200);
+  --accent-mark: #EE1A64;
   --positive: var(--moss-500);
   --positive-subtle: var(--moss-100);
   --negative: var(--clay-500);

@@ -50,7 +50,7 @@ class TestProgressBrand(unittest.TestCase):
             brand="Acme Gnomon", auth_url="https://dashboard.example/cli-auth"
         )
 
-        self.assertIn("<title>Acme Gnomon — syncing</title>", body)
+        self.assertIn("<title>Acme Gnomon: syncing</title>", body)
         self.assertIn("> Acme Gnomon</div>", body)
         self.assertIn(">Sign in<", body)
         self.assertIn(">Upload<", body)

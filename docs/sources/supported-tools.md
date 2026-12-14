@@ -9,7 +9,7 @@ Each source has a name you can pass on the command line to score only that tool,
 | Tool | Name | Default location |
 |------|------|------------------|
 | Claude Code | `claude` | `~/.claude/projects/**/*.jsonl`, or `$CLAUDE_CONFIG_DIR/projects` |
-| Codex CLI | `codex` | `~/.codex/sessions/**/*.jsonl`, or `$CODEX_HOME/sessions` |
+| Codex CLI | `codex` | `~/.codex/sessions/**/*.jsonl` and `*.jsonl.zst`, plus `~/.codex/archived_sessions/`, or the same under `$CODEX_HOME` |
 | Gemini CLI | `gemini` | `~/.gemini/tmp/**/*.json` |
 | Cursor | `cursor` | `state.vscdb` in Cursor's global storage, plus `~/.cursor/projects/**/agent-transcripts/` |
 | Google Antigravity CLI | `antigravity` | `~/.gemini/antigravity-cli/conversations/*.db` |
@@ -26,6 +26,8 @@ The fullest source. It records skills, subagents, plan mode, models, thinking an
 ## Codex CLI
 
 gnomon removes the messages Codex injects as if you had typed them (environment context, user instructions, `AGENTS.md` notices and the `whats 2+2?` start-up probe), and drops sessions that hold nothing else. The model is read from each turn's `turn_context`. Codex has no skill tool, so a shell command that reads a `SKILL.md` file counts as using that skill, and a spawned thread counts as delegation.
+
+Codex compresses older rollouts to `*.jsonl.zst` after a few days. gnomon decompresses them with Python 3.14's built-in zstd module, or with the `zstd` command-line tool on older Python versions. If neither is available, it prints a warning with the number of sessions it skipped instead of leaving them out silently. A compressed file that is corrupt or truncated is skipped with a warning naming it. `archived_sessions/` is read only when the Codex directory is a `sessions/` folder, so a custom `--codex-dir` never picks up an unrelated sibling.
 
 ## Gemini CLI
 

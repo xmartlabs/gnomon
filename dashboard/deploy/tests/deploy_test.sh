@@ -59,11 +59,26 @@ STUB
 
   cat > "$box/bin/curl" <<'STUB'
 #!/usr/bin/env bash
-exit "${FAKE_CURL_RC:-0}"
+echo "$*" >> "$CURL_LOG"
+rc="${FAKE_CURL_RC:-0}"
+# FAKE_NO_HEALTH_ROUTE: the image answers /api/health with 404, as images
+# built before that route do. FAKE_ROOT_CODE: what / answers (default 200, the
+# unauthenticated board those old images served).
+case "$*" in
+  */api/health*) [ -n "${FAKE_NO_HEALTH_ROUTE:-}" ] && { code=404; rc=22; } ;;
+  *:[0-9]*/) [ -n "${FAKE_NO_HEALTH_ROUTE:-}" ] && code="${FAKE_ROOT_CODE:-200}" ;;
+esac
+if [[ " $* " == *" -w "* ]]; then
+  [ -n "${code:-}" ] || { [ "$rc" = 0 ] && code=200 || code=000; }
+  printf '%s' "$code"
+  [ "$code" = 404 ] && rc=0
+fi
+exit "$rc"
 STUB
 
   chmod +x "$box/bin/docker" "$box/bin/curl"
   export DOCKER_LOG="$box/docker.log"
+  export CURL_LOG="$box/curl.log"
   : > "$DOCKER_LOG"
   rm -f "$DOCKER_LOG.upfailed"
   # Every scenario starts clean. The stubs read these from the environment, so
@@ -176,6 +191,30 @@ run_deploy abc123
 log="$(cat "$DOCKER_LOG")"
 assert_contains "$log" "compose up -d --remove-orphans" "the service is started detached"
 assert_contains "$out" "healthy" "a passing health gate says so"
+# The pages redirect to /login before touching the database, so polling / would
+# pass on a box whose data/ is broken; /api/health opens the database.
+assert_contains "$(cat "$CURL_LOG")" "/api/health" "the health gate polls /api/health"
+
+# Rolling back to an image older than /api/health must not read as a dead box.
+new_box
+export FAKE_NO_HEALTH_ROUTE=1
+run_deploy abc123
+assert "$rc" 0 "an image without /api/health is healthy when / serves"
+assert_contains "$out" "healthy" "the fallback health check says so"
+
+# A current image always has /api/health and sends / to /login. One that
+# answers 404 there while / redirects lost the route; it must not pass.
+new_box
+export FAKE_ROOT_CODE=307
+run_deploy abc123
+assert "$rc" 1 "a 404 on /api/health with / redirecting to /login fails the gate"
+
+# The fallback must never hide a dead box.
+new_box
+export FAKE_ROOT_CODE=000
+run_deploy abc123
+assert "$rc" 1 "a 404 on /api/health with / down fails the gate"
+unset FAKE_NO_HEALTH_ROUTE FAKE_ROOT_CODE
 
 new_box
 export FAKE_CURL_RC=1

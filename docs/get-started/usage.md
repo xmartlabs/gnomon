@@ -85,8 +85,10 @@ These apply when a run uploads your profile: `gnomon --dashboard-url=URL` sends 
 | `--backfill[=N]` | Upload each of the last N months (6 when N is omitted, at most 12) |
 | `--force` | Re-upload every month, up to the last 12, ignoring what the server already has |
 | `--dry-run` | Show what would be uploaded, and why, without uploading |
-| `--mirdash-base=URL` | Upload to another server, such as your [self-hosted dashboard](../teams/dashboard.md#point-the-cli-at-your-dashboard) |
-| `--dashboard-url=URL` | Same as `--mirdash-base`, and wins when both are given |
+| `--dashboard-url=URL` | Upload to another server, such as your [self-hosted dashboard](../teams/dashboard.md#point-the-cli-at-your-dashboard) |
+| `--team-token=TOKEN` | `gnomon` only: the team token to sign in with (or `GNOMON_TEAM_TOKEN`). With `--name` and `--email` it uploads without a browser; alone it prefills the sign-in form. See [Sign in without the browser form](../teams/dashboard.md#sign-in-without-the-browser-form) |
+| `--name=NAME` | `gnomon` only: your name for that sign-in (or `GNOMON_NAME`) |
+| `--email=EMAIL` | `gnomon` only: your email for that sign-in (or `GNOMON_EMAIL`) |
 | `--allow-stale-cli` | `xl-ai-insights` only: continue after a confirmed out-of-date CLI warning |
 | `--console` | Show progress in the terminal instead of the browser |
 | `--quiet` | Print only errors and the final report URL |
@@ -125,7 +127,7 @@ The eight measured signals that read best month over month, in order:
 | `behavior.planning_ratio_explore_to_doing` | Whether the agent explores and plans before it produces, or edits blind |
 | `behavior.error_recovery_ratio` and `error_rate_per_100_tools` | Resilience: does the work get stuck or recover |
 | `behavior.iteration_depth_*` | Edits per file before the work settles; a low mean with a high p90 means knowing when to persist |
-| `velocity.git_churn_total` against `tool_churn` | What actually reached git compared with what the agent touched |
+| `velocity.git_churn_total` against `tool_churn` | What reached git compared with what the agent touched |
 | `behavior.fanout_median` and `delegate_actions` | Whether work is orchestrated across agents in parallel or done in series |
 | `stack.compounding_writes` | Investment in agent instructions, memory and decision records |
 | `stack.skills_*` and `tools.mcp_servers_distinct` | Breadth of the agent toolkit in use |

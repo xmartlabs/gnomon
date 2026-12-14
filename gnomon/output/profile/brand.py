@@ -4,14 +4,16 @@ REPO_URL = "https://github.com/xmartlabs/gnomon"
 REPO_LABEL = "github.com/xmartlabs/gnomon"
 BUILT_BY_URL = "https://xmartlabs.com"
 BUILT_BY_LABEL = "Built by Xmartlabs"
-CAPTION = ("My “how I work with AI agents” profile, computed 100% locally with gnomon — "
-           "nothing uploaded. Run your own: https://github.com/xmartlabs/gnomon")
+CAPTION = ("My “how I work with AI agents” profile, computed 100% locally with gnomon. "
+           "Nothing uploaded. Run your own: https://github.com/xmartlabs/gnomon")
 
 MARK_SVG = (
     '<svg class="gn-mark" viewBox="0 0 64 64" aria-hidden="true" '
     'xmlns="http://www.w3.org/2000/svg">'
-    '<path fill="var(--accent-mark-shadow)" d="M32 8 L32 52 L8 52 Z"/>'
-    '<path fill="var(--accent-mark)" d="M32 8 L44 52 L32 52 Z"/>'
+    '<path d="M32 13.6L11 50H53" fill="none" stroke="var(--text-primary)" stroke-width="7" '
+    'stroke-linecap="round" stroke-linejoin="round"/>'
+    '<path d="M37.2 43.5A27 27 0 0 0 29.8 30.6" fill="none" stroke="var(--accent-mark)" stroke-width="4.5" '
+    'stroke-linecap="round"/>'
     '</svg>'
 )
 

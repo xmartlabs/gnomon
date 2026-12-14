@@ -16,8 +16,7 @@ _LIGHT_PALETTE = {
     "rule": "#D5D7D7",
     "rule_subtle": "#E9EAEA",
     "accent": "#1F60B0",
-    "mark": "#2A78D6",
-    "mark_shadow": "#9EC2EF",
+    "mark_accent": "#EE1A64",
     "positive": "#15734A",
     "negative": "#A23B2A",
     "chart": "#2A78D6",
@@ -219,21 +218,20 @@ POSTER_JS = r'''<script>
     ctx.textBaseline = "alphabetic";
 
     // Header: the gnomon mark (64-unit glyph drawn at 36px), wordmark, period label.
+    // The mark is the sun angle: the gnomon's style over its ground line in ink, the angle read in pink.
     var k = 36 / 64;
-    ctx.fillStyle = P.mark_shadow;
-    ctx.beginPath();
-    ctx.moveTo(LEFT + 32 * k, 72 + 8 * k);
-    ctx.lineTo(LEFT + 32 * k, 72 + 52 * k);
-    ctx.lineTo(LEFT + 8 * k, 72 + 52 * k);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = P.mark;
-    ctx.beginPath();
-    ctx.moveTo(LEFT + 32 * k, 72 + 8 * k);
-    ctx.lineTo(LEFT + 44 * k, 72 + 52 * k);
-    ctx.lineTo(LEFT + 32 * k, 72 + 52 * k);
-    ctx.closePath();
-    ctx.fill();
+    ctx.save();
+    ctx.translate(LEFT, 72);
+    ctx.scale(k, k);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = P.text;
+    ctx.lineWidth = 7;
+    ctx.stroke(new Path2D("M32 13.6L11 50H53"));
+    ctx.strokeStyle = P.mark_accent;
+    ctx.lineWidth = 4.5;
+    ctx.stroke(new Path2D("M37.2 43.5A27 27 0 0 0 29.8 30.6"));
+    ctx.restore();
     ctx.fillStyle = P.text;
     setFont(ctx, "600 32px " + UI, -0.96);
     drawText(ctx, "gnomon", 128, 101);

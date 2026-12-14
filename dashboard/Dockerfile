@@ -27,7 +27,9 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/scripts/docker-entrypoint.sh ./docker-entrypoint.sh
 RUN mkdir -p /data && chown node:node /data
 USER node
-VOLUME /data
+# No VOLUME instruction: Railway refuses to build a Dockerfile that has one, and
+# every deployment mounts /data explicitly (both compose files, a Railway
+# volume). A fresh named volume still copies this directory's ownership.
 EXPOSE 3000
 # TEAM_TOKEN is enforced at container start by the entrypoint, NOT at build
 # time — the builder has no runtime secrets.

@@ -1,28 +1,32 @@
-import { getDb, distinctMonthKeys } from "@/lib/db";
+import { cookies, headers } from "next/headers";
+import { distinctMonthKeys } from "@/lib/db";
+import { demoMode } from "@/lib/demo";
+import { publicOrigin } from "@/lib/public-origin";
+import { SESSION_COOKIE, readSession } from "@/lib/session";
+import { headerLinks, requestDb } from "@/lib/viewer";
 import { AppHeader } from "@/components/AppHeader";
+import { AppFooter } from "@/components/AppFooter";
+import { DemoBanner } from "@/components/DemoBanner";
 
-// Shared chrome for the two screens this redesign covers (Team, Profile).
-// Deliberately its own route group, NOT the root layout — /cli-auth sits
-// outside it and keeps its own minimal page, out of scope for this design.
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const months = distinctMonthKeys(getDb(), 3);
+// Shared chrome for the two dashboard screens (Team, Profile). Its own route
+// group, NOT the root layout — /cli-auth sits outside it with its own page.
+// Each page opens with its own dark Hero right under the header, then its body
+// on the grey page; backgrounds run full width, content is capped by Container.
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const db = await requestDb();
+  const months = distinctMonthKeys(db, 3);
+  const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
+  const links = headerLinks(db, session, publicOrigin(await headers()));
 
-  // Two nested elements on purpose: `background` lives on the OUTER, full-
-  // width one. Putting it on the same element as `maxWidth` would shrink the
-  // painted area down to 1180px too, leaving the old /cli-auth cream body
-  // color showing in the side gutters on any wider viewport.
   return (
-    <div className="gn-app" style={{ background: "var(--surface-page)", color: "var(--text-primary)", minHeight: "100vh" }}>
-      <div
-        style={{
-          maxWidth: "var(--layout-max)",
-          margin: "0 auto",
-          padding: "var(--space-8) var(--layout-gutter) var(--space-14)",
-        }}
-      >
-        <AppHeader months={months} />
-        {children}
-      </div>
+    <div
+      className="gn-app"
+      style={{ background: "var(--surface-page)", color: "var(--text-primary)", minHeight: "100vh", display: "flex", flexDirection: "column" }}
+    >
+      {demoMode() && <DemoBanner />}
+      <AppHeader months={months} myMetrics={links.myMetrics} upload={links.upload} signedIn={session !== null} />
+      <main className="gn-main">{children}</main>
+      <AppFooter />
     </div>
   );
 }

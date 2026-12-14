@@ -1,8 +1,9 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Select } from "@/components/ds/Select";
 import { fmtMonthLabel } from "@/lib/format";
+import { shownMonth } from "@/lib/month-select";
 
 /**
  * Global header control — selecting a month always routes to the team
@@ -12,15 +13,15 @@ import { fmtMonthLabel } from "@/lib/format";
 export function MonthSelect({ months }: { months: string[] }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const pathname = usePathname();
   if (months.length <= 1) return null; // nothing to switch between
 
-  const selected = searchParams.get("month");
-  const value = selected && months.includes(selected) ? selected : months[0];
+  const value = shownMonth(pathname, searchParams.get("month"), months);
 
   return (
     <Select
       label="Month"
-      variant="inline"
+      hideLabelOnPhones
       value={value}
       options={months.map((m) => ({ value: m, label: fmtMonthLabel(m) }))}
       onChange={(e) => router.push(`/?month=${e.target.value}`)}

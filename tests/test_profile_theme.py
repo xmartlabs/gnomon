@@ -22,6 +22,12 @@ class TestProfileTheme(unittest.TestCase):
             colors = handle.read()
         start = colors.index('[data-theme="dark"]')
         expected = colors[start:colors.index("\n}", start) + 2]
+        # The archived handoff still draws the two-triangle mark in blues; the profile
+        # now uses the sun-angle mark with a pink reading, so only the mark tokens differ.
+        expected = expected.replace(
+            "  --accent-mark: var(--blue-300);\n  --accent-mark-shadow: var(--blue-700);\n",
+            "  --accent-mark: #F4508A;\n",
+        )
         self.assertEqual(theme.DARK_CSS, expected)
 
     def test_toggle_has_accessible_icons_and_safe_persistence(self):

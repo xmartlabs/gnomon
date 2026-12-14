@@ -8,7 +8,7 @@ copyright: MIT License · Built by Xmartlabs
 
 docs_dir: docs
 
-# The landing (index.md) is reached through the logo, not the sidebar.
+# The home (index.md) only forwards to the landing at gnomon.xmartlabs.com.
 not_in_nav: |
   /index.md
 
@@ -26,27 +26,30 @@ theme:
   name: material
   custom_dir: overrides
   font: false
-  favicon: assets/landing/gnomon-mark-light.svg
+  favicon: assets/gnomon-mark.svg
   features:
     - navigation.sections
     - navigation.indexes
     - navigation.top
     - search.suggest
     - content.code.copy
+  # Light by default, like the landing; dark only through the toggle.
   palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
+    - scheme: default
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
+    - scheme: slate
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
 
 extra_css:
   - assets/stylesheets/gnomon.css
+
+# index.md forwards to the landing, so the header logo opens the docs' first page instead.
+extra:
+  homepage: get-started/why-gnomon/
 
 plugins:
   - search
@@ -80,7 +83,6 @@ nav:
       - Craft:
           - metrics/craft/index.md
           - Verification: metrics/craft/verification.md
-          - Grounding: metrics/craft/grounding.md
           - Context intelligence: metrics/craft/context-intelligence.md
           - Compounding: metrics/craft/compounding.md
       - Efficiency:
@@ -95,12 +97,14 @@ nav:
       - Insights & trend: metrics/insights.md
       - Rubric at a glance: metrics/rubric.md
       - Scoring reference: metrics/scoring-reference.md
+      - What changed in scoring: metrics/whats-new.md
   - Sources:
       - Supported tools: sources/supported-tools.md
       - What each source measures: sources/coverage.md
   - Teams:
       - Sharing a profile: teams/sharing.md
       - Self-hosted dashboard: teams/dashboard.md
+      - Company sign-in: teams/company-sign-in.md
   - Project:
       - Privacy: project/privacy.md
       - miraudit: project/miraudit.md

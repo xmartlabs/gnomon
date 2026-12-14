@@ -293,6 +293,7 @@ class TestPartialScoringIsDisclosed(unittest.TestCase):
             # -- an absent key now scores as N/A (see gnomon/scoring/inputs.py's absence
             # fix), not a fabricated 0.
             "test_covered_change_sessions": 20,
+            "review_covered_change_sessions": 20,
             "eligible_change_sessions": 40, "planned_eligible_sessions": 20,
             "evidence_eligible_sessions": 18, "orchestratable_sessions": 10,
             "delegated_orchestratable_sessions": 8,
@@ -313,8 +314,16 @@ class TestPartialScoringIsDisclosed(unittest.TestCase):
         }
 
     def test_a_fully_scored_axis_says_nothing(self):
+        # S8: explicitly supply both measured session-coverage numerators.
         axis = self._axis(self._stats(20_000), "Craft", "Verification")
         self.assertNotIn("partial_terms", axis)
+
+    def test_grounding_is_descriptive_not_a_scored_craft_axis(self):
+        # S9: preserve planning ratios as descriptive data while removing Grounding from Craft.
+        profile = compute_aq(self._stats(20_000))
+        craft = next(p for p in profile["pillars"] if p["name"] == "Craft")
+        self.assertNotIn("Grounding", {axis["name"] for axis in craft["axes"]})
+        self.assertEqual(profile["descriptive"]["grounding"]["planning_ratio"], 0.5)
 
     def test_a_rate_term_below_the_evidence_floor_is_disclosed(self):
         # 300 tool calls: review_skills needs > 250 (scored), compounding needs > 555.6

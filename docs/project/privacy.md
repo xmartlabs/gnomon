@@ -14,7 +14,7 @@ All analysis runs on your machine. gnomon reads your agent transcripts read-only
 
 Running `xl-ai-insights` without `--local` is opt-in, and it does two things over the network:
 
-1. When you upload to the default server, it first makes one GET request to GitHub Releases to check that your CLI is the latest release. Uploading to another server with `--mirdash-base` skips this check.
+1. When you upload to the default server, it first makes one GET request to GitHub Releases to check that your CLI is the latest release. Uploading to another server, set with `--dashboard-url` or its environment variable or config entry, skips this check.
 2. After you sign in, it POSTs `summary.json` to the server you chose.
 
 The server ties the upload to your account through your sign-in. `xl-ai-insights` itself sends no email address. See [Sharing a profile](../teams/sharing.md) for the full flow.
@@ -26,7 +26,7 @@ A sharing run uploads exactly the `summary.json` that `xl-ai-insights --local` w
 - `context`: the date range, the detected sources, total sessions and prompts, the CLI version and the scoring window.
 - Behaviour counters: `planning_ratio_explore_to_doing`, `errors` (recovery ratio and errors per 100 tool calls), `iteration_depth` (mean, median, p90, max and files edited more than 15 times), `churn` (git and tool-authored line counts, active hours, actions per prompt), `orchestration` (fan-out and delegation counts) and `compounding_writes`.
 - `ecosystem`: how many skills and MCP servers you used, and the names of your most-used skills and MCP servers with their call counts.
-- `progression_monthly` and `noticed_stats_monthly`: per-month counts (prompts, tool calls, sessions, active days, churn, tokens) and the names of the models you used, up to three per month in `progression_monthly`.
+- `progression_monthly` and `noticed_stats_monthly`: per-month counts (prompts, tool calls, sessions, active days, churn, tokens) and the names of the models you used, up to three per month in `progression_monthly`. `noticed_stats_monthly` also counts, per month, how many prompts used each word of a fixed list in [`gnomon/analysis/quotes.py`](https://github.com/xmartlabs/gnomon/blob/main/gnomon/analysis/quotes.py) (`FUN_WORDS`: words like "dale", "fix" or "otra vez"). Only those listed words are sent, never any other word or the text around them.
 - `profile`: the computed AQ, GStack scorecard, archetype and readings that the report page shows.
 - `scoring_inputs_by_source`, `profiles_by_source`, `source_usage` and `source_usage_monthly`: the same counters split by tool, so the server can recompute the score under a newer formula. These include names of skills, tools, MCP servers, subagent types and models, with their counts.
 - `token_usage`: input, output and cached token totals, per model.

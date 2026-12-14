@@ -54,7 +54,7 @@ class DocsMetricsSyncTest(unittest.TestCase):
     def test_axis_base_weights_match_code(self):
         code = {name: int(w) for name, w in re.findall(r'(?<!build_pillar)\("([^"]+)", (\d+), \w+', self.source)}
         docs = {a["code_name"]: a["base_weight"] for a in _axes(self.data)}
-        self.assertEqual(len(code), 12)
+        self.assertEqual(len(code), 11)
         self.assertEqual(docs, code)
 
     def test_term_constants_match_code(self):
@@ -121,7 +121,7 @@ class DocsMetricsSyncTest(unittest.TestCase):
             self.assertEqual(verification[source_id], "full", source_id)
         for source_id in ("gemini", "pi", "opencode"):
             self.assertEqual(verification[source_id], "partial", source_id)
-        self.assertEqual(macros.partial_terms(self.data, "verification", "gemini"), ["Tested change sessions"])
+        self.assertEqual(macros.partial_terms(self.data, "verification", "gemini"), ["Test coverage"])
 
         orchestration = macros.coverage(self.data, "orchestration")
         for source_id in ("gemini", "pi", "opencode", "antigravity-ide"):
@@ -186,8 +186,8 @@ class DocsMetricsSyncTest(unittest.TestCase):
                 self.assertTrue(axis["counts"] and axis["excluded"])
 
     def test_verification_example_matches_the_documented_formula(self):
-        # 9 of 12 change sessions tested (0.75), 3 review uses per 1,000 calls against a
-        # target of 4 (0.75): 0.5 * 0.75 + 0.5 * 0.75 = 0.75 -> 75, Advanced.
+        # 9 of 12 change sessions tested (0.75) and 9 of 12 reviewed after the last code
+        # write (0.75): 0.5 * 0.75 + 0.5 * 0.75 = 0.75 -> 75, Advanced.
         macros = _load_macros()
         self.assertEqual(macros.example_score(self.data, "verification"), 75)
         self.assertEqual(macros.level_for(self.data, 75), "Advanced")
@@ -197,27 +197,43 @@ class DocsMetricsSyncTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             macros.term_credit({"kind": "fractoin", "name": "typo"}, 0.5)
 
-    def test_landing_links_point_at_existing_pages(self):
+    def test_docs_home_redirects_to_the_landing(self):
+        # The product landing lives at gnomon.xmartlabs.com; the docs home only sends people there.
         html = (ROOT / "overrides" / "home.html").read_text(encoding="utf-8")
-        hrefs = set(re.findall(r'href="\{\{ base_url \}\}/([^"#?]*)', html))
-        self.assertGreaterEqual(len([h for h in hrefs if h.startswith("metrics/")]), 17)
-        for href in hrefs:
+        landing = "https://gnomon.xmartlabs.com/"
+        self.assertIn(f'<meta http-equiv="refresh" content="0; url={landing}">', html)
+        self.assertIn(f'<link rel="canonical" href="{landing}">', html)
+        self.assertIn(f'<a href="{landing}">', html)  # for anyone whose browser ignores the refresh
+        self.assertNotIn("landing.js", html)
+        self.assertFalse((ROOT / "docs" / "assets" / "landing" / "landing.js").exists())
+        self.assertFalse((ROOT / "docs" / "assets" / "landing" / "landing.css").exists())
+        # The old landing's assets are gone; the favicon lives at docs/assets/gnomon-mark.svg.
+        self.assertFalse((ROOT / "docs" / "assets" / "landing").exists())
+        for href in set(re.findall(r'href="\{\{ base_url \}\}/([^"#?]*)', html)):
             with self.subTest(href=href):
                 target = ROOT / "docs" / href.rstrip("/")
-                if target.suffix:  # an asset such as landing.css
+                if target.suffix:  # an asset such as the favicon
                     self.assertTrue(target.is_file(), f"no asset for {href}")
                 else:
                     self.assertTrue(target.with_suffix(".md").is_file() or (target / "index.md").is_file(),
                                     f"no page for {href}")
 
+    def test_header_logo_stays_in_the_docs(self):
+        # Material links the logo to index.md, which now forwards to the landing; point it at a docs page.
+        config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        match = re.search(r"^extra:\n(?:  .*\n)*?  homepage: (\S+)$", config, re.MULTILINE)
+        self.assertIsNotNone(match, "mkdocs.yml sets no extra.homepage")
+        self.assertTrue((ROOT / "docs" / (match.group(1).rstrip("/") + ".md")).is_file(),
+                        f"no page for {match.group(1)}")
+
     def test_effective_weight_redistributes_withheld_axis(self):
         macros = _load_macros()
         self.assertEqual(macros.effective_weight(self.data, "recovery"), 100.0)
-        self.assertEqual(macros.effective_weight(self.data, "verification"), 35.0)
+        self.assertEqual(macros.effective_weight(self.data, "verification"), 46.7)
 
     def test_share_of_aq(self):
         macros = _load_macros()
-        self.assertEqual(macros.share_of_aq(self.data, "verification"), 12)
+        self.assertEqual(macros.share_of_aq(self.data, "verification"), 16)
         self.assertEqual(macros.share_of_aq(self.data, "recovery"), 20)
         self.assertEqual(macros.share_of_aq(self.data, "steering-leverage"), 0)
 
@@ -226,7 +242,7 @@ class DocsMetricsSyncTest(unittest.TestCase):
         rail = macros.render_axis_rail(self.data, "verification")
         self.assertIn('Gemini CLI</span><span class="gn-cov gn-cov--none">Not scored</span>',
                       macros.render_axis_rail(self.data, "orchestration"))
-        self.assertIn("Partial (Tested change sessions)", rail)
+        self.assertIn("Partial (Test coverage)", rail)
         self.assertNotIn(">0<", rail)
         self.assertIn("(effective; base 50%)", macros.render_axis_rail(self.data, "recovery"))
         scale = macros.render_rubric_scale(self.data, "verification")
@@ -236,6 +252,16 @@ class DocsMetricsSyncTest(unittest.TestCase):
         formula = macros.render_formula(self.data, "context-intelligence")
         self.assertIn("Provisional", formula)
 
+
+    def test_dashboard_copy_matches_docs(self):
+        # The dashboard's Docker build context is dashboard/, so it cannot read
+        # docs/data/metrics.json at build time and ships its own copy instead.
+        copy = ROOT / "dashboard" / "src" / "data" / "metrics.json"
+        self.assertTrue(copy.exists(), f"missing {copy.relative_to(ROOT)}")
+        self.assertEqual(
+            copy.read_bytes(), DATA_PATH.read_bytes(),
+            "dashboard/src/data/metrics.json drifted: cp docs/data/metrics.json dashboard/src/data/metrics.json",
+        )
 
 def find_axis_rubric(data, axis_id):
     return next(a for a in _axes(data) if a["id"] == axis_id)["rubric"]

@@ -74,6 +74,12 @@ describe("metrics", () => {
     expect(row.tokens).toBe(TOTAL_TOKENS);
   });
 
+  it("personRow picks the top pillar by its 0-100 score, not score over weight", () => {
+    // Breadth 96 is the best pillar; dividing by weight would crown Savvy (88/15).
+    seed(db);
+    expect(buildTeamOverview(db).people[0].topPillar).toBe("Breadth");
+  });
+
   it("buildTeamOverview aggregates avg, coverage, usage over time", () => {
     seed(db);
     const o = buildTeamOverview(db);
@@ -138,7 +144,7 @@ describe("metrics", () => {
 
   it("returns an empty overview for an empty database", () => {
     expect(buildTeamOverview(db)).toEqual({
-      people: [], avgAq: null, avgAqDelta: null, currentMonth: null,
+      people: [], avgAq: null, avgAqDelta: null, currentMonth: null, previousMonth: null,
       coverage: { withCurrentMonth: 0, total: 0 },
       tokensCurrentMonth: 0, costCurrentMonth: 0, tokensDelta: null, costDelta: null, usageOverTime: [],
       availableMonths: [], pillarAverages: [], modelMix: [], teamAqTrend: [],
@@ -226,6 +232,18 @@ describe("metrics", () => {
     expect(prof?.pillars.map((x) => x.name)).toEqual(["Breadth", "Craft", "Efficiency", "Savvy"]);
     expect(prof?.scorecard.find((s) => s.key === "planning")?.value).toBe(10.0);
     expect(buildPersonProfile(db, 999, "2026-06")).toBeNull();
+  });
+
+  it("buildPersonProfile keeps each axis's signals for the axis sheet", () => {
+    const p = upsertPerson(db, "ada@example.com", "Ada");
+    const s = makeSummary();
+    s.profile.aq.pillars[0].axes[0].signals = { subagent_types: 2, fanout_median: 1 };
+    // A malformed signals block reads as no signals, not as a crash.
+    s.profile.aq.pillars[0].axes[1].signals = "nope";
+    put(db, p.id, "2026-06", s);
+    const breadth = buildPersonProfile(db, p.id, "2026-06")!.pillars[0];
+    expect(breadth.axes[0]).toEqual({ name: "Orchestration", weight: 30, score: 30, signals: { subagent_types: 2, fanout_median: 1 } });
+    expect(breadth.axes[1].signals).toEqual({});
   });
 
   it("buildPersonProfile links both neighbours from a middle month", () => {
@@ -390,6 +408,17 @@ describe("metrics", () => {
       expect(o.people[0].aq).toBe(90);
     });
 
+    it("names the month the AQ delta compares against, even when a later month exists", () => {
+      const ada = upsertPerson(db, "ada@example.com", "Ada");
+      for (const [mk, aq] of [["2026-05", 70], ["2026-06", 80], ["2026-07", 85]] as const) {
+        put(db, ada.id, mk, makeSummary({ profile: { aq: { aq_0_100: aq, tier: "Proficient" } } }));
+      }
+      const june = buildTeamOverview(db, "2026-06");
+      expect(june.avgAqDelta).toBe(10);
+      expect(june.previousMonth).toBe("2026-05");
+      expect(buildTeamOverview(db, "2026-05").previousMonth).toBeNull();
+    });
+
     it("falls back to latest on an unknown month, without throwing", () => {
       seed(db);
       const o = buildTeamOverview(db, "1999-01");
@@ -404,6 +433,8 @@ describe("metrics", () => {
       const o = buildTeamOverview(db, "2026-06");
       expect(o.coverage).toEqual({ withCurrentMonth: 0, total: 1 });
       expect(o.avgAq).toBeNull();
+      // Nobody scored that month: the trend says "no data", never an AQ of 0.
+      expect(o.teamAqTrend).toEqual([{ monthKey: "2026-06", aq: null }]);
     });
 
     it("compares tokens/cost against the exact prior month, not a window-spanning total", () => {

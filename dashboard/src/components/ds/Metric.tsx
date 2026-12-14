@@ -43,12 +43,9 @@ export function Metric({
       {label && (
         <span
           style={{
-            fontFamily: "var(--font-figure)",
-            fontSize: "var(--size-label)",
-            fontWeight: "var(--weight-medium)",
-            letterSpacing: "var(--tracking-label)",
-            textTransform: "uppercase",
-            color: "var(--text-tertiary)",
+            fontSize: "var(--size-body)",
+            fontWeight: "var(--weight-semibold)",
+            color: "var(--text-secondary)",
           }}
         >
           {label}
@@ -59,14 +56,14 @@ export function Metric({
           style={{
             font: SIZE_FONT[size],
             letterSpacing: "var(--tracking-metric)",
-            color: tone === "accent" ? "var(--accent)" : "var(--text-primary)",
+            color: tone === "accent" ? "var(--text-accent)" : "var(--text-primary)",
             fontVariantNumeric: "tabular-nums",
           }}
         >
           {value}
         </span>
         {unit && (
-          <span style={{ font: "var(--type-body-sm)", color: "var(--text-secondary)", fontFamily: "var(--font-figure)" }}>
+          <span style={{ font: "var(--type-body-lg)", color: "var(--text-secondary)" }}>
             {unit}
           </span>
         )}

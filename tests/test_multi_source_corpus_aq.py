@@ -174,54 +174,15 @@ class TestMultiSourceCorpusAq(unittest.TestCase):
                            5 * codex["tool_calls_total"] / codex["total_sessions"])
         self.assertGreater(codex["total_sessions"], claude["total_sessions"])
 
-    def test_merged_rate_denominator_is_the_pooled_tool_call_count(self):
-        verification = self._axis(self.stats["agentic"], "Craft", "Verification")
-        by_source = self.stats["scoring_inputs_by_source"]
-        pooled_calls = sum(b["window"]["volume"]["tool_calls_total"]
-                           for b in by_source.values())
-        self.assertEqual(verification["signals"]["tool_calls"], pooled_calls)
-        self.assertEqual(verification["signals"]["tool_calls"],
-                         self.stats["volume"]["tool_calls_total"])
-        self.assertAlmostEqual(
-            verification["signals"]["review_skills_per_call"],
-            round(verification["signals"]["review_skills"] / pooled_calls, 6), places=9)
-
-    def test_merged_rate_is_not_the_pooled_session_rate(self):
-        """The regression this replaces: dividing the same numerator by merged SESSIONS.
-
-        Pin the RATIO between the two denominators rather than asserting some factor is
-        "large": the ratio IS mean tool calls per session, so this fails both if the rate
-        reverts to a session denominator (ratio collapses to 1) and if the fixture stops
-        having sources of opposite density (ratio drifts). A magic threshold would only
-        catch the first, and would silently track whatever the fixture happens to be.
-        """
-        verification = self._axis(self.stats["agentic"], "Craft", "Verification")
-        sessions = self.stats["volume"]["total_sessions"]
-        per_call = verification["signals"]["review_skills_per_call"]
-        per_session = verification["signals"]["review_skills"] / sessions
-        self.assertAlmostEqual(
-            per_session / per_call,
-            self.stats["volume"]["tool_calls_total"] / sessions, places=3)
-        # And the denominators are far enough apart that the distinction is not academic:
-        # a session on this corpus carries several tool calls, so scoring per session
-        # inflates the same numerator severalfold.
-        self.assertGreater(per_session, 5 * per_call)
-
-    def test_codex_one_shots_do_not_bury_the_verification_claude_did(self):
-        """The dilution the change exists to fix: 30 one-shot sessions carrying a fraction
-        of the tool volume must move the merged reading by roughly their share of the WORK,
-        not by their share of the session count."""
-        merged = self._axis(self.stats["agentic"], "Craft", "Verification")["normalized_score"]
-        by_source = self.summary["profiles_by_source"]["by_source"]
-        claude_alone = self._axis(by_source["claude"]["aq"], "Craft",
-                                  "Verification")["normalized_score"]
-        codex_alone = self._axis(by_source["codex"]["aq"], "Craft",
-                                 "Verification")["normalized_score"]
-        self.assertGreater(claude_alone, codex_alone)
-        self.assertGreaterEqual(merged, codex_alone)
-        self.assertLessEqual(merged, claude_alone)
-        # Codex carries 30% of the tool calls here, so it may not cost more than half.
-        self.assertGreater(merged, claude_alone * 0.5)
+    def test_verification_is_not_scored_without_eligible_change_sessions(self):
+        """S8 replaced the pooled per-call review rate with per-session coverage, so the
+        dilution the old tests guarded (Codex one-shots inflating a pooled denominator) can
+        no longer happen: one-shot sessions are not eligible change sessions and never
+        enter the coverage denominator. This fixture has no eligible change session at
+        all, so Verification is not applicable rather than scored from review volume."""
+        self.assertEqual(self.stats["behavior"]["eligible_change_sessions"], 0)
+        craft = next(p for p in self.stats["agentic"]["pillars"] if p["name"] == "Craft")
+        self.assertIn("Verification", craft.get("not_applicable", []))
 
     def test_summary_publishes_per_source_and_aggregate_profiles(self):
         """score_by_source's multi-source branch, exercised from a real two-source run —

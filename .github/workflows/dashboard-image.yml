@@ -54,7 +54,7 @@ jobs:
       - name: Boot the container
         run: |
           docker run -d --rm --name dash -p 3000:3000 \
-            -e TEAM_TOKEN=dev -e JWT_SECRET=ci-secret-32-bytes-minimum-please \
+            -e TEAM_TOKEN=dev -e DASHBOARD_KEY=ci-dashboard-key -e JWT_SECRET=ci-secret-32-bytes-minimum-please \
             gnomon-dashboard:ci
           for i in $(seq 1 30); do
             curl -fsS http://localhost:3000/ >/dev/null && exit 0
@@ -64,7 +64,7 @@ jobs:
           docker logs dash >&2 || true
           exit 1
       - run: TEAM_TOKEN=dev DASHBOARD_BASE=http://localhost:3000 pytest tests/dashboard_contract_test.py -v
-      - run: TEAM_TOKEN=dev BASE=http://localhost:3000 ./dashboard/scripts/smoke-e2e.sh
+      - run: TEAM_TOKEN=dev DASHBOARD_KEY=ci-dashboard-key BASE=http://localhost:3000 ./dashboard/scripts/smoke-e2e.sh
       - if: always()
         run: docker logs dash || true
       - if: always()

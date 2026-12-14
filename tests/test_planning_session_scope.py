@@ -5,9 +5,8 @@ import unittest
 
 from gnomon.cli.accumulator import Accumulator
 from gnomon.scoring.aggregate import score_by_source
-from gnomon.scoring.gstack import (
-    _planning_skill_evidence, _planning_skill_share, compute_scores, score_breakdown,
-)
+from gnomon.scoring.gstack import compute_scores, score_breakdown
+from gnomon.scoring.planning_evidence import _planning_skill_evidence, _planning_skill_share
 from gnomon.scoring.inputs import build_scoring_inputs
 from gnomon.scoring.versioning import SCORE_CONTRACT_ID
 from gnomon.sources import iter_events
@@ -169,6 +168,17 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
         acc.begin_file(source, f"{source}.jsonl")
         return acc
 
+    def _make_eligible(self, acc, sid, *, timestamp="2026-01-15T10:01:00Z", identity=False):
+        # S10: planning practice is measured only for eligible change sessions.
+        for path in ("/repo/first.py", "/repo/second.py"):
+            event = _event(sid, timestamp=timestamp, tool={
+                "type": "tool_use", "name": "Edit",
+                "input": {"file_path": path, "new_string": "value = 1"},
+            })
+            if not identity:
+                event["isSidechain"] = None
+            acc.observe(event, None, None)
+
     def test_child_marker_does_not_credit_shared_root_sid(self):
         acc = self._acc("cursor")
         acc.observe(_event("same", sidechain=False), None, None)
@@ -176,6 +186,7 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
             "type": "tool_use", "name": "Bash",
             "input": {"command": "cat /x/skills/writing-plans/SKILL.md"},
         }), None, None)
+        self._make_eligible(acc, "same")  # S10: establish an eligible change session.
         stats = acc.to_source_stats("cursor", None, None)["behavior"]
         self.assertEqual(stats["planning_skill_sessions"], 0)
         self.assertEqual(stats["planning_skill_eligible_sessions"], 1)
@@ -187,6 +198,7 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
         acc.observe(_event("root", source_skill="writing-plans"), None, None)
         acc.observe(_event("root", source_skill="writing-plans"), None, None)
         acc.observe(_event("child", sidechain=True, source_skill="writing-plans"), None, None)
+        self._make_eligible(acc, "root")  # S10: retain root planning credit under eligibility.
         behavior = acc.to_source_stats("claude", None, None)["behavior"]
         self.assertEqual((behavior["planning_skill_sessions"],
                           behavior["planning_skill_eligible_sessions"]), (1, 1))
@@ -230,6 +242,7 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
                 "input": {"file_path": "/x/skills/writing-plans/SKILL.md"}}
         root = self._acc()
         root.observe(_event("root", tool=read), None, None)
+        self._make_eligible(root, "root")  # S10: planning numerator needs eligible changes.
         root_behavior = root.to_source_stats("claude", None, None)["behavior"]
         self.assertEqual((
             root_behavior["planning_skill_sessions"],
@@ -251,6 +264,7 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
                                 "prompt": "plan the feature"}}
         acc = self._acc()
         acc.observe(_event("root", tool=agent_tool), None, None)
+        self._make_eligible(acc, "root")  # S10: planning numerator needs eligible changes.
         behavior = acc.to_source_stats("claude", None, None)["behavior"]
         self.assertEqual((
             behavior["planning_skill_sessions"],
@@ -264,6 +278,7 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
         acc = self._acc()
         acc.observe(_event("root"), None, None)
         acc.observe(_event("child", sidechain=True, tool=agent_tool), None, None)
+        self._make_eligible(acc, "root")  # S10: planning numerator needs eligible changes.
         behavior = acc.to_source_stats("claude", None, None)["behavior"]
         self.assertEqual(behavior["planning_skill_sessions"], 0)
         self.assertEqual(behavior["planning_skill_eligible_sessions"], 1)
@@ -309,6 +324,7 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
         for source in ("claude", "codex"):
             acc.begin_file(source, source)
             acc.observe(_event("same", source_skill="writing-plans"), None, None)
+            self._make_eligible(acc, "same")  # S10: aggregate only eligible sessions.
         behavior = acc.to_corpus_stats(None, None, False)["behavior"]
         self.assertEqual(behavior["planning_skill_sessions"], 2)
         self.assertEqual(behavior["planning_skill_eligible_sessions"], 2)
@@ -320,21 +336,23 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
         behavior = acc.to_corpus_stats(None, None, False)["behavior"]
         self.assertEqual(behavior["planning_skill_sessions"], 2)
         self.assertEqual(behavior["planning_skill_eligible_sessions"], 2)
-        self.assertEqual(behavior["planning_skill_unmeasured_sessions"], 1)
-        self.assertEqual(behavior["planning_skill_session_scope_state"], "partial")
+        # S10: an unmeasured source contributes only when it has eligible change work.
+        self.assertEqual(behavior["planning_skill_unmeasured_sessions"], 0)
+        self.assertEqual(behavior["planning_skill_session_scope_state"], "measured")
         self.assertEqual(behavior["planning_skill_session_share"], 1.0)
-        self.assertAlmostEqual(
-            behavior["planning_skill_session_coverage"], 2 / 3, places=6)
+        self.assertEqual(behavior["planning_skill_session_coverage"], 1.0)
 
-    def test_unknown_identity_is_unmeasured_until_same_session_has_authoritative_root(self):
+    def test_unknown_identity_is_excluded_until_same_session_has_authoritative_root(self):
         acc = self._acc("codex")
         unknown = _event("same")
         unknown["isSidechain"] = None
         acc.observe(unknown, None, None)
+        self._make_eligible(acc, "same", identity=True)  # S10: eligible facts retain unknown identity.
         first = acc.to_source_stats("codex", None, None)["behavior"]
-        self.assertEqual(first["planning_skill_unmeasured_sessions"], 1)
-        self.assertEqual(first["planning_skill_session_scope_state"], "unmeasured")
-        self.assertIsNone(first["planning_skill_session_coverage"])
+        # S10: no planning-practice denominator exists until an eligible, measured root.
+        self.assertEqual(first["planning_skill_unmeasured_sessions"], 0)
+        self.assertEqual(first["planning_skill_session_scope_state"], "measured")
+        self.assertEqual(first["planning_skill_session_coverage"], 1.0)
 
         acc.observe(_event("same", source_skill="writing-plans"), None, None)
         resolved = acc.to_source_stats("codex", None, None)["behavior"]
@@ -346,16 +364,18 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
         ), (1, 1, 0, "measured"))
         self.assertEqual(resolved["planning_skill_session_coverage"], 1.0)
 
-    def test_month_and_corpus_partial_evidence_include_zero_tool_sessions(self):
+    def test_month_and_corpus_exclude_ineligible_sessions_from_planning_practice(self):
         acc = Accumulator()
         acc.begin_file("claude", "claude")
         acc.observe(_event("measured-zero-tool", source_skill="writing-plans",
                            timestamp="2026-01-15T00:00:00Z"), None, None)
+        self._make_eligible(acc, "measured-zero-tool", timestamp="2026-01-15T00:01:00Z")
         acc.begin_file("gemini", "gemini")
         unsupported = _event("unsupported-zero-tool",
                              timestamp="2026-02-15T00:00:00Z")
         unsupported.pop("isSidechain")
         acc.observe(unsupported, None, None)
+        # S10: unsupported-source sessions without eligible code changes are excluded.
 
         corpus = acc.to_corpus_stats(None, None, False)["behavior"]
         self.assertEqual((
@@ -363,9 +383,9 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
             corpus["planning_skill_eligible_sessions"],
             corpus["planning_skill_unmeasured_sessions"],
             corpus["planning_skill_session_scope_state"],
-        ), (1, 1, 1, "partial"))
+        ), (1, 1, 0, "measured"))
         self.assertEqual(corpus["planning_skill_session_share"], 1.0)
-        self.assertEqual(corpus["planning_skill_session_coverage"], 0.5)
+        self.assertEqual(corpus["planning_skill_session_coverage"], 1.0)
 
         monthly = acc.to_corpus_stats(None, None, False)["_scoring_monthly_full"]
         by_month = {row["month"]: row["stats_full"]["behavior"] for row in monthly}
@@ -378,13 +398,15 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
             by_month["2026-02"]["planning_skill_eligible_sessions"],
             by_month["2026-02"]["planning_skill_unmeasured_sessions"],
             by_month["2026-02"]["planning_skill_session_scope_state"],
-        ), (0, 1, "unmeasured"))
+        ), (0, 0, "unmeasured"))
 
     def test_month_fields_use_matching_qualified_sets(self):
         acc = self._acc()
         acc.observe(_event("jan", source_skill="writing-plans",
                            timestamp="2026-01-15T00:00:00Z"), None, None)
         acc.observe(_event("feb", timestamp="2026-02-15T00:00:00Z"), None, None)
+        self._make_eligible(acc, "jan", timestamp="2026-01-15T00:01:00Z")  # S10: month-scoped eligibility.
+        self._make_eligible(acc, "feb", timestamp="2026-02-15T00:01:00Z")  # S10: month-scoped eligibility.
         monthly = acc.to_source_stats("claude", None, None)["_scoring_monthly_full"]
         by_month = {row["month"]: row["stats_full"]["behavior"] for row in monthly}
         self.assertEqual(by_month["2026-01"]["planning_skill_session_share"], 1.0)
@@ -394,6 +416,7 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
         acc = self._acc("cursor")
         acc.observe(_event("root"), None, None)
         acc.observe(_event("root", source_skill="writing-plans", synthetic=True), None, None)
+        self._make_eligible(acc, "root")  # S10: qualify the root session.
         behavior = acc.to_source_stats("cursor", None, None)["behavior"]
         self.assertEqual((behavior["planning_skill_sessions"],
                           behavior["planning_skill_eligible_sessions"]), (1, 1))
@@ -410,6 +433,7 @@ class TestQualifiedPlanningAggregation(unittest.TestCase):
         acc.observe(_event("root", timestamp="2026-01-15T23:59:00Z"), None, None)
         acc.observe(_event("root", source_skill="writing-plans", synthetic=True,
                            timestamp="2026-02-15T00:01:00Z"), None, None)
+        self._make_eligible(acc, "root")  # S10: qualify the root session.
         behavior = acc.to_source_stats("cursor", None, None)["behavior"]
         self.assertEqual((behavior["planning_skill_sessions"],
                           behavior["planning_skill_eligible_sessions"]), (1, 1))
@@ -451,7 +475,7 @@ class TestPlanningScoringContract(unittest.TestCase):
         self.assertEqual(behavior["planning_skill_eligible_sessions"], 4)
         self.assertEqual(behavior["planning_skill_unmeasured_sessions"], 0)
         self.assertEqual(behavior["planning_skill_session_share"], 0.25)
-        self.assertEqual(SCORE_CONTRACT_ID, "19:19:19")
+        self.assertEqual(SCORE_CONTRACT_ID, "21:21:21")
 
     def test_scoring_inputs_do_not_disable_legacy_fallback_with_null_keys(self):
         stats = _rich_stats({"planning_skill_sessions": 2})

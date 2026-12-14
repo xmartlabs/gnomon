@@ -109,34 +109,58 @@ def _clean_dashboard_url(value):
     return value.rstrip("/") if value else None
 
 
+# Names the dashboard URL had before dashboard_url, mapped to how the error
+# names each one and its replacement. They are no longer read: falling back to
+# the default server instead would upload to a server the user never chose.
+_REMOVED_URL_NAMES = {
+    "--mirdash-base": ("--mirdash-base", "--dashboard-url"),
+    "GNOMON_MIRDASH_BASE": ("GNOMON_MIRDASH_BASE", "GNOMON_DASHBOARD_URL"),
+    "mirdash_base": ('"mirdash_base" in ~/.config/gnomon/config.json', '"dashboard_url"'),
+}
+
+
+def _refuse_removed_url_name(name):
+    """Stop the run with a message naming a removed URL name's replacement."""
+    old, new = _REMOVED_URL_NAMES[name]
+    raise SystemExit(f"{old} is no longer supported; use {new} instead.")
+
+
 def resolve_dashboard_url(argv, default=None):
     """Resolve the dashboard URL from CLI, environment, config, or default.
 
     Precedence (first set value wins). Every CLI flag beats every environment
-    variable, so an explicit --mirdash-base is never overridden by an exported
+    variable, so an explicit --dashboard-url is never overridden by an exported
     GNOMON_DASHBOARD_URL:
       1. --dashboard-url[=URL]
-      2. --mirdash-base[=URL] (backward compatibility)
-      3. GNOMON_DASHBOARD_URL
-      4. GNOMON_MIRDASH_BASE (backward compatibility)
-      5. config ``dashboard_url``
-      6. config ``mirdash_base`` (backward compatibility)
-      7. ``default``
+      2. GNOMON_DASHBOARD_URL
+      3. config ``dashboard_url``
+      4. ``default``
+
+    The removed names --mirdash-base, GNOMON_MIRDASH_BASE and config
+    ``mirdash_base`` keep their old place in that order: when one of them would
+    have picked the server, the run stops with SystemExit instead of falling
+    through to another server. One that a current name outranks is ignored.
     """
     for option in ("--dashboard-url", "--mirdash-base"):
         value = _cli_option_value(argv, option)
         if value:
+            if option in _REMOVED_URL_NAMES:
+                _refuse_removed_url_name(option)
             return _clean_dashboard_url(value)
 
     for name in ("GNOMON_DASHBOARD_URL", "GNOMON_MIRDASH_BASE"):
         value = os.environ.get(name, "")
         if str(value).strip():
+            if name in _REMOVED_URL_NAMES:
+                _refuse_removed_url_name(name)
             return _clean_dashboard_url(value)
 
     cfg = _gnomon_config()
     for key in ("dashboard_url", "mirdash_base"):
         value = cfg.get(key) if isinstance(cfg, dict) else None
         if value is not None and str(value).strip():
+            if key in _REMOVED_URL_NAMES:
+                _refuse_removed_url_name(key)
             return _clean_dashboard_url(value)
 
     return _clean_dashboard_url(default)

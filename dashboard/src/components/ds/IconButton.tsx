@@ -40,7 +40,7 @@ export function IconButton({
         background: pressed ? "var(--surface-active)" : hover ? "var(--surface-hover)" : "transparent",
         color: disabled ? "var(--text-tertiary)" : "var(--text-secondary)",
         border: bordered ? "var(--rule-width) solid var(--rule-default)" : "var(--rule-width) solid transparent",
-        borderRadius: "var(--radius-sm)",
+        borderRadius: "var(--radius-md)",
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.4 : 1,
         transition: "var(--transition-control)",

@@ -49,8 +49,7 @@ DARK_CSS = """[data-theme="dark"] {
   --accent-pressed: var(--blue-100);
   --accent-on: var(--grey-950);
   --accent-subtle: var(--blue-900);
-  --accent-mark: var(--blue-300);
-  --accent-mark-shadow: var(--blue-700);
+  --accent-mark: #F4508A;
 
   --positive: #7FC79E;
   --positive-subtle: #0E2E1E;

@@ -68,6 +68,14 @@ describe("coach-team", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
+  it("prompts each pillar average on its 0-100 scale with its AQ share", async () => {
+    const create = mockCreate(() => toolReply("team_insight", INSIGHT_INPUT));
+    await getTeamInsight(db, input);
+
+    const prompt = (create.mock.calls[0][0] as { messages: { content: string }[] }).messages[0].content;
+    expect(prompt).toContain("Breadth 96.0/100 (30% of AQ)");
+  });
+
   it("caches under coach-team:, never colliding with the per-person coach: prefix", async () => {
     mockCreate(() => toolReply("team_insight", INSIGHT_INPUT));
     await getTeamInsight(db, input);

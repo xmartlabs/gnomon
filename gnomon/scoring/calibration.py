@@ -19,7 +19,7 @@ CALIBRATION_CONSTANT_NAMES = (
     # density term was replaced by a no-target per-session coverage fraction) -- all three
     # constants left this set, the source of 17:17:17's genuinely new fingerprint.)
     "SKILLS_TOTAL_PER_CALL_TARGET",
-    "REVIEW_SKILLS_PER_CALL_TARGET",
+    # v21 review coverage is a per-change-session fraction, not a per-call rate.
     "COMPOUNDING_WRITES_PER_CALL_TARGET",
     # the evidence floor those rate terms are scored through (occurrences implied by target)
     "RATE_MIN_EXPECTED_AT_TARGET",
@@ -45,6 +45,7 @@ CALIBRATION_CONSTANT_NAMES = (
     "OFFLOAD_SHARE_TARGET",
     "CLI_SHARE_TARGET",
     "CHURN_MIN",
+    "STATIC_CHECK_CREDIT",
     "WINDOW",
     "PLAN_MIN_LINES",
     "PLAN_MIN_STEPS",
@@ -62,7 +63,11 @@ CALIBRATION_CONSTANT_NAMES = (
 # Numeric constants in aq.py that do NOT affect a score, with the reason. The drift test
 # demands every numeric constant be in one list or the other, so an unclassified addition
 # fails rather than slipping through as uncovered.
-NON_CALIBRATION_CONSTANT_NAMES = ()
+NON_CALIBRATION_CONSTANT_NAMES = (
+    # v21 uses review coverage per eligible change session; this --tools-only rate
+    # is diagnostic and no longer contributes to any score.
+    "REVIEW_SKILLS_PER_CALL_TARGET",
+)
 
 # Score-affecting calibration outside aq.py. Registered absence is fingerprinted,
 # preserving compatibility for replayed payloads that use historical blend inputs.
@@ -171,14 +176,26 @@ CALIBRATION_FINGERPRINTS = {
     # remain unchanged, but the governed calibration surface is genuinely new and therefore
     # gets a unique fingerprint rather than a documented zero-delta duplicate.
     "19:19:19": "8359e20e5f0fce17",
+    # v20 (Codex test-outcome pairing; linked codex_exec worker attribution and dispatch;
+    # send_message dispatches; template-literal parsing; read-only Bash explore with monthly
+    # category accounting; Fable routing tier): real score deltas for corpora with those
+    # shapes, but no registered CALIBRATION_CONSTANT_NAMES value changed. `_MODEL_TIERS` is
+    # intentionally not a registered calibration constant; registering it is a separate
+    # calibration-governance decision. The digest therefore equals v19's, following v18.
+    "20:20:20": "8359e20e5f0fce17",
+    # v21 changes Verification to per-change-session review coverage; this target no longer
+    # affects a score and leaves the registered calibration surface. STATIC_CHECK_CREDIT
+    # (a typecheck- or lint-only change session counts half) joins it before 21 ships.
+    "21:21:21": "5c64ab879810f6e1",
 }
 
 # Contract IDs whose fingerprint is a DOCUMENTED, deliberate duplicate of the contract
 # they immediately followed: the bump was score-affecting through a derivation/taxonomy
 # change (H10 active_hours union, WU4 ORCHESTRATION_TOOLS gate, v18's PowerShell shell
-# taxonomy), not a registered CALIBRATION_CONSTANT_NAMES value, so no constant moved and the
-# digest is legitimately unchanged. test_calibration_contract.py's injectivity guard excludes
-# exactly these IDs; any OTHER duplicate fingerprint remains the accidental-drift failure
-# mode it exists to catch.
+# taxonomy, v20's attribution/classification corrections and routing-tier addition), not a
+# registered CALIBRATION_CONSTANT_NAMES value, so no constant moved and the digest is
+# legitimately unchanged. `_MODEL_TIERS` remains unregistered. test_calibration_contract.py's
+# injectivity guard excludes exactly these IDs; any OTHER duplicate fingerprint remains the
+# accidental-drift failure mode it exists to catch.
 ZERO_CALIBRATION_DELTA_CONTRACT_IDS = frozenset(
-    {"14:14:14", "15:15:15", "16:16:16", "18:18:18"})
+    {"14:14:14", "15:15:15", "16:16:16", "18:18:18", "20:20:20"})

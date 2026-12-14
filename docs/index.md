@@ -1,6 +1,8 @@
 ---
 template: home.html
 hide: [navigation, toc]
+search:
+  exclude: true
 ---
 
 # gnomon
