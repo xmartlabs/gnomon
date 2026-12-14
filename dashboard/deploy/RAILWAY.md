@@ -100,12 +100,13 @@ logs are visible; variables stay private.
 
 1. Create a project from the GitHub repository and set **Root Directory** to
    `dashboard`, as in the template.
-2. Add `DEMO_MODE=1`, a `TEAM_TOKEN` and a `DASHBOARD_KEY`, each its own
+2. Add `DEMO_MODE=1`, a `TEAM_TOKEN` and a `DEMO_DASHBOARD_KEY`, each its own
    value. The demo shows both to everyone, so easy words such as `gnomon-demo`
-   and `gnomon-demo-key` are fine; never reuse a real dashboard's.
+   and `gnomon-demo-key` are fine; never reuse a real dashboard's token. A demo
+   ignores `DASHBOARD_KEY`, so leave it out.
 3. Add a volume mounted on `/data`, so visitors' uploads survive a redeploy.
    The deploy log shows `Demo mode: a fictional team, plus each visitor's own
-   uploads` and no warnings; without `DASHBOARD_KEY` it stops with a FATAL.
+   uploads` and no warnings; without `DEMO_DASHBOARD_KEY` it stops with a FATAL.
 4. Open **Settings → Networking → Generate Domain** on port 3000.
 5. In the project's settings, set its visibility to public.
 6. In the template's settings, pick this project as its demo.

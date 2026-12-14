@@ -18,7 +18,8 @@ export async function POST(req: Request): Promise<Response> {
   const form = new URLSearchParams(await req.text());
   const next = safeNext(form.get("next"));
 
-  // Closed until the operator sets a usable DASHBOARD_KEY. Nothing can match,
+  // Closed until the operator sets a usable key (DASHBOARD_KEY, or
+  // DEMO_DASHBOARD_KEY in a demo). Nothing can match,
   // so this is not a failed guess and spends nothing from the throttle; the
   // form shows the not-configured message itself.
   if (!dashboardKey()) return seeOther(`/login?${new URLSearchParams({ next })}`);

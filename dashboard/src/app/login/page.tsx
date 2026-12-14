@@ -54,7 +54,7 @@ export default async function LoginPage({
         </div>
 
         <h1 className="serif mt-8 mb-2.5 text-[34px] leading-[1.1] font-bold tracking-[-0.01em]">
-          {configured ? "Sign in" : "Dashboard closed"}
+          {configured ? "Sign in" : demo ? "Demo not set up" : "Dashboard closed"}
         </h1>
         {demo && configured ? (
           <p className="mb-6 max-w-[38ch] text-sm text-ink-60">
@@ -69,6 +69,12 @@ export default async function LoginPage({
           <p className="mb-6 max-w-[38ch] text-sm text-ink-60">
             Enter the dashboard key to see the team&apos;s metrics. It is not the team token the gnomon
             CLI asks for; whoever runs this dashboard holds it.
+          </p>
+        ) : demo ? (
+          <p className="max-w-[42ch] text-sm text-ink-60">
+            This demo signs in with <code className="num">DEMO_DASHBOARD_KEY</code>, which its sign-in page
+            shows to every visitor. Whoever runs it has to set that variable to a value different from{" "}
+            <code className="num">TEAM_TOKEN</code>.
           </p>
         ) : (
           <p className="max-w-[42ch] text-sm text-ink-60">

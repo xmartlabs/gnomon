@@ -58,8 +58,8 @@ if [ -n "$oidc_set" ]; then
 fi
 
 # DEMO_MODE=1 is a public dashboard: every visitor reads the fictional team
-# and their own uploads. Its /login shows DASHBOARD_KEY filled in, so a visitor
-# walks through a real sign-in; it still takes uploads, so TEAM_TOKEN and the
+# and their own uploads. Its /login shows DEMO_DASHBOARD_KEY filled in, so a
+# visitor walks through a real sign-in, and DASHBOARD_KEY is never read; it still takes uploads, so TEAM_TOKEN and the
 # volume matter as on any dashboard. Mirrors src/lib/demo.ts.
 demo=""
 if [ "$(trim "${DEMO_MODE:-}")" = "1" ]; then
@@ -84,8 +84,10 @@ fi
 # Without a usable key the demo's sign-in has nothing to fill in, and nobody
 # gets past /login without a provider account, so refuse to start. A key equal
 # to TEAM_TOKEN counts as unusable, as in the app (dashboardKey in auth.ts).
-if [ -n "$demo" ] && { [ -z "${DASHBOARD_KEY:-}" ] || [ "${DASHBOARD_KEY}" = "${TEAM_TOKEN:-}" ]; }; then
-  echo "FATAL: DEMO_MODE=1 needs DASHBOARD_KEY, set to something other than TEAM_TOKEN — the demo's sign-in page shows it filled in (see .env.example)" >&2
+# The demo has its own variable because its page shows the key to everyone: a
+# real DASHBOARD_KEY left in the environment never ends up there.
+if [ -n "$demo" ] && { [ -z "${DEMO_DASHBOARD_KEY:-}" ] || [ "${DEMO_DASHBOARD_KEY}" = "${TEAM_TOKEN:-}" ]; }; then
+  echo "FATAL: DEMO_MODE=1 needs DEMO_DASHBOARD_KEY, set to something other than TEAM_TOKEN — the demo's sign-in page shows it filled in; DASHBOARD_KEY is not used in demo mode (see docs/teams/dashboard.md)" >&2
   exit 1
 fi
 
