@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from gnomon.scoring import aq
+from gnomon.scoring import aq, calibration
 from tests.test_recompute_replay import (
     _ONE_MONTH_OVER_THE_CLAUDE_FIXTURE, _declaring_the_live_window, _run_summary,
 )
@@ -72,6 +72,11 @@ class CalibrationKitTests(unittest.TestCase):
             literal = key[:-len("_per_call")] if key.endswith("_per_call") else key
             self.assertIn(f'"{literal}"', source, target)
 
+    def test_every_calibration_constant_is_moved_or_explained(self):
+        moved = set(NAMES)
+        self.assertFalse(moved & set(kit.NOT_MOVED), moved & set(kit.NOT_MOVED))
+        self.assertEqual(moved | set(kit.NOT_MOVED), set(calibration.CALIBRATION_CONSTANT_NAMES))
+
     def test_signals_come_from_the_axes(self):
         self.assertIn(("Model mix", "distinct_models"), kit.signals(kit.score(self.single)[1]))
         self.assertEqual(kit.signals(kit.score(self.multi)[1]), {})
@@ -101,6 +106,31 @@ class CalibrationKitTests(unittest.TestCase):
         self.assertLessEqual(max(seen), 1.0)
         self.assertGreater(max(seen), aq.HARNESS_BELOW_TEAM_CREDIT)
 
+    def test_sensitivity_moves_the_static_check_credit_and_caps_it(self):
+        seen = []
+        real = kit.score
+
+        def spy(payload):
+            seen.append(aq.STATIC_CHECK_CREDIT)
+            return real(payload)
+
+        with mock.patch.object(kit, "score", spy):
+            kit.sensitivity(self.covered, NAMES, 200, random.Random(1))
+        self.assertLessEqual(max(seen), 1.0)
+        self.assertLess(min(seen), aq.STATIC_CHECK_CREDIT)
+        self.assertGreater(max(seen), aq.STATIC_CHECK_CREDIT)
+
+    def test_a_target_with_no_effect_stays_under_the_threshold_in_95_percent(self):
+        n, runs, over, total = 200, 300, 0, 0.0
+        noise = random.Random(3)
+        with mock.patch.object(kit, "score", lambda p: (noise.gauss(0, 1), {})):
+            for seed in range(runs):
+                share = kit.sensitivity(self.single, NAMES, n, random.Random(seed))[kit.CONTROL]
+                over += share > kit.noise_threshold(n)
+                total += share
+        self.assertAlmostEqual(total / runs, (kit.BINS - 1) / n, delta=0.25 * (kit.BINS - 1) / n)
+        self.assertLess(over / runs, 0.1)
+
     def test_sensitivity_skips_a_payload_no_target_moves(self):
         with mock.patch.object(kit, "score", return_value=(50.0, {})):
             self.assertIsNone(kit.sensitivity(self.single, NAMES, 50, random.Random(1)))
@@ -125,6 +155,41 @@ class CalibrationKitTests(unittest.TestCase):
         self.assertGreaterEqual(hi, point)
         self.assertGreater(hi - lo, 0)
 
+    def test_bootstrap_resamples_tested_and_static_only_sessions_together(self):
+        payload = copy.deepcopy(self.covered)
+        _behavior(payload)["static_only_change_sessions"] = 40
+        seen = []
+        real = kit.score
+
+        def spy(p):
+            b = _behavior(p)
+            seen.append((b["test_covered_change_sessions"], b["static_only_change_sessions"]))
+            return real(p)
+
+        with mock.patch.object(kit, "score", spy):
+            kit.bootstrap(payload, 200, random.Random(1))
+        self.assertTrue(all(t + s <= 100 for t, s in seen), max(t + s for t, s in seen))
+        self.assertGreater(len({s for _, s in seen}), 1)
+        self.assertAlmostEqual(sum(s for _, s in seen) / len(seen), 40, delta=3)
+
+    def test_bootstrap_keeps_an_absent_static_only_counter_absent(self):
+        payload = copy.deepcopy(self.covered)  # an upload from before the counter existed
+        _behavior(payload).pop("static_only_change_sessions", None)
+        seen = []
+        real = kit.score
+
+        def spy(p):
+            seen.append("static_only_change_sessions" in _behavior(p))
+            return real(p)
+
+        with mock.patch.object(kit, "score", spy):
+            kit.bootstrap(payload, 40, random.Random(1))
+        self.assertEqual(len(seen), 40)
+        self.assertNotIn(True, seen)
+
+    def test_bootstrap_has_no_range_without_session_shares(self):
+        self.assertIsNone(kit.bootstrap(self.single, 40, random.Random(1)))
+
     def test_bootstrap_does_not_touch_the_payload(self):
         before = json.dumps(self.covered, sort_keys=True)
         kit.bootstrap(self.covered, 20, random.Random(1))
@@ -137,8 +202,15 @@ class CalibrationKitTests(unittest.TestCase):
         self.assertIn("left out of table 1): 1", out)
         self.assertIn("skipped list.json: AttributeError", err)
         self.assertIn("skipped broken.json", err)
-        self.assertIn(f"| a.json | {self.profile_aq} |", out)
+        self.assertIn(f"| a.json | {kit.score(self.single)[0]:.1f} | no session shares to resample |", out)
         self.assertIn("| b.json |", out)
+
+    def test_main_prints_the_control_row_and_the_month_to_month_threshold(self):
+        out, _ = self.run_main({"a.json": self.covered})
+        self.assertIn(f"| {kit.CONTROL} |", out)
+        self.assertIn("in 95% of people at 50 draws", out)
+        self.assertIn("less than about 0.7 times that width", out)
+        self.assertNotIn("1.4 times", out)
 
     def test_main_rejects_a_directory_with_no_payloads(self):
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
