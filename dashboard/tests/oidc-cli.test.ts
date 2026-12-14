@@ -500,6 +500,36 @@ describe("DEMO_MODE=1 with OIDC on: the provider's sign-in keeps the upload in t
     expect((await verifyToken(tokenOf(again)))?.visitor).toBe(first);
   });
 
+  // The /cli-auth form posts from the dashboard's own page.
+  const typed = (fields: Record<string, string>) =>
+    POST(
+      new Request("http://internal:3000/api/cli-auth", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "sec-fetch-site": "same-origin" },
+        body: new URLSearchParams(fields).toString(),
+      })
+    );
+  const page = async () =>
+    renderToStaticMarkup(await CliAuthPage({ searchParams: Promise.resolve({ redirect_uri: CB, count: "1" }) }));
+
+  it("offers the provider and, below it, the team token with a name and email, even when any account may sign in", async () => {
+    process.env.OIDC_ALLOWED_DOMAINS = "*";
+    const html = await page();
+    expect(html).toContain("Sign in with Google");
+    expect(html).toContain('name="email"');
+    expect(html).toContain("Authorize with the team token");
+    expect(html).not.toContain("outside your company");
+  });
+
+  it("takes a typed sign-in with the team token whatever the email's domain", async () => {
+    for (const domains of ["*", "example.com"]) {
+      process.env.OIDC_ALLOWED_DOMAINS = domains;
+      const res = await typed({ team_token: TEST_TEAM_TOKEN, name: "Hedy", email: "hedy@example.com", method: "token", redirect_uri: CB, count: "1" });
+      expect(new URL(res.headers.get("location")!).origin).toBe("http://127.0.0.1:8799");
+      expect(visitorOf(res)).toMatch(/^[0-9a-f-]{36}$/);
+    }
+  });
+
   it("turns away an address of the fictional team, whatever its case", async () => {
     const res = await cliSignIn({ team_token: TEST_TEAM_TOKEN, redirect_uri: CB, count: "1" }, GOOD);
     expect(visitorOf(res)).toBeUndefined();

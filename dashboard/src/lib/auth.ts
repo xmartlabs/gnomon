@@ -2,7 +2,8 @@ import { SignJWT, jwtVerify } from "jose";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { visitorId } from "@/lib/demo";
+import { demoMode, visitorId } from "@/lib/demo";
+import { allowsAnyDomain } from "@/lib/oidc-config";
 import { dataDir } from "@/lib/paths";
 
 const MAX_TOKENS = 12; // mirror _MAX_BACKFILL in gnomon/upload/mirdash.py
@@ -36,6 +37,18 @@ export function teamTokenForOutsiders(): boolean {
   return (process.env.OIDC_ALLOW_TEAM_TOKEN ?? "").trim() === "1" && teamTokenConfigured();
 }
 
+/**
+ * Whether /cli-auth, with OIDC on, also takes the team token with a typed name
+ * and email. OIDC_ALLOW_TEAM_TOKEN opens it for people outside the allowed
+ * domains, so it stays shut when any account may use the provider. A demo
+ * opens it beside the provider whatever the domains: visitors pick either way
+ * in, and each upload lands in that visitor's own database.
+ */
+export function typedSignInBesideProvider(allowedDomains: string[]): boolean {
+  if (demoMode()) return teamTokenConfigured();
+  return teamTokenForOutsiders() && !allowsAnyDomain(allowedDomains);
+}
+
 /** TEAM_TOKEN authorizes uploads from the CLI; it does not open the pages. */
 export function checkTeamToken(input: string): boolean {
   return secretMatches(input, process.env.TEAM_TOKEN ?? "");
@@ -46,9 +59,13 @@ export function checkTeamToken(input: string): boolean {
  * it is not usable. A key equal to TEAM_TOKEN counts as unset: everyone who
  * uploads would read the whole team again, which is what the split prevents.
  * Null keeps the dashboard closed rather than falling back to TEAM_TOKEN.
+ *
+ * A demo reads DEMO_DASHBOARD_KEY instead, because its sign-in page shows the
+ * key to every visitor: a real dashboard's DASHBOARD_KEY left in the
+ * environment, or a DEMO_MODE=1 set by mistake, never ends up on the page.
  */
 export function dashboardKey(): string | null {
-  const key = process.env.DASHBOARD_KEY ?? "";
+  const key = (demoMode() ? process.env.DEMO_DASHBOARD_KEY : process.env.DASHBOARD_KEY) ?? "";
   if (!key || key === (process.env.TEAM_TOKEN ?? "")) return null;
   return key;
 }

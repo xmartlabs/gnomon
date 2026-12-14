@@ -29,51 +29,120 @@ const { useTempDbEnv } = await import("./helpers/env");
 
 const page = (path: string) => new NextRequest(`http://demo.example.com${path}`);
 
-describe("DEMO_MODE=1: open, read-only pages", () => {
+describe("DEMO_MODE=1: sign in with the dashboard key filled in, then the team view", () => {
   beforeEach(() => {
     useTempDbEnv();
     process.env.DEMO_MODE = "1";
+    for (const k of Object.keys(cookieJar)) delete cookieJar[k];
   });
   afterEach(() => {
     delete process.env.DEMO_MODE;
   });
 
-  it("lets a visitor without a session through the proxy", async () => {
+  const login = async (key: string) => {
+    const { POST } = await import("@/app/api/login/route");
+    return POST(
+      new Request("http://demo.example.com/api/login", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ dashboard_key: key, next: "/" }).toString(),
+      })
+    );
+  };
+
+  it("sends a visitor without a session to /login, as any dashboard does", async () => {
     const res = await proxy(page("/"));
-    expect(res.headers.get("location")).toBeNull();
-    expect(res.status).toBe(200);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+    await expect(requireViewer()).rejects.toThrow("redirect:/login");
   });
 
-  it("answers every page as the team view, with no session", async () => {
+  it("shows the demo's own key filled in on /login, and says why", async () => {
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain('value="sekret-demo"');
+    // DASHBOARD_KEY may belong to a real dashboard; a demo never prints it.
+    expect(html).not.toContain("sekret-dashboard");
+    expect(html).toContain("because this is a demo");
+    expect(html).toContain("fictional team");
+    // The teammate hint asks for a token from a manager; demo visitors upload from the header.
+    expect(html).not.toContain("Upload your metrics");
+  });
+
+  it("signs in with the key it shows, not DASHBOARD_KEY, and never throttles wrong ones", async () => {
+    const { _resetRateLimitForTests } = await import("@/lib/rate-limit");
+    _resetRateLimitForTests();
+    for (let i = 0; i < 10; i++) {
+      expect((await login("wrong")).headers.get("location")).toContain("error=invalid");
+    }
+    expect((await login("sekret-dashboard")).headers.get("location")).toContain("error=invalid");
+    const res = await login("sekret-demo");
+    expect(res.headers.get("location")).toBe("/");
+    expect(res.headers.getSetCookie().some((c) => c.startsWith("gnomon_session="))).toBe(true);
+  });
+
+  for (const [label, value] of [
+    ["unset", undefined],
+    ["equal to TEAM_TOKEN", "sekret-team"],
+  ] as const) {
+    it(`says what the demo needs when DEMO_DASHBOARD_KEY is ${label}`, async () => {
+      if (value === undefined) delete process.env.DEMO_DASHBOARD_KEY;
+      else process.env.DEMO_DASHBOARD_KEY = value;
+      const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+      expect(html).toContain("Demo not set up");
+      expect(html).toContain("DEMO_DASHBOARD_KEY");
+      expect(html).not.toContain("Dashboard closed");
+      expect(html).not.toContain('name="dashboard_key"');
+      expect(html).not.toContain("sekret-dashboard");
+      const res = await login("sekret-dashboard");
+      expect(res.headers.get("location")).toMatch(/^\/login\?/);
+      expect(res.headers.getSetCookie()).toEqual([]);
+    });
+  }
+
+  it("answers every page as the team view once signed in", async () => {
+    const { issueViewerSession } = await import("@/lib/session");
+    cookieJar.gnomon_session = await issueViewerSession();
     expect(await requireViewer()).toEqual({ kind: "manager" });
     expect(await requireViewer({ members: true })).toEqual({ kind: "manager" });
   });
 
-  it("sends /login to the dashboard", async () => {
-    await expect(LoginPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("redirect:/");
-  });
-
   it("shows a banner that the team is fictional, linking to the self-hosting guide", async () => {
+    const { issueViewerSession } = await import("@/lib/session");
+    cookieJar.gnomon_session = await issueViewerSession();
     const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
     expect(html).toContain("fictional team");
     expect(html).toContain('href="https://xmartlabs.github.io/gnomon/teams/dashboard/"');
-    expect(html).not.toContain("Sign out");
-  });
-
-  it("offers the upload button and its dialog to a visitor without a session", async () => {
-    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
     expect(html).toContain("Upload metrics");
     expect(html).toContain('id="upload-metrics-dialog"');
-    expect(html).toContain("http://demo.example.com");
   });
 });
 
 describe("DEMO_MODE unset: pages stay closed", () => {
-  beforeEach(() => useTempDbEnv());
+  beforeEach(() => {
+    useTempDbEnv();
+    for (const k of Object.keys(cookieJar)) delete cookieJar[k];
+  });
 
   it("still redirects a visitor without a session to /login", async () => {
     const res = await proxy(page("/"));
     expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+  });
+
+  it("never signs in with DEMO_DASHBOARD_KEY", async () => {
+    const { POST } = await import("@/app/api/login/route");
+    const res = await POST(
+      new Request("http://demo.example.com/api/login", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ dashboard_key: "sekret-demo", next: "/" }).toString(),
+      })
+    );
+    expect(res.headers.get("location")).toContain("error=invalid");
+    expect(res.headers.getSetCookie()).toEqual([]);
+    // Nor does the page fall back to it once DASHBOARD_KEY is gone.
+    delete process.env.DASHBOARD_KEY;
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("Dashboard closed");
+    expect(html).not.toContain("sekret-demo");
   });
 
   it("still sends requireViewer to /login without a session", async () => {
@@ -476,19 +545,6 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
     expect(html).not.toContain("dashboard key");
   });
 
-  it("sends the key sign-in form to the dashboard without checking anything", async () => {
-    const { POST: login } = await import("@/app/api/login/route");
-    const res = await login(
-      new Request("http://demo.example.com/api/login", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ dashboard_key: "wrong" }).toString(),
-      })
-    );
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/");
-    expect(res.headers.getSetCookie()).toEqual([]);
-  });
 });
 
 describe("DEMO_MODE unset: the token stays behind a manager session", () => {

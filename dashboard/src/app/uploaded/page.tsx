@@ -18,7 +18,7 @@ export default async function UploadedPage({
 }) {
   const { next } = await searchParams;
   const oidc = oidcSettings();
-  // A demo visitor reads their profile in this same browser, with no sign-in.
+  // A demo visitor reads their profile in this same browser, after a sign-in whose key is filled in.
   const demo = demoMode();
 
   return (
@@ -58,7 +58,7 @@ export default async function UploadedPage({
         </a>
         <p className="mt-2.5 text-center text-[12px] text-ink-60">
           {demo
-            ? "Only you see it, in this browser."
+            ? "Only you see it, in this browser. The sign-in comes with the key filled in."
             : oidc
               ? `Sign in with ${oidc.providerName} to see it.`
               : "Needs the dashboard key."}

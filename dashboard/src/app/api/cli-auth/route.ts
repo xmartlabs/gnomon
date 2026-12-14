@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
+import { checkTeamToken, isLoopbackRedirect, teamTokenConfigured, typedSignInBesideProvider } from "@/lib/auth";
 import { backToCli, backToCliForm, backToCliFromBrowser, cliTokens } from "@/lib/cli-callback";
 import { demoMode } from "@/lib/demo";
 import { OIDC_FLOW_COOKIE, OIDC_FLOW_MAX_AGE_S, OIDC_FLOW_PATH, startSignIn } from "@/lib/oidc";
-import { allowsAnyDomain, isCompanyAddress, isPlainEmail, oidcState } from "@/lib/oidc-config";
+import { isCompanyAddress, isPlainEmail, oidcState } from "@/lib/oidc-config";
 import { clearFails, clientIp, isRateLimited, recordFail } from "@/lib/rate-limit";
 import { requestIsHttps } from "@/lib/public-origin";
 import { fromThisSite } from "@/lib/same-site";
@@ -33,10 +33,9 @@ export async function POST(req: Request): Promise<Response> {
   }
   const askToken = oidc.mode === "off" || teamTokenConfigured();
   // With OIDC on, the typed-identity sign-in stays open only for outsiders,
-  // and only when the operator opted in.
-  // With OIDC_ALLOWED_DOMAINS=* every account signs in with the provider, so
-  // nobody is an outsider and the team token sign-in stays closed.
-  const outsiders = oidc.mode === "on" && teamTokenForOutsiders() && !allowsAnyDomain(oidc.settings.allowedDomains);
+  // when the operator opted in and not every account may use the provider;
+  // a demo keeps it open beside the provider (typedSignInBesideProvider).
+  const outsiders = oidc.mode === "on" && typedSignInBesideProvider(oidc.settings.allowedDomains);
 
   // Shed throttled callers before reading or parsing the body — that traffic is
   // exactly what the throttle exists to stop paying for.
@@ -133,8 +132,9 @@ export async function POST(req: Request): Promise<Response> {
   if (oidc.mode === "on") {
     if (!isPlainEmail(email)) return refuse("identity", 400);
     // A company address, or one on a company subdomain, signs in with the
-    // provider, or anyone holding the token could upload as that teammate.
-    if (isCompanyAddress(email, oidc.settings.allowedDomains)) {
+    // provider, or anyone holding the token could upload as that teammate. A
+    // demo visitor's upload lands in their own database, so any address goes.
+    if (!demoMode() && isCompanyAddress(email, oidc.settings.allowedDomains)) {
       if (wantsJson) {
         return NextResponse.json(
           {

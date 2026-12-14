@@ -1,6 +1,6 @@
-import { isLoopbackRedirect, teamTokenConfigured, teamTokenForOutsiders } from "@/lib/auth";
+import { isLoopbackRedirect, teamTokenConfigured, typedSignInBesideProvider } from "@/lib/auth";
 import { demoMode } from "@/lib/demo";
-import { allowsAnyDomain, oidcState } from "@/lib/oidc-config";
+import { oidcState } from "@/lib/oidc-config";
 import { cliAuthErrorMessage } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
 
@@ -26,8 +26,9 @@ export default async function CliAuthPage({
   // OIDC_ALLOW_TEAM_TOKEN: people without an account on the provider sign in
   // with the team token, a name and an email, under the provider's button.
   // With OIDC_ALLOWED_DOMAINS=* every account signs in with the provider, so
-  // nobody is an outsider and the team token sign-in stays closed.
-  const outsiders = oidc.mode === "on" && teamTokenForOutsiders() && !allowsAnyDomain(oidc.settings.allowedDomains);
+  // nobody is an outsider and the team token sign-in stays closed, except in a
+  // demo, which offers both ways in (typedSignInBesideProvider).
+  const outsiders = oidc.mode === "on" && typedSignInBesideProvider(oidc.settings.allowedDomains);
   // A fixed message per code, never text from the URL.
   const message = cliAuthErrorMessage(error);
 
@@ -116,7 +117,9 @@ export default async function CliAuthPage({
                 <div className="mt-8 border-t border-hairline pt-6">
                   <p className="mb-1 text-sm font-semibold text-ink">No {oidc.settings.providerName} account?</p>
                   <p className="mb-5 max-w-[38ch] text-[13px] text-ink-60">
-                    Enter the team token above with your name and an email outside your company&apos;s domain.
+                    {demo
+                      ? "Enter the team token above with your name and email instead."
+                      : "Enter the team token above with your name and an email outside your company's domain."}
                   </p>
                   <Field name="name" label="Name" type="text" placeholder="Grace Hopper" required={false} />
                   <Field name="email" label="Email" type="email" placeholder="grace@gmail.com" required={false} />

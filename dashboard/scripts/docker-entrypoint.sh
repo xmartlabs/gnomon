@@ -58,12 +58,13 @@ if [ -n "$oidc_set" ]; then
 fi
 
 # DEMO_MODE=1 is a public dashboard: every visitor reads the fictional team
-# and their own uploads, so DASHBOARD_KEY guards nothing there. It still takes uploads, so TEAM_TOKEN and
-# the volume matter as on any dashboard. Mirrors src/lib/demo.ts.
+# and their own uploads. Its /login shows DEMO_DASHBOARD_KEY filled in, so a
+# visitor walks through a real sign-in, and DASHBOARD_KEY is never read; it still takes uploads, so TEAM_TOKEN and the
+# volume matter as on any dashboard. Mirrors src/lib/demo.ts.
 demo=""
 if [ "$(trim "${DEMO_MODE:-}")" = "1" ]; then
   demo=1
-  echo "Demo mode: a fictional team, plus each visitor's own uploads; the pages and the team token are public."
+  echo "Demo mode: a fictional team, plus each visitor's own uploads; the dashboard key and the team token are shown to everyone."
 fi
 
 # Without OIDC, TEAM_TOKEN is the only thing standing between the internet and
@@ -78,6 +79,16 @@ fi
 # so the sign-in stays provider-only; warn rather than refuse.
 if [ -n "$oidc_set" ] && [ "$(trim "${OIDC_ALLOW_TEAM_TOKEN:-}")" = "1" ] && [ -z "${TEAM_TOKEN:-}" ]; then
   echo "WARNING: OIDC_ALLOW_TEAM_TOKEN is set but TEAM_TOKEN is empty — people without an account on the provider cannot sign in; set TEAM_TOKEN to let them." >&2
+fi
+
+# Without a usable key the demo's sign-in has nothing to fill in, and nobody
+# gets past /login without a provider account, so refuse to start. A key equal
+# to TEAM_TOKEN counts as unusable, as in the app (dashboardKey in auth.ts).
+# The demo has its own variable because its page shows the key to everyone: a
+# real DASHBOARD_KEY left in the environment never ends up there.
+if [ -n "$demo" ] && { [ -z "${DEMO_DASHBOARD_KEY:-}" ] || [ "${DEMO_DASHBOARD_KEY}" = "${TEAM_TOKEN:-}" ]; }; then
+  echo "FATAL: DEMO_MODE=1 needs DEMO_DASHBOARD_KEY, set to something other than TEAM_TOKEN — the demo's sign-in page shows it filled in; DASHBOARD_KEY is not used in demo mode (see docs/teams/dashboard.md)" >&2
+  exit 1
 fi
 
 # DASHBOARD_KEY opens the whole team's pages; with OIDC, so does signing in

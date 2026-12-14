@@ -9,8 +9,6 @@ import { SESSION_COOKIE, SESSION_MAX_AGE_S, issueViewerSession, safeNext } from 
 const seeOther = (location: string) => new NextResponse(null, { status: 303, headers: { Location: location } });
 
 export async function POST(req: Request): Promise<Response> {
-  // Demo mode: every page is open, so there is nothing to sign in to.
-  if (demoMode()) return seeOther("/");
   const ip = clientIp(req);
   const now = Date.now();
 
@@ -20,7 +18,8 @@ export async function POST(req: Request): Promise<Response> {
   const form = new URLSearchParams(await req.text());
   const next = safeNext(form.get("next"));
 
-  // Closed until the operator sets a usable DASHBOARD_KEY. Nothing can match,
+  // Closed until the operator sets a usable key (DASHBOARD_KEY, or
+  // DEMO_DASHBOARD_KEY in a demo). Nothing can match,
   // so this is not a failed guess and spends nothing from the throttle; the
   // form shows the not-configured message itself.
   if (!dashboardKey()) return seeOther(`/login?${new URLSearchParams({ next })}`);
@@ -29,13 +28,17 @@ export async function POST(req: Request): Promise<Response> {
   // and a shared counter would let a valid CLI sign-in reset the guesses at
   // DASHBOARD_KEY. A browser posted this form, so it goes back to the form
   // with a message, and the destination, rather than to a bare JSON 429.
-  if (isRateLimited("dashboard-key", ip, now)) {
+  // The demo shows its key on /login, so a wrong one reveals nothing; and
+  // behind one proxy every visitor shares a bucket, so throttling would let
+  // one script lock everyone out.
+  const throttle = !demoMode();
+  if (throttle && isRateLimited("dashboard-key", ip, now)) {
     console.warn(`[login] rate-limited failed auth from ${ip}`);
     return seeOther(`/login?${new URLSearchParams({ error: "throttled", next })}`);
   }
 
   if (!checkDashboardKey(form.get("dashboard_key") ?? "")) {
-    recordFail("dashboard-key", ip, now);
+    if (throttle) recordFail("dashboard-key", ip, now);
     console.warn(`[login] invalid dashboard key from ${ip}`);
     const back = new URLSearchParams({ error: "invalid", next });
     return seeOther(`/login?${back}`);
