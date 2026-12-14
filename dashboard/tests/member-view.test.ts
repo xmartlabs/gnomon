@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
 import { getDb, upsertPerson } from "@/lib/db";
 import { canSeeProfile, headerLinks, memberHome, resolveViewer, uploadSignIn } from "@/lib/viewer";
 import { AppHeader } from "@/components/AppHeader";
 import { UploadSteps } from "@/components/UploadSteps";
 import { UploadMetricsDialog } from "@/components/UploadMetrics";
 import { CopyFailure } from "@/components/CopyWithToken";
+import { CopyCommand } from "@/components/CopyCommand";
 import { POST as teamToken } from "@/app/api/team-token/route";
 import LoginPage from "@/app/login/page";
 import { issueMemberSession, issueViewerSession, SESSION_COOKIE } from "@/lib/session";
@@ -209,6 +211,14 @@ describe("UploadSteps", () => {
       expect(html).not.toContain("on its own");
       expect(html).not.toContain(TEST_TEAM_TOKEN);
     }
+  });
+
+  it("keeps the copy button as wide as its longest label, so the command never rewraps on click", () => {
+    const html = renderToStaticMarkup(createElement(CopyCommand, { command: "uvx gnomon-cli --dashboard-url=https://example.com" }));
+    const sizers = [...html.matchAll(/<span class="gn-copy-sizer" aria-hidden="true">([^<]+)<\/span>/g)].map((m) => m[1]);
+    // Every label the button can show takes room, hidden, from the start.
+    expect(sizers).toEqual(["Copy", "Copied", "Press Ctrl+C"]);
+    expect(html).toContain('<span class="gn-copy-label" aria-live="polite">Copy</span>');
   });
 
   it("offers the token on its own only when the browser blocked the copy", () => {
