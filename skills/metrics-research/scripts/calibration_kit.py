@@ -8,9 +8,13 @@ each one with gnomon.scoring.replay, and prints three tables:
      already at or past the target. A target everyone clears measures nothing; a target nobody
      reaches may be set by taste rather than data.
   2. Sensitivity: how much of each person's AQ variance comes from each target when all targets
-     move together between x0.5 and x2 (Monte Carlo). Calibrate first the ones that move scores.
-  3. Sampling noise: per person, the AQ range (95%) from resampling their change sessions. A
-     month-over-month change inside that range is not evidence of anything.
+     move together between x0.5 and x2 (Monte Carlo, first-order variance share). A control
+     row that moves nothing shows what no effect looks like, and a target only counts in a
+     person's top 3 when its share clears a noise threshold that a person with no effect
+     anywhere passes for any target in only 5% of cases.
+  3. Sampling noise: per person, the AQ range (95%) from resampling their change sessions. Two
+     months of the same practice differ by less than about 0.7 times that width (95%), so a
+     smaller month-over-month change is not evidence of anything.
 
 It needs no transcripts and makes no network calls. Standard library only. Run it from a
 gnomon checkout, so the replay uses the formula under review:
@@ -21,7 +25,7 @@ gnomon checkout, so the replay uses the formula under review:
 import argparse, copy, glob, json, math, os, random, statistics, sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
-from gnomon.scoring import aq, replay  # noqa: E402
+from gnomon.scoring import aq, calibration, replay  # noqa: E402
 
 # target constant -> (axis name, signal key) whose value the target is compared against
 TARGET_SIGNAL = {
@@ -41,10 +45,36 @@ TARGET_SIGNAL = {
 }
 # targets with no single published signal: moved in the sensitivity table only
 EXTRA_TARGETS = ["PLANNING_TARGET", "LINKED_ROUTING_SUCCESS_RATE_TARGET",
-                 "API_RETRIES_PER_100_TOOLS_TARGET", "HARNESS_BELOW_TEAM_CREDIT"]
-SESSION_SHARES = [("test_covered_change_sessions", "eligible_change_sessions"),
-                  ("review_covered_change_sessions", "eligible_change_sessions"),
+                 "API_RETRIES_PER_100_TOOLS_TARGET", "HARNESS_BELOW_TEAM_CREDIT", "STATIC_CHECK_CREDIT"]
+# credits are a fraction of full credit, so a draw never takes them past 1
+CREDITS = {"HARNESS_BELOW_TEAM_CREDIT", "STATIC_CHECK_CREDIT"}
+# Registered calibration the kit does not move, with the reason. A test demands every
+# calibration constant be moved or listed here, so a new one cannot be missed silently.
+NOT_MOVED = {
+    "DEFAULT_SCORING_WINDOW_MONTHS": "selects the corpus; a stored payload cannot be re-windowed",
+    "CHURN_MIN": "applied while reading transcripts; the payload already holds the counts",
+    "WINDOW": "applied while reading transcripts; the payload already holds the counts",
+    "PLAN_MIN_LINES": "applied while reading transcripts; the payload already holds the counts",
+    "PLAN_MIN_STEPS": "applied while reading transcripts; the payload already holds the counts",
+    "ORCHESTRATABLE_CODE_FILES": "applied while reading transcripts; the payload already holds the counts",
+    "ORCHESTRATABLE_SUBSTANTIVE": "applied while reading transcripts; the payload already holds the counts",
+    "STEERING_LEVERAGE_BAND_MIN": "the steering term is withheld from the score",
+    "STEERING_LEVERAGE_BAND_MAX": "the steering term is withheld from the score",
+    "STEERING_LEVERAGE_DECAY_SPAN": "the steering term is withheld from the score",
+    "STEERING_LEVERAGE_BAND_VALIDATED": "the steering term is withheld from the score",
+    "RATE_MIN_EXPECTED_AT_TARGET": "an evidence floor (when a term counts), not a target",
+    "MIN_ELIGIBLE_SESSIONS": "an evidence floor (when a term counts), not a target",
+    "ORCHESTRATION_FULL_CONFIDENCE_SESSIONS": "an evidence floor (when a term counts), not a target",
+    "HARNESS_TEAM_SESSION_TYPES": "defines a full team, not a target",
+}
+# Verification's numerator is test-covered sessions plus STATIC_CHECK_CREDIT times the
+# static-only ones; the two are disjoint, so they are resampled together (one multinomial).
+VERIFICATION = ("test_covered_change_sessions", "static_only_change_sessions", "eligible_change_sessions")
+SESSION_SHARES = [("review_covered_change_sessions", "eligible_change_sessions"),
                   ("delegated_orchestratable_sessions", "orchestratable_sessions")]
+BINS = 8
+CONTROL = "(control: moves nothing)"
+FAMILY_RATE = 0.05
 
 
 def score(payload):
@@ -71,7 +101,33 @@ def pct(xs, q):
     return xs[lo] + (xs[hi] - xs[lo]) * (i - lo)
 
 
+def _chi2_7_cdf(x):
+    # closed form for 7 degrees of freedom (odd), so the kit needs no scipy
+    return math.erf(math.sqrt(x / 2)) - math.sqrt(2 * x / math.pi) * math.exp(-x / 2) * (1 + x / 3 + x * x / 15)
+
+
+def chi2_7_quantile(p):
+    lo, hi = 0.0, 200.0
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _chi2_7_cdf(mid) < p else (lo, mid)
+    return lo
+
+
+def noise_threshold(n, targets):
+    """Share that, at n draws, a person whose targets all have no effect exceeds with any of
+    them in only FAMILY_RATE of cases. Under no effect, n times a target's share is about
+    chi-squared with BINS - 1 = 7 degrees of freedom; testing every target at once needs its
+    (1 - FAMILY_RATE) ** (1 / targets) quantile, not the 95th."""
+    return chi2_7_quantile((1 - FAMILY_RATE) ** (1 / targets)) / n
+
+
 def sensitivity(payload, names, n, rng):
+    """First-order variance share of each target, plus CONTROL: a factor drawn like the
+    others but never applied, so its share is what no effect looks like.
+
+    It sets aq's module globals while it runs (restored on exit), so it is not safe to call
+    from more than one thread."""
     orig = {t: getattr(aq, t) for t in names}
     draws, ys = [], []
     try:
@@ -80,8 +136,9 @@ def sensitivity(payload, names, n, rng):
             for t, v in orig.items():
                 f = 2 ** rng.uniform(-1, 1)
                 x = max(1, round(v * f)) if isinstance(v, int) else v * f
-                setattr(aq, t, min(x, 1.0) if t == "HARNESS_BELOW_TEAM_CREDIT" else x)
+                setattr(aq, t, min(x, 1.0) if t in CREDITS else x)
                 d[t] = f
+            d[CONTROL] = 2 ** rng.uniform(-1, 1)
             draws.append(d)
             ys.append(score(payload)[0])
     finally:
@@ -91,26 +148,48 @@ def sensitivity(payload, names, n, rng):
     if not tv:
         return None
     res = {}
-    for t in names:
-        bins = [[] for _ in range(8)]
+    for t in list(names) + [CONTROL]:
+        bins = [[] for _ in range(BINS)]
         for d, y in zip(draws, ys):
-            bins[min(7, int((0.5 + 0.5 * math.log2(d[t])) * 8))].append(y)
+            bins[min(BINS - 1, int((0.5 + 0.5 * math.log2(d[t])) * BINS))].append(y)
         res[t] = statistics.pvariance([statistics.mean(b) for b in bins if b]) / tv
     return res
 
 
+def _behaviors(payload):
+    return [s["window"]["behavior"] for s in (payload.get("scoring_inputs_by_source") or {}).values()
+            if isinstance(s, dict) and isinstance(s.get("window"), dict) and "behavior" in s["window"]]
+
+
+def resampled(w):
+    """True when the payload has any session share the bootstrap can resample."""
+    tested, _, eligible = VERIFICATION
+    pairs = [(tested, eligible)] + SESSION_SHARES
+    return any(b.get(den) and b.get(num) is not None for b in w for num, den in pairs)
+
+
 def bootstrap(payload, n, rng):
-    windows = [s["window"]["behavior"] for s in (payload.get("scoring_inputs_by_source") or {}).values()
-               if isinstance(s, dict) and isinstance(s.get("window"), dict) and "behavior" in s["window"]]
+    """95% AQ range from resampling the session-share counters, or None when the payload has
+    none to resample. Absent counters mean unmeasured, so they stay absent."""
+    windows = _behaviors(payload)
+    if not resampled(windows):
+        return None
+    tested, static, eligible = VERIFICATION
     ys = []
     for _ in range(n):
         c = copy.deepcopy(payload)
-        cw = [s["window"]["behavior"] for s in c["scoring_inputs_by_source"].values()
-              if isinstance(s, dict) and isinstance(s.get("window"), dict) and "behavior" in s["window"]]
-        for w, cwb in zip(windows, cw):
+        for w, cwb in zip(windows, _behaviors(c)):
+            tot = w.get(eligible) or 0
+            if tot and w.get(tested) is not None:
+                p_t = (w.get(tested) or 0) / tot
+                p_s = (w.get(static) or 0) / tot
+                draws = [rng.random() for _ in range(tot)]
+                cwb[tested] = sum(u < p_t for u in draws)
+                if w.get(static) is not None:
+                    cwb[static] = sum(p_t <= u < p_t + p_s for u in draws)
             for num, den in SESSION_SHARES:
                 tot = w.get(den) or 0
-                if tot and w.get(num) is not None:  # absent means unmeasured; keep it absent
+                if tot and w.get(num) is not None:
                     p = (w.get(num) or 0) / tot
                     cwb[num] = sum(rng.random() < p for _ in range(tot))
         ys.append(score(c)[0])
@@ -163,37 +242,54 @@ def main():
               f"{fmt(pct(vals, .75))} | {at}/{len(vals)} |")
 
     print(f"\n## 2. Sensitivity (all targets x0.5 to x2 at once, {args.mc} draws per person)\n")
-    shares = {t: [] for t in names}
+    shares = {t: [] for t in list(names) + [CONTROL]}
     top3 = {t: 0 for t in names}
     for p in people:
         s = sensitivity(p["payload"], names, args.mc, rng)
         if s is None:  # no target moves this AQ; counting it would only dilute the means
             continue
-        for t in names:
+        for t in shares:
             shares[t].append(s[t])
-        for t in sorted(s, key=lambda k: -s[k])[:3]:
+        above = [t for t in names if s[t] > noise_threshold(args.mc, len(names))]
+        for t in sorted(above, key=lambda k: -s[k])[:3]:
             top3[t] += 1
-    print("| target | mean share of AQ variance | in a person's top 3 |")
+    print("| target | mean share of AQ variance | in a person's top 3, above noise |")
     print("|---|---|---|")
-    moved = len(shares[names[0]])
-    for t in sorted(names, key=lambda k: -statistics.mean(shares[k] or [0])):
-        print(f"| `{t}` | {100 * statistics.mean(shares[t] or [0]):.1f}% | {top3[t]}/{moved} |")
+    moved = len(shares[CONTROL])
+    for t in sorted(names, key=lambda k: -statistics.mean(shares[k] or [0])) + [CONTROL]:
+        label = t if t == CONTROL else f"`{t}`"
+        top = "-" if t == CONTROL else f"{top3[t]}/{moved}"
+        print(f"| {label} | {100 * statistics.mean(shares[t] or [0]):.1f}% | {top} |")
     if moved < len(people):
         print(f"\n{len(people) - moved} payload(s) left out: no target moved their AQ.")
-    print(f"\nNoise floor: a target with no effect still shows about {100 * 7 / args.mc:.1f}% "
-          f"(8 bins over {args.mc} draws). Read anything near it as zero; raise --mc to lower it.")
+    print(f"\nNoise: a target with no effect shows about {100 * (BINS - 1) / args.mc:.1f}% on average "
+          f"(the control row is one such target). With no effect anywhere, all {len(names)} of a person's "
+          f"targets stay under {100 * noise_threshold(args.mc, len(names)):.1f}% together in 95% of people "
+          f"at {args.mc} draws. A target counts in a person's top 3 only above that; raise --mc to lower both.")
 
     print(f"\n## 3. Sampling noise per person ({args.boot} resamples of change sessions)\n")
     widths = []
     print("| payload | AQ | 95% range |")
     print("|---|---|---|")
     for p in people:
-        lo, hi = bootstrap(p["payload"], args.boot, rng)
+        band = bootstrap(p["payload"], args.boot, rng)
+        if band is None:
+            print(f"| {p['file']} | {p['raw']:.1f} | no session shares to resample |")
+            continue
+        lo, hi = band
         widths.append(hi - lo)
-        print(f"| {p['file']} | {p['aq']} | {lo:.1f} to {hi:.1f} |")
-    print(f"\nmedian width: {statistics.median(widths):.1f} AQ points. Two months of the same practice can "
-          "differ by about 1.4 times that width. It is a floor: only the three "
-          "session-share terms are resampled, and they are treated as independent.")
+        print(f"| {p['file']} | {p['raw']:.1f} | {lo:.1f} to {hi:.1f} |")
+    if not widths:
+        print("\nNo payload has session shares to resample.")
+        return
+    w = statistics.median(widths)
+    # Each month's 95% range is about 3.92 sd wide; the difference of two independent months
+    # has sd sqrt(2) times one month's, so 95% of differences stay under 1.96 * sqrt(2) sd.
+    print(f"\nmedian width: {w:.1f} AQ points, over the {len(widths)} payload(s) with session shares. "
+          f"Two months of the same practice differ by less than about 0.7 times that width "
+          f"({0.71 * w:.1f} points) in 95% of cases, so a smaller move is not evidence of a change. "
+          "It is a floor: only the session-share terms are resampled (Verification's tested and "
+          "static-only sessions together), and review and delegation are treated as independent.")
 
 
 if __name__ == "__main__":

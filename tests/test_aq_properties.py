@@ -18,6 +18,9 @@ class AqPropertiesTests(unittest.TestCase):
     def setUpClass(cls):
         cls.base = month()
         cls.base_aq, cls.base_axes, cls.base_stats = score(cls.base)
+        # one session in four runs no tests, so test-coverage rules have room to move
+        cls.lean = month(untested_every=4)
+        cls.lean_aq, cls.lean_axes, cls.lean_stats = score(cls.lean)
 
     def delta(self, sessions):
         return score(sessions)[0] - self.base_aq
@@ -29,9 +32,37 @@ class AqPropertiesTests(unittest.TestCase):
         self.assertEqual(b["test_covered_change_sessions"], 60)
         self.assertEqual(b["review_covered_change_sessions"], 30)
 
+    def lean_delta(self, sessions):
+        aq, axes, _ = score(sessions)
+        return aq - self.lean_aq, axes["Verification"] - self.lean_axes["Verification"]
+
+    def untested(self):
+        return [k for k, s in enumerate(self.lean) if "test" not in s]
+
+    def test_lean_month_counts(self):
+        b = self.lean_stats["behavior"]
+        self.assertEqual(b["eligible_change_sessions"], 60)
+        self.assertEqual(b["test_covered_change_sessions"], 45)
+        self.assertEqual(len(self.untested()), 15)
+
     def test_adding_reviews_raises_the_aq(self):
         reviewed = [s + ["review"] if "review" not in s else s for s in self.base]
-        self.assertGreater(self.delta(reviewed), 0)
+        aq, axes, _ = score(reviewed)
+        self.assertGreater(aq, self.base_aq)
+        self.assertGreater(axes["Verification"], self.base_axes["Verification"])
+
+    def test_a_static_check_in_an_untested_session_earns_part_of_a_test_run(self):
+        def add(step):
+            return [s + [step] if k in self.untested() else s for k, s in enumerate(self.lean)]
+        static_aq, static_verification = self.lean_delta(add("static_check"))
+        tested_aq, tested_verification = self.lean_delta(add("test"))
+        self.assertGreater(static_verification, 0)
+        self.assertLess(static_verification, tested_verification)
+        self.assertGreater(static_aq, 0)
+
+    def test_a_static_check_in_a_tested_session_adds_no_verification(self):
+        checked = [s + ["static_check"] if "test" in s else s for s in self.lean]
+        self.assertAlmostEqual(self.lean_delta(checked)[1], 0, places=6)
 
     def test_prompt_only_sessions_do_not_change_the_aq(self):
         self.assertAlmostEqual(self.delta(self.base + [["prompt"]] * 20), 0, places=2)
@@ -55,8 +86,11 @@ class AqPropertiesTests(unittest.TestCase):
     def no_errors_month(self):
         return [[x for x in s if x != "failing"] for s in self.base]
 
+    def version_month(self):
+        return [s + ["runner_version"] if "test" not in s else s for s in self.lean]
+
     def test_known_gaps_still_compute(self):
-        for build in (self.split_month, self.commit_month, self.no_errors_month):
+        for build in (self.split_month, self.commit_month, self.no_errors_month, self.version_month):
             self.assertTrue(math.isfinite(self.delta(build())), build.__name__)
 
     @unittest.expectedFailure
@@ -68,8 +102,14 @@ class AqPropertiesTests(unittest.TestCase):
     @unittest.expectedFailure
     def test_a_commit_message_naming_a_test_runner_is_not_a_test_run(self):
         # bash_runs_tests matches the runner name anywhere in the command, so the commit message
-        # counts as a test run. On real corpora this rarely decides a session's coverage.
+        # counts as a test run. On our corpus it decides no eligible session's coverage.
         self.assertLess(self.delta(self.commit_month()), -1)
+
+    @unittest.expectedFailure
+    def test_a_test_runner_version_check_is_not_a_test_run(self):
+        # Same cause as the commit message: `jest --version` names a runner, so it counts as a
+        # test run and an untested session gets full test coverage for it.
+        self.assertAlmostEqual(self.lean_delta(self.version_month())[1], 0, places=6)
 
     @unittest.expectedFailure
     def test_a_month_without_tool_errors_does_not_score_below_one_with_recoveries(self):
