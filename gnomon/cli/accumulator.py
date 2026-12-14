@@ -41,6 +41,7 @@ from gnomon.taxonomy import (
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
     extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
 )
+from gnomon.sources.codex import is_native_codex_subagent
 from gnomon.sources.discovery import _AGENT_UNSUPPORTED_SOURCES
 from gnomon.sources.codex_exec_links import (
     _commands as _shell_commands, _notification_tag, _strip_launch_prefix,
@@ -1188,7 +1189,7 @@ class Accumulator:
             and (not ev.get("__synth_ts__") or _already_eligible)
         )
 
-        if sid and self._cur_src == "codex" and ev.get("isSidechain") is True:
+        if sid and is_native_codex_subagent(self._cur_src, ev):
             # A native Codex subagent or guardian is the agent's delegate, like a Claude
             # subagent: its work still counts, but it adds no developer session.
             self._worker_sessions.add(sid)

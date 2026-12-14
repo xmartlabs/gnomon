@@ -395,6 +395,14 @@ def _codex_exec_tools(script):
     return recovered
 
 
+def is_native_codex_subagent(source, ev):
+    """Whether an event comes from a Codex rollout that Codex started on its own: a
+    `thread_spawn` subagent or a guardian. Every event of such a rollout carries
+    `isSidechain: True`, set from its `session_meta.source.subagent` (see iter below).
+    Scoring and preflight both use this, so they count the same sessions."""
+    return source == "codex" and ev.get("isSidechain") is True
+
+
 def _codex_tool(p):
     """Map a Codex tool/function call to a Claude-shaped (name, input) tool_use."""
     pt = p.get("type")

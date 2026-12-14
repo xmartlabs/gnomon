@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from gnomon.config import BASE, OUT_DIR, LOW_VOLUME_FILE, parse_ts, line_count, strip_injections, pctile, _open_in_browser
 from gnomon.sources import iter_events
+from gnomon.sources.codex import is_native_codex_subagent
 from gnomon.sources.codex_exec_links import build_codex_exec_link_index
 from gnomon.sources.discovery import (
     ALL_SOURCES, _DIR_FLAGS,
@@ -215,7 +216,7 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
             # scoring accumulator counts them.
             if (ev.get("__bad__") or ev.get("sessionId") in codex_exec_links.children
                     or ev.get("sessionId") in codex_exec_links.orphans
-                    or (cur_src == "codex" and ev.get("isSidechain") is True)):
+                    or is_native_codex_subagent(cur_src, ev)):
                 continue
             admitted, _dt = event_in_window(ev, since_dt, until_dt)
             if admitted and ev.get("sessionId"):

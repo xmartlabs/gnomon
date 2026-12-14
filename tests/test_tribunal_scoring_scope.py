@@ -52,6 +52,18 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
         self.assertEqual(stats["volume"]["tool_calls_total"], 3)
         self.assertEqual(len(preflight.get("codex", ())), 0)
 
+    def test_a_native_subagent_keeps_its_tool_calls_and_skills(self):
+        rows = _codex_rows(originator="codex_vscode", native_parent="parent-thread")
+        rows[0]["payload"]["id"] = "native-skill"
+        rows[3]["payload"]["arguments"] = json.dumps(
+            {"cmd": "cat /Users/u/.codex/skills/code-review/SKILL.md"})
+        with tempfile.TemporaryDirectory() as root:
+            _preflight, stats = _scored(_write_codex_rollouts(root, {"native": rows}))
+        self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 0)
+        self.assertEqual(stats["volume"]["tool_calls_total"], 1)
+        self.assertEqual((stats["stack"]["skills_total"], stats["stack"]["skills_distinct"]),
+                         (1, 1))
+
     def test_a_guardian_session_is_not_a_developer_session(self):
         rows = _codex_rows(originator="codex_vscode")
         rows[0]["payload"]["id"] = "guardian-1"
@@ -59,6 +71,7 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             preflight, stats = _scored(_write_codex_rollouts(root, {"guardian": rows}))
         self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 0)
+        self.assertEqual(stats["volume"]["tool_calls_total"], 1)
         self.assertEqual(len(preflight.get("codex", ())), 0)
 
     def test_a_root_codex_session_still_counts(self):

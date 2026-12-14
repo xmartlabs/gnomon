@@ -34,7 +34,7 @@ When no launching session can be found, a `codex exec` session with a single pro
 
 A subagent that Codex starts on its own (a spawned agent thread, or a guardian session) is treated the same way. Its tool calls and skills still count, as a Claude Code subagent's do, but it adds no session, which is how Claude Code subagents were already counted.
 
-Codex keeps older rollouts compressed (`.jsonl.zst`) and moves some to `archived_sessions`. Earlier versions skipped both without saying so, so a month of Codex work could be missing from your scores. Version 21 reads them. If you use Codex, your Codex sessions, tool calls and skills for those months can go up on their own when you compare against 0.5.0.
+Codex keeps older rollouts compressed (`.jsonl.zst`) and moves some to `archived_sessions`. gnomon 0.5.0 and earlier skipped both without saying so, so a month of Codex work could be missing from your scores. Version 21 reads them. If you use Codex, your Codex sessions, tool calls and skills for those months can go up on their own when you compare against 0.5.0.
 
 ### Turns, models and tokens count once per message
 
