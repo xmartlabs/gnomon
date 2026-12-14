@@ -12,10 +12,21 @@ import tempfile
 import unittest
 from unittest import mock
 
+from gnomon import taxonomy
+from gnomon.cli import accumulator
 from gnomon.cli.accumulator import Accumulator, _is_review_call
 from gnomon.sources import codex_exec_links
 from gnomon.taxonomy import (
     bash_inspects_result, bash_runs_static_check, bash_runs_tests, classify_bash_tool,
+)
+
+# Every per-command cache (#176): cleared before each test so a parse count never
+# depends on which test ran the same command first.
+_CACHED = (
+    taxonomy._classify_bash_command, taxonomy._command_segment_tuples,
+    taxonomy.bash_runs_tests, taxonomy.bash_runs_static_check, taxonomy.bash_inspects_result,
+    codex_exec_links._command_tuples, accumulator._shell_skill_read_names,
+    accumulator._is_review_command,
 )
 
 
@@ -43,6 +54,10 @@ def _lexers_during(fn):
 
 
 class ShellParseReuseTest(unittest.TestCase):
+    def setUp(self):
+        for cached in _CACHED:
+            cached.cache_clear()
+
     def test_other_accumulators_reuse_the_first_parse(self):
         command = "cd /repo && uv run pytest -q tests/test_shell_parse_reuse_176.py"
         event = _bash_event(command, "toolu_parse_1")
