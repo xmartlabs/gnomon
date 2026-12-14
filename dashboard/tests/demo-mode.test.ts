@@ -128,6 +128,17 @@ describe("DEMO_MODE unset: pages stay closed", () => {
   });
 
   it("never signs in with DEMO_DASHBOARD_KEY", async () => {
+    const { POST } = await import("@/app/api/login/route");
+    const res = await POST(
+      new Request("http://demo.example.com/api/login", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ dashboard_key: "sekret-demo", next: "/" }).toString(),
+      })
+    );
+    expect(res.headers.get("location")).toContain("error=invalid");
+    expect(res.headers.getSetCookie()).toEqual([]);
+    // Nor does the page fall back to it once DASHBOARD_KEY is gone.
     delete process.env.DASHBOARD_KEY;
     const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Dashboard closed");
