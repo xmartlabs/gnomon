@@ -65,6 +65,22 @@ DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 _KNOWLEDGE_NATIVE_TOOLS = frozenset({"WebFetch", "WebSearch"})
 
+# Orca (#125). A coordinator dispatches a worker with `orca orchestration worker-start`,
+# whose JSON result names the dispatch; the worker's first prompt carries the same id.
+_ORCA_WORKER_START_RE = re.compile(r"\borca\s+orchestration\s+worker-start\b")
+_ORCA_DISPATCH_RESULT_RE = re.compile(r'"dispatchId"\s*:\s*"(ctx_[0-9a-f]+)"')
+_ORCA_WORKER_PROMPT_RE = re.compile(r"--dispatch-id[= ]+(ctx_[0-9a-f]+)")
+
+
+def _tool_result_text(content):
+    """A tool_result's text: a plain string, or its text blocks joined."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(block.get("text", "") for block in content
+                         if isinstance(block, dict) and isinstance(block.get("text"), str))
+    return ""
+
 
 def _shell_skill_reads(command):
     """Yield skill names only from visible file-reading shell commands."""
@@ -279,6 +295,16 @@ class Accumulator:
         # by the same event-level predicate.
         self.planning_skill_sessions = set()
         self.planning_skill_eligible_sessions = set()
+        # Orca (#125): a coordinator that plans and then dispatches a worker planned that
+        # worker's change. Kept here: each planning key's earliest signal, each dispatch
+        # (id -> coordinator key, dispatch order) read from a `worker-start` result, and
+        # each worker's dispatch id read from its first prompt. Resolved in
+        # _orca_planned_workers, once every file has been observed.
+        self.planning_signal_first_order = {}
+        self.orca_dispatches = {}
+        self.orca_dispatched_workers = {}
+        self._orca_worker_start_calls = set()
+        self._cur_event_order = None
         self.session_ordered_tools = defaultdict(list)
         self.month_session_ordered_tools = defaultdict(lambda: defaultdict(list))
         self.ordered_facts_complete = True
@@ -596,8 +622,53 @@ class Accumulator:
             return
         key = (self._cur_src, sid)
         self.planning_skill_sessions.add(key)
+        order = self._cur_event_order
+        if order is not None and order < self.planning_signal_first_order.get(key, float("inf")):
+            self.planning_signal_first_order[key] = order
         if mkey and key in self.month_planning_skill_eligible_sessions[mkey]:
             self.month_planning_skill_sessions[mkey].add(key)
+
+    def _record_orca_dispatch(self, sid, tool_use_id, content):
+        """Read the dispatch id from a `worker-start` call's result. Only that result marks
+        the dispatch: the same id comes back later in `worker_done` messages."""
+        if (self._cur_src, sid, tool_use_id) not in self._orca_worker_start_calls:
+            return
+        match = _ORCA_DISPATCH_RESULT_RE.search(_tool_result_text(content))
+        order = self._cur_event_order
+        if not match or order is None:
+            return
+        dispatch_id = match.group(1)
+        known = self.orca_dispatches.get(dispatch_id)
+        if known is None or order < known[1]:
+            self.orca_dispatches[dispatch_id] = ((self._cur_src, sid), order)
+
+    def _orca_planned_workers(self):
+        """Worker sessions whose coordinator showed a planning signal before dispatching them."""
+        planned = set()
+        for worker, dispatch_id in self.orca_dispatched_workers.items():
+            dispatch = self.orca_dispatches.get(dispatch_id)
+            if dispatch is None:
+                continue
+            coordinator, dispatched_at = dispatch
+            planned_at = self.planning_signal_first_order.get(coordinator)
+            if planned_at is not None and planned_at <= dispatched_at:
+                planned.add(worker)
+        return planned
+
+    def _planning_practice_keys(self):
+        """The keys aggregate_ordered credits with planning practice: sessions with their own
+        planning signal plus Orca workers their coordinator planned for."""
+        return self.planning_skill_sessions | self._orca_planned_workers()
+
+    def _month_planning_practice_keys(self):
+        """Per month, as _planning_practice_keys. A worker joins a month only where its
+        session is eligible, as _record_planning_skill_signal does for its own signal."""
+        workers = self._orca_planned_workers()
+        months = set(self.month_planning_skill_sessions) | set(
+            self.month_planning_skill_eligible_sessions)
+        return {month: (self.month_planning_skill_sessions.get(month, set())
+                        | (workers & self.month_planning_skill_eligible_sessions.get(month, set())))
+                for month in months}
 
     def _counted_plan_sessions(self):
         """Plan sessions restricted to the same universe as total_sessions, so the
@@ -952,6 +1023,7 @@ class Accumulator:
         if not admitted:                                      # honor the active window
             return None
         mkey = dt.strftime("%Y-%m") if dt is not None else None
+        self._cur_event_order = dt.timestamp() if dt is not None else None
 
         # Workflow fan-out fix (contract 15:15:15): this event survived the window
         # filter above, so if the CURRENT file is a dispatched Workflow agent
@@ -1093,6 +1165,12 @@ class Accumulator:
                              if isinstance(b, dict) and b.get("type") == "text"]
                     if parts:
                         text = "\n".join(parts)
+                if text is not None and sid:
+                    # An Orca worker's first prompt names the dispatch that started it.
+                    _dispatch = _ORCA_WORKER_PROMPT_RE.search(text)
+                    if _dispatch:
+                        self.orca_dispatched_workers.setdefault(
+                            (self._cur_src, sid), _dispatch.group(1))
                 if text is not None:
                     is_command = ("<command-name>" in text or
                                   text.lstrip().startswith("<local-command"))
@@ -1141,6 +1219,7 @@ class Accumulator:
                     if isinstance(b, dict) and b.get("type") == "tool_result":
                         self._record_claude_agent_result(ev, b, sid)
                         _tuid = b.get("tool_use_id")
+                        self._record_orca_dispatch(sid, _tuid, b.get("content"))
                         _is_error = b.get("is_error")
                         # Claude's MCP results omit is_error on success: record a seen result
                         # without the flag as None, so a check can tell seen from absent.
@@ -1233,6 +1312,8 @@ class Accumulator:
                         _bash_cmd = (_normalize_bash_command(inp.get("command"))
                                     if name in SHELL_TOOLS else "")
                         self.tool_use_total += 1
+                        if sid and _bash_cmd and _ORCA_WORKER_START_RE.search(_bash_cmd):
+                            self._orca_worker_start_calls.add((self._cur_src, sid, b.get("id")))
                         # Identity is an EVENT fact, so it is read here rather than derived
                         # from the session: a parent transcript and its subagent turns share
                         # one sessionId (see _cursor_jsonl_meta / the claude sidechain files),
@@ -1671,7 +1752,7 @@ class Accumulator:
         # across the WHOLE corpus (not per-session derive_ordered_behavior).
         _agg = aggregate_ordered(
             self.session_ordered_tools.values(), self._tool_result_is_error,
-            self.planning_skill_sessions)
+            self._planning_practice_keys())
         _eligible = _agg["eligible"]
         _planned = _agg["planned"]
         _evidence = _agg["evidence"]
@@ -2125,7 +2206,7 @@ class Accumulator:
             month_write_sessions=self.month_write_sessions,
             month_session_ordered_tools=month_ordered,
             month_planning_dispatch_calls=self.month_planning_dispatch_calls,
-            month_planning_sessions=self.month_planning_skill_sessions,
+            month_planning_sessions=self._month_planning_practice_keys(),
             month_compounding=self.month_compounding, month_shell_test_runs=self.month_shell_test_runs,
             month_plan_sessions=self.month_plan_sessions,
             month_api_errors=self.month_api_errors,
@@ -2152,7 +2233,7 @@ class Accumulator:
         _source_ordered = _drop_linked_child_buckets(self.session_ordered_tools, src_name)
         _s_agg = aggregate_ordered(
             _source_ordered.values(), self._tool_result_is_error,
-            self.planning_skill_sessions)
+            self._planning_practice_keys())
         _s_eligible = _s_agg["eligible"]
         _s_test_covered = _s_agg["test_covered"]
         _s_orchestratable = _s_agg["orchestratable"]
