@@ -1,6 +1,8 @@
+import { headers } from "next/headers";
 import { isLoopbackRedirect, teamTokenConfigured, typedSignInBesideProvider } from "@/lib/auth";
 import { demoMode } from "@/lib/demo";
 import { oidcState } from "@/lib/oidc-config";
+import { publicOrigin, uploadCommand } from "@/lib/public-origin";
 import { cliAuthErrorMessage } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
 
@@ -130,8 +132,9 @@ export default async function CliAuthPage({
           </>
         ) : (
           <p className="my-6 rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
-            To sign in the gnomon CLI, run <span className="num text-ink">xl-ai-insights</span> in your
-            terminal. It opens this page with a local callback attached.
+            To sign in the gnomon CLI, run{" "}
+            <span className="num text-ink">{uploadCommand(publicOrigin(await headers()))}</span> in your terminal.
+            It opens this page with a local callback attached.
           </p>
         )}
 

@@ -38,25 +38,18 @@ Each teammate runs a [sharing run](sharing.md) against your server. The `gnomon`
 uvx gnomon-cli --dashboard-url=http://localhost:3000
 ```
 
-`xl-ai-insights` works too, and keeps its mirdash default when no URL is set:
-
-```bash
-uvx --from gnomon-cli xl-ai-insights --mirdash-base=http://localhost:3000
-```
+`xl-ai-insights` takes the same `--dashboard-url`, and keeps its mirdash default when no URL is set.
 
 They sign in with the shared `TEAM_TOKEN` plus their name and email. Both commands choose the server with the same rules, in this order; the first match wins, and every flag beats every environment variable:
 
 | Method | How |
 |--------|-----|
 | Flag | `--dashboard-url=https://your-server.example.com` |
-| Flag (legacy) | `--mirdash-base=https://your-server.example.com` |
 | Environment variable | `GNOMON_DASHBOARD_URL=https://your-server.example.com` |
-| Environment variable (legacy) | `GNOMON_MIRDASH_BASE=https://your-server.example.com` |
 | Config file | `~/.config/gnomon/config.json` containing `{"dashboard_url": "https://your-server.example.com"}` |
-| Config file (legacy) | `~/.config/gnomon/config.json` containing `{"mirdash_base": "https://your-server.example.com"}` |
 | Default | `https://mirdash.xmartlabs.com` for `xl-ai-insights`; none for `gnomon` |
 
-Because the rules are shared, an exported `GNOMON_DASHBOARD_URL` or a `dashboard_url` config entry also sends `xl-ai-insights` uploads to that server. Pass `--mirdash-base` to send a single run elsewhere.
+Because the rules are shared, an exported `GNOMON_DASHBOARD_URL` or a `dashboard_url` config entry also sends `xl-ai-insights` uploads to that server. Pass `--dashboard-url` to send a single run elsewhere. The older names `--mirdash-base`, `GNOMON_MIRDASH_BASE` and `mirdash_base` still work; each loses to its new name when both are set.
 
 ### Sign in without the browser form
 

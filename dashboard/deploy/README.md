@@ -166,13 +166,13 @@ Stop the container first if you want a guaranteed-consistent SQLite snapshot:
 
 ## Pointing the CLI at this instance
 
-`gnomon/upload/mirdash.py` defaults to `https://mirdash.xmartlabs.com`. Point it
-at your VM with any of, in precedence order:
+Each teammate runs the generic `gnomon` command against your VM. Any of these
+works, in precedence order:
 
 ```bash
-xl-ai-insights --mirdash-base=http://<host>
-GNOMON_MIRDASH_BASE=http://<host> xl-ai-insights
-# or "mirdash_base": "http://<host>" in ~/.config/gnomon/config.json
+uvx gnomon-cli --dashboard-url=http://<host>
+GNOMON_DASHBOARD_URL=http://<host> uvx gnomon-cli
+# or "dashboard_url": "http://<host>" in ~/.config/gnomon/config.json
 ```
 
 ## TLS and reverse proxies
