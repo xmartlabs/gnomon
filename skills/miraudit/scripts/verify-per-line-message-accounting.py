@@ -12,23 +12,27 @@ The corpus carries its own control. Across those multi-line messages:
     cache_creation_input_tokens  differs between lines in     0 cases
     output_tokens                differs between lines in 2,171 cases
 
-So three of the four are per-MESSAGE constants and one is per-BLOCK. Summing all four per
-line is right for exactly one of them.
+The three that never differ are per-MESSAGE constants. output_tokens is not per block: it is
+the stream's running total, so it only grows across a message's lines (4, 175) and the last
+line holds it. Over a full corpus of 116,881 multi-line messages it never decreased. Summing
+it per line over-counts as well; the right value is the largest. Since #86 the accumulator
+counts the turn and model once per (source, message.id) and each token field's largest value.
 
 This check pins what the accumulator does rather than asserting what it should do -- the
 same convention verify-compounding-symmetry.py uses for the add_memory asymmetry. It goes
 red when the behaviour CHANGES, which is the event worth being told about.
 
-Three counters sit on that path (accumulator.py:1050-1079) and all three take the block
-count as a multiplier:
+Three counters sit on that path, and before #86 all three took the block count as a
+multiplier:
 
     assistant_turns   published in volume, scored by nothing
     model_counter     -> stack.models -> offload_share -> model_mix, an AQ axis (weight 50)
     token_usage       -> model_usage[].tokens_*, published, scored by nothing
 
-So this is NOT only about tokens: `model_counter` reaches a score, and not uniformly -- on
+So this was NOT only about tokens: `model_counter` reaches a score, and not uniformly -- on
 the corpus this was written against the default model averaged 1.97 blocks per message and
-the others 2.05-2.45, so the ratio drifts toward reporting more offloading than happened.
+the others 2.05-2.45, so the ratio drifted toward reporting more offloading than happened.
+All three now count once per message, and this check pins that.
 
 `token_usage` itself feeds no axis: aq.py builds Token economy from cli_share, not from here.
 """
@@ -102,10 +106,10 @@ print(f"Per-message truth: input={USAGE['input_tokens']}, "
 single, spread = totals(one_line), totals(three_lines)
 FIELDS = (("input", "input_tokens", 1), ("cache_read", "cache_read_input_tokens", 1),
           ("cache_creation", "cache_creation_input_tokens", 1),
-          ("output", "output_tokens", 3))
+          ("output", "output_tokens", 1))
 
 # PINNED is what the accumulator does TODAY; IMPLIED is what the transcript format says the
-# number means. They disagree for three of the four, and that disagreement IS the finding.
+# number means. Before #86 they disagreed for all four; since #86 they agree.
 #
 # The check asserts against PINNED, not against IMPLIED, following the same convention
 # verify-compounding-symmetry.py uses for the add_memory asymmetry: a check that fails on a
@@ -113,7 +117,7 @@ FIELDS = (("input", "input_tokens", 1), ("cache_read", "cache_read_input_tokens"
 # tool MOVED -- which is the event worth being told about, whether it moved toward the format
 # or further away.
 BLOCKS = 3
-PINNED = {label: USAGE[key] * BLOCKS for label, key, _ in FIELDS}
+PINNED = {label: USAGE[key] for label, key, _ in FIELDS}
 IMPLIED = {label: USAGE[key] * (BLOCKS if per_block == BLOCKS else 1)
            for label, key, per_block in FIELDS}
 
@@ -126,9 +130,8 @@ for label, key, per_block in FIELDS:
     if not ok:
         FAILED.append(f"{label}: 1 line gave {got1} (pinned {USAGE[key]}), "
                       f"3 lines gave {got3} (pinned {PINNED[label]})")
-    drift = "" if PINNED[label] == IMPLIED[label] else "  <- inflated"
     print(f"{label:<18}{got1:>9}{got3:>10}{PINNED[label]:>9}{IMPLIED[label]:>9}"
-          f"{got3 / max(1, USAGE[key]):>8.1f}x  {'[ok]' if ok else '[??]'}{drift}")
+          f"{got3 / max(1, USAGE[key]):>8.1f}x  {'[ok]' if ok else '[??]'}")
 
 # The two counters that are not tokens. model_counter is the one with a score behind it.
 c1, c3 = counters(one_line), counters(three_lines)
@@ -137,17 +140,15 @@ print("-" * 78)
 for label, reaches in (("model_counter", "stack.models -> model_mix (an AQ axis)"),
                        ("assistant_turns", "volume, scored by nothing")):
     got1, got3 = c1[label], c3[label]
-    ok = (got1 == 1) and (got3 == BLOCKS)
+    ok = (got1 == 1) and (got3 == 1)
     if not ok:
         FAILED.append(f"{label}: 1 line gave {got1}, 3 lines gave {got3} "
-                      f"(pinned 1 and {BLOCKS})")
-    print(f"{label:<18}{got1:>9}{got3:>10}{BLOCKS:>9}{1:>9}   {reaches}  "
+                      f"(pinned 1 and 1)")
+    print(f"{label:<18}{got1:>9}{got3:>10}{1:>9}{1:>9}   {reaches}  "
           f"{'[ok]' if ok else '[??]'}")
-print("\n  model_counter is why this is not only a payload defect: stack.models feeds")
-print("  offload_share = 1 - top/total, so a per-model difference in blocks-per-message")
-print("  moves that ratio. Whether it moves the SCORE depends on saturation -- sat() clamps")
-print("  at OFFLOAD_SHARE_TARGET, so a corpus already above it absorbs the whole bias and a")
-print("  corpus below it does not.")
+print("\n  model_counter is why this was not only a payload defect: stack.models feeds")
+print("  offload_share = 1 - top/total, so before #86 a per-model difference in")
+print("  blocks-per-message moved that ratio.")
 
 # CONTROL. The single-line case must be right whatever happens to the multi-line one: if it
 # were also wrong, the comparison above would be measuring something else entirely.
@@ -158,18 +159,19 @@ for label, key, _ in FIELDS:
         FAILED.append(f"CONTROL {label}: one line gave {got}, want {want}")
     print(f"    {label:<16}{got:>8}  want {want:<8}{'[ok]' if got == want else '[??]'}")
 
-infl = [l for l, _k, _b in FIELDS if PINNED[l] != IMPLIED[l]]
-print()
-if infl:
-    print(f"  INFLATED by the block count: {', '.join(infl)}.")
-    print("  These are published to a person by profiles.model_usage_from_models "
-          "(tokens_input,\n  tokens_cache_read, tokens_cache_creation). They do NOT feed the "
-          "AQ: aq.py builds\n  Token economy from cli_share, so no score moves.")
-else:
-    print("  No per-message field moved with the block count.")
+# The running total: output grows across the lines (4, 4, 175); the message's output is 175.
+growing = [line("msg_G", block, f"g{i}") for i, block in enumerate((TEXT, TOOL, MORE))]
+for event, output in zip(growing, (4, 4, 175)):
+    event["message"]["usage"]["output_tokens"] = output
+got = totals(growing).get("output", 0)
+print(f"\n  CONTROL: output growing 4, 4, 175 over three lines counts {got}, want 175 "
+      f"{'[ok]' if got == 175 else '[??]'}")
+if got != 175:
+    FAILED.append(f"growing output: three lines gave {got}, want 175")
 
-print("\n  NOT CHECKED: the size-weighted factor over a real corpus. The 3x here is this")
-print("  fixture's block count, not a measurement of anybody's month.")
+print("\n  Every field and counter counts once per message, whatever the block count.")
+print("  token_usage is published to a person by profiles.model_usage_from_models and feeds")
+print("  no AQ axis; model_counter feeds model_mix through offload_share.")
 
 # ---- two credit policies inside one number ------------------------------------------------
 # The section above is about ONE message written as several lines. This one is about counters
