@@ -96,10 +96,20 @@ class _UnsupportedJsPayload(ValueError):
     """The compositor payload is not in the conservative literal subset we parse."""
 
 
+_JS_WS_RE = re.compile(r"\s*")
+# A quoted string up to its closing quote; a backslash escapes the next character. A
+# template literal also stops at an unescaped `${`, which never matches (fail closed).
+_JS_STRING_RES = {
+    '"': re.compile(r'"(?:\\[\s\S]|[^"\\])*"'),
+    "'": re.compile(r"'(?:\\[\s\S]|[^'\\])*'"),
+    "`": re.compile(r"`(?:\\[\s\S]|\$(?!\{)|[^`\\$])*`"),
+}
+_JS_IDENT_RE = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_JS_NUMBER_RE = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?")
+
+
 def _js_skip_ws(text, index):
-    while index < len(text) and text[index].isspace():
-        index += 1
-    return index
+    return _JS_WS_RE.match(text, index).end()
 
 
 _JS_MAX_DEPTH = 64
@@ -109,25 +119,23 @@ _JS_TEMPLATE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "`": "`",
                         "$": "$", "'": "'", '"': '"', "\n": ""}
 
 
+_JS_TEMPLATE_ESCAPE_RE = re.compile(r"\\([\s\S]?)")
+
+
+def _js_template_escape(match):
+    # A trailing backslash captures "", which is no supported escape either.
+    if match.group(1) not in _JS_TEMPLATE_ESCAPES:
+        raise _UnsupportedJsPayload()
+    return _JS_TEMPLATE_ESCAPES[match.group(1)]
+
+
 def _js_template_text(body):
     """Decode a template literal body to the string the script passed.
 
     Only the simple escapes are decoded; any other (\\u, \\x, octal, ...) leaves the
     call unparsed, so a command never pairs on text that differs from what ran.
     """
-    out = []
-    index = 0
-    while index < len(body):
-        current = body[index]
-        if current == "\\":
-            index += 1
-            if index >= len(body) or body[index] not in _JS_TEMPLATE_ESCAPES:
-                raise _UnsupportedJsPayload()
-            out.append(_JS_TEMPLATE_ESCAPES[body[index]])
-        else:
-            out.append(current)
-        index += 1
-    return "".join(out)
+    return _JS_TEMPLATE_ESCAPE_RE.sub(_js_template_escape, body)
 
 
 def _js_literal(text, index, variables=None, _depth=0):
@@ -144,41 +152,20 @@ def _js_literal(text, index, variables=None, _depth=0):
     if index >= len(text):
         raise _UnsupportedJsPayload()
     ch = text[index]
-    if ch in "\"'":
-        quote = ch
-        end = index + 1
-        escaped = False
-        while end < len(text):
-            current = text[end]
-            if escaped:
-                escaped = False
-            elif current == "\\":
-                escaped = True
-            elif current == quote:
-                token = text[index:end + 1]
-                try:
-                    return ast.literal_eval(token), end + 1
-                except Exception as exc:
-                    raise _UnsupportedJsPayload() from exc
-            end += 1
-        raise _UnsupportedJsPayload()
-    if ch == "`":
-        # A template literal without `${...}` interpolation is a plain string; with
-        # interpolation its value is unknown, so it stays unsupported (fail closed).
-        end = index + 1
-        escaped = False
-        while end < len(text):
-            current = text[end]
-            if not escaped and text.startswith("${", end):
-                raise _UnsupportedJsPayload()
-            if escaped:
-                escaped = False
-            elif current == "\\":
-                escaped = True
-            elif current == "`":
-                return _js_template_text(text[index + 1:end]), end + 1
-            end += 1
-        raise _UnsupportedJsPayload()
+    if ch in "\"'`":
+        # Regex scans from `index` (#176): the character loops they replace were most of
+        # the Codex adapter's time. An unterminated string fails closed.
+        string = _JS_STRING_RES[ch].match(text, index)
+        if string is None:
+            raise _UnsupportedJsPayload()
+        if ch == "`":
+            # A template literal without `${...}` interpolation is a plain string; with
+            # interpolation its value is unknown, so it stays unsupported (fail closed).
+            return _js_template_text(string.group()[1:-1]), string.end()
+        try:
+            return ast.literal_eval(string.group()), string.end()
+        except Exception as exc:
+            raise _UnsupportedJsPayload() from exc
     if ch == "{":
         out = {}
         index = _js_skip_ws(text, index + 1)
@@ -186,7 +173,7 @@ def _js_literal(text, index, variables=None, _depth=0):
             if text[index] in "\"'":
                 key, index = _js_literal(text, index, variables, _depth + 1)
             else:
-                match = re.match(r"[A-Za-z_$][A-Za-z0-9_$]*", text[index:])
+                match = _JS_IDENT_RE.match(text, index)
                 if not match:
                     raise _UnsupportedJsPayload()
                 key = match.group(0)
@@ -220,11 +207,11 @@ def _js_literal(text, index, variables=None, _depth=0):
         if index >= len(text):
             raise _UnsupportedJsPayload()
         return out, index + 1
-    number = re.match(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?", text[index:])
+    number = _JS_NUMBER_RE.match(text, index)
     if number:
         token = number.group(0)
         return (float(token) if any(c in token for c in ".eE") else int(token)), index + len(token)
-    ident = re.match(r"[A-Za-z_$][A-Za-z0-9_$]*", text[index:])
+    ident = _JS_IDENT_RE.match(text, index)
     if ident:
         name = ident.group(0)
         if name in variables:
@@ -234,51 +221,31 @@ def _js_literal(text, index, variables=None, _depth=0):
     raise _UnsupportedJsPayload()
 
 
+# A string runs to its closing quote or the end of the text; a backslash escapes the next
+# character, newlines included. A line comment stops before the line break; an unclosed
+# block comment runs to the end.
+_JS_MASKED_RE = re.compile(
+    r"""(["'`])(?:\\[\s\S]?|(?!\1)[^\\])*\1?"""
+    r"""|//[^\r\n]*"""
+    r"""|/\*[\s\S]*?(?:\*/|\Z)""")
+
+
 def _js_code_mask(text):
-    """Blank strings/comments while preserving offsets for code-only regex scans."""
-    masked = list(text)
-    index = 0
-    while index < len(text):
-        if text[index] in "\"'`":
-            quote = text[index]
-            masked[index] = " "
-            index += 1
-            escaped = False
-            while index < len(text):
-                current = text[index]
-                masked[index] = " "
-                index += 1
-                if escaped:
-                    escaped = False
-                elif current == "\\":
-                    escaped = True
-                elif current == quote:
-                    break
-            continue
-        if text.startswith("//", index):
-            while index < len(text) and text[index] not in "\r\n":
-                masked[index] = " "
-                index += 1
-            continue
-        if text.startswith("/*", index):
-            masked[index:index + 2] = [" ", " "]
-            index += 2
-            while index < len(text) and not text.startswith("*/", index):
-                masked[index] = " "
-                index += 1
-            if index < len(text):
-                masked[index:index + 2] = [" ", " "]
-                index += 2
-            continue
-        index += 1
-    return "".join(masked)
+    """Blank strings/comments while preserving offsets for code-only regex scans. One
+    regex pass: this runs on every Codex exec compositor call, twice per run (#176)."""
+    return _JS_MASKED_RE.sub(lambda match: " " * len(match.group()), text)
+
+
+_JS_STRUCTURE_RE = re.compile(r"[()\[\]{};]")
 
 
 def _codex_call_is_unconditional(code, position):
-    """Accept eager calls while rejecting conditional or deferred scopes."""
+    """Accept eager calls while rejecting conditional or deferred scopes. Only brackets
+    and semicolons change the state, so only they are visited (#176)."""
     frames = []
     statement_start = 0
-    for index, char in enumerate(code[:position]):
+    for structural in _JS_STRUCTURE_RE.finditer(code, 0, position):
+        index, char = structural.start(), structural.group()
         if char in "([{":
             blocked = False
             if char == "{":
