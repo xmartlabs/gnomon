@@ -28,9 +28,9 @@ Load when a developer's AQ or GStack moved after a gnomon upgrade, or before shi
 | A whats-new or scoring-reference note predicts the direction, and the signals that moved are the ones it names | Measurement change | Explain it with the note |
 | No note covers it, the direction contradicts the note, or a signal moved that no note names | Suspect measurement | Hand off to `skills/miraudit` with the axis, both values and the moved signals |
 | Head value is faithful, below target, and no documented axis limit can explain the shortfall | Practice gap | Quote the habit from the axis "How to improve" text |
-| Head value is below target and the corpus holds sessions the axis cannot credit, by a limit its docs record | Practice gap or documented limit | Name the limit and the origin split that decides it; advise only on the part the developer controls |
+| Head value is below target and the corpus holds sessions the axis cannot credit, by a limit its docs record | Practice gap or documented limit | Name the limit and the check that would decide it; give the habit only as a conditional |
 
-An axis can carry two classes: the delta is a measurement change and the new level is a practice gap or documented limit. Check documented limits before giving practice advice. When the corpus includes sessions the axis cannot credit, name the limit and its documentation, and include the origin split that would distinguish the limit from a practice gap. Give habit advice only for the part the developer controls, and never recommend more of a practice when interactive sessions already meet its target. See `references/classification.md`.
+An axis can carry two classes: the delta is a measurement change and the new level is a practice gap or documented limit. Check documented limits before giving practice advice. When the corpus can include sessions the axis cannot credit, name the limit and its documentation, and say which check would tell the limit from a practice gap; the report cannot split sessions by how they started, so never estimate that split. Give the habit only as a conditional, and never recommend more of a practice when interactive sessions already meet its target. See `references/classification.md`.
 
 ## Execution Steps
 
@@ -38,13 +38,13 @@ An axis can carry two classes: the delta is a measurement change and the new lev
 2. Run `python3 skills/metrics-version-diff/scripts/compare.py --base <base> --head <head> --since <date> --until <date> --out "$(mktemp -d)"`.
 3. Read `<out>/diff.md`, then `diff.json` for exact signals. Start with the "By source" table: check that sessions moved only where a note explains it, and in which source.
 4. Classify every moved axis with `references/classification.md`, largest `aq_impact` first.
-5. For each practice gap or documented limit, read the axis `improve` text in `docs/data/metrics.json` and its formula. Name the documented limit and the origin split needed to decide between them.
+5. For each practice gap or documented limit, read the axis `improve` text in `docs/data/metrics.json` and its formula. Name the documented limit and the check that would decide between them.
 6. Write the report to `<out>/version-diff-report.md` with `assets/report-template.md`, ending with the full `diff.json`.
 7. If any axis is a suspect measurement, offer the audit and an issue draft as `references/publishing.md` describes.
 
 ## Output Contract
 
-Write the full report in the user's language to `<out>/version-diff-report.md`: headline (AQ and tier, base to head, contract IDs and commits), one row per moved axis with class, AQ impact, the moved signals and the note or audit handoff that explains it, practice gaps or documented limits with one concrete habit only where applicable, the miraudit handoffs, then `diff.json`. In chat, return at most five lines, plus the offer line from step 7: AQ and tier base to head, the change that moved it most, the top practice gap, the number of axes left for an audit, and the absolute path of the report with the line "Share this file; nothing else from that folder."
+Write the full report in the user's language to `<out>/version-diff-report.md`: headline (AQ and tier, base to head, contract IDs and commits), one row per moved axis with class, AQ impact, the moved signals and the note or audit handoff that explains it, practice gaps or documented limits with one concrete habit only where applicable, the miraudit handoffs, then `diff.json`. In chat, return at most five lines, plus the offer line from step 7: AQ and tier base to head, the change that moved it most, the top practice gap (a documented limit says so and gives no habit), the number of axes left for an audit, and the absolute path of the report with the line "Share this file; nothing else from that folder."
 
 ## References
 
