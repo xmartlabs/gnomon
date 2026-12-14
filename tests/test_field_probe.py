@@ -64,8 +64,8 @@ def _corpus(root):
         ("Bash", {"command": "gh pr create --fill"}, PR + "\n", False)])
     # Same branch, works on the change, opens nothing itself.
     t.session("s-same-branch", "feat/cart", 5, _writes("cart.py", "tax.py"))
-    # Reviews PR 7 later; not a change session.
-    t.session("s-reviews", "feat/cart", 20, [("Bash", {"command": f"gh pr review {PR} --approve"}, "ok", False)])
+    # Reviews PR 7 later from main, so only the PR links it; not a change session.
+    t.session("s-reviews", "main", 20, [("Bash", {"command": f"gh pr review {PR} --approve"}, "ok", False)])
     # Runs a real test runner and opens no PR.
     t.session("s-tests", "feat/search", 30, _writes("search.py", "index.py") + [
         ("Bash", {"command": "pytest -q"}, "3 passed", False)])
@@ -120,9 +120,16 @@ class Subagents(unittest.TestCase):
         self.t.session("s", "feat/a", 1, [("Bash", {"command": "pytest -q"}, "3 passed", False),
                                           ("Bash", {"command": "gh pr create --fill"}, PR, False)],
                        agent="a1")
-        self.t.session("r", "feat/a", 9, [("Bash", {"command": f"gh pr review {PR}"}, "ok", False)])
+        self.t.session("r", "main", 9, [("Bash", {"command": f"gh pr review {PR}"}, "ok", False)])
         result = _probe(self.root)
         self.assertEqual(result["review_link"]["reviewed_later_one_hop"], 1)
+
+    def test_a_review_gnomon_links_by_branch_is_not_unreviewed(self):
+        self.t.session("s", "feat/a", 0, _writes("a.py", "b.py") + [
+            ("Bash", {"command": "gh pr create --fill"}, PR, False)])
+        self.t.session("r", "feat/a", 9, [("Bash", {"command": f"gh pr review {PR}"}, "ok", False)])
+        link = _probe(self.root)["review_link"]
+        self.assertEqual((link["unreviewed_change_sessions"], link["reviewed_later_one_hop"]), (0, 0))
 
 
 class Window(unittest.TestCase):

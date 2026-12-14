@@ -114,7 +114,7 @@ class BranchSessionCreditTests(unittest.TestCase):
 
     def test_sessions_on_a_base_branch_are_never_linked(self):
         for base in ("main", "master", "develop", "development", "dev", "trunk", "staging",
-                     "production", "prod", "next", "HEAD", "release/1.2", "release-1.2"):
+                     "uat", "production", "prod", "next", "HEAD", "release/1.2", "release-1.2"):
             with self.subTest(base=base):
                 self.assertEqual(self._reviewed(_change(branch=base),
                                                 _review("2026-06-11T09:00:00Z", branch=base)),

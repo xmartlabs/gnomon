@@ -4,8 +4,9 @@ The uploaded summary.json carries per-session counts, not the sessions behind th
 cannot be checked from the dashboard:
 
   review_link: how many unreviewed change sessions had their pull request reviewed later, in
-  another session. Today the review credit is per session, so a PR opened in one session and
-  reviewed in the next counts as unreviewed.
+  another session. gnomon already credits a review from another Claude session on the same
+  non-shared branch within 14 days of the first code write, so this counts what is still
+  unreviewed after that: a PR reviewed from another branch, or later than that.
 
 It runs gnomon's own pipeline over the person's Claude Code transcripts for the window, then
 reads the same transcripts again for the pull requests each session opened and reviewed. The
@@ -42,9 +43,10 @@ def session_rows(since, until, root, out):
         if "rows" in captured:  # local.main scores the window first, then each trend month
             return res
         rows = {}
-        for (_src, sid), facts in self.session_ordered_tools.items():
+        linked = self._review_session_keys()
+        for key, facts in self.session_ordered_tools.items():
             d = acc.derive_session_ordered_facts(facts, self._tool_result_is_error)
-            rows[sid] = (bool(d["eligible"]), bool(d.get("reviewed")))
+            rows[key[1]] = (bool(d["eligible"]), bool(d.get("reviewed")) or key in linked)
         captured["rows"] = rows
         return res
 
