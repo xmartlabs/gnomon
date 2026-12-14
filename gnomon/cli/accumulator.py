@@ -41,7 +41,7 @@ from gnomon.taxonomy import (
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
     extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
 )
-from gnomon.sources.codex import CodexSessionRoles
+from gnomon.sources.codex import CodexSessionRoles, is_native_codex_subagent
 from gnomon.sources.discovery import _AGENT_UNSUPPORTED_SOURCES
 from gnomon.sources.codex_exec_links import (
     _commands as _shell_commands, _notification_tag, _strip_launch_prefix,
@@ -1524,7 +1524,14 @@ class Accumulator:
                                 ]
                             _parent = (self.codex_exec_links.children.get(sid)
                                        if self.codex_exec_links is not None else None)
-                            _fact_sid = (("claude", _parent[0]) if _parent else (self._cur_src, sid))
+                            # A spawned Codex agent's work is its parent's, as a Claude
+                            # subagent's is: its facts join the parent's change session.
+                            _native_parent = (ev.get("codexParentThreadId")
+                                              if is_native_codex_subagent(self._cur_src, ev)
+                                              else None)
+                            _fact_sid = (("claude", _parent[0]) if _parent
+                                         else ("codex", _native_parent) if _native_parent
+                                         else (self._cur_src, sid))
                             # A review skill the developer TYPES (`/code-review`) makes no
                             # Skill call: Claude Code tags the turns it drives with
                             # attributionSkill. It counts as one review where that span starts,

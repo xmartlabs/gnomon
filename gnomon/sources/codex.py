@@ -639,6 +639,7 @@ def _codex_events(fp, codex_exec_links=None):
     sid = os.path.basename(fp).split(".")[0]
     cwd = None
     parent_tid = None            # parent_thread_id when this session was spawned as a subagent
+    native_parent = None         # parent_thread_id of a thread_spawn subagent (not codex exec)
     guardian_child = False       # system guardian sessions are authoritative sidechains
     child_identity_invalid = False
     agent_path = None            # stable collaboration identity for reused child threads
@@ -665,7 +666,7 @@ def _codex_events(fp, codex_exec_links=None):
                 spawn = sub.get("thread_spawn") if isinstance(sub, dict) else None
                 parent = spawn.get("parent_thread_id") if isinstance(spawn, dict) else None
                 if isinstance(parent, str) and parent.strip():
-                    parent_tid = parent
+                    parent_tid = native_parent = parent
                     agent_path = spawn.get("agent_path") or agent_path
                 elif isinstance(sub, dict) and sub.get("other") == "guardian":
                     guardian_child = True
@@ -691,6 +692,9 @@ def _codex_events(fp, codex_exec_links=None):
     base = {"sessionId": sid, "cwd": cwd,
             "isSidechain": (
                 None if child_identity_invalid else bool(parent_tid or guardian_child))}
+    if native_parent and not child_identity_invalid:
+        # The scorer files a spawned agent's ordered facts under its parent session.
+        base["codexParentThreadId"] = native_parent
 
     if parent_tid:
         # A reused Codex thread can contain multiple turns. Attribute tools and

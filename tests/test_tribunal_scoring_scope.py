@@ -178,6 +178,32 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
         self.assertEqual(stats["volume"]["tool_calls_total"], 1)
         self.assertEqual(len(preflight.get("codex", ())), 0)
 
+    def test_a_native_subagent_change_belongs_to_its_parent_change_session(self):
+        # Like a Claude subagent, a spawned Codex agent's code write is its parent's
+        # change: one eligible change session, not two.
+        def writer(sid, started, **kw):
+            rows = _codex_rows(originator="codex_vscode", started=started, **kw)
+            rows[0]["payload"]["id"] = sid
+            # Two code files: a change session needs at least two (or enough churn).
+            for n, row in enumerate((rows[3], json.loads(json.dumps(rows[3])))):
+                row["payload"].update(name="apply_patch", call_id=f"call-{n}",
+                                      arguments=json.dumps({"path": f"src/{sid}_{n}.py",
+                                                            "patch": "x = 1\n"}))
+                if n:
+                    rows.insert(4, row)
+            return rows
+        parent = writer("parent-thread", "2026-06-01T12:00:05Z")
+        parent[0]["payload"]["source"] = "vscode"
+        child = writer("child-thread", "2026-06-01T12:05:00Z", native_parent="parent-thread")
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(
+                _write_codex_rollouts(tmp, {"parent": parent, "child": child}))
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual(stats["behavior"]["eligible_change_sessions"], 1)
+        self.assertEqual(
+            [m["stats_full"]["behavior"]["eligible_change_sessions"]
+             for m in stats["_scoring_monthly_full"]], [1])
+
     def test_a_root_codex_session_still_counts(self):
         rows = _codex_rows(originator="codex_vscode")
         rows[0]["payload"]["id"] = "root-1"
