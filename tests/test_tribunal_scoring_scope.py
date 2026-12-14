@@ -73,8 +73,11 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
             sources = (_write_native_children(tmp, 2)
                        + _write_codex_rollouts(tmp, {"root": root}))
             _preflight, stats = _scored(sources)
+            result = _accumulate(sources, None, None, {}, False, verbose=False)
         self.assertEqual(stats["volume"]["total_sessions"], 1)
         self.assertEqual([m["sessions"] for m in stats["progression"]["monthly"]], [1])
+        # The per-month ids the coverage index reads.
+        self.assertEqual(result[1]["month_sessions"], {"2026-06": {"root-1"}})
 
     def test_a_native_subagent_keeps_its_tool_calls_and_skills(self):
         rows = _codex_rows(originator="codex_vscode", native_parent="parent-thread")

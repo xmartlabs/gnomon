@@ -1933,6 +1933,7 @@ class Accumulator:
             if self.agents_per_session.get(sid, 0) > 0)
         _routing_pairs, _routing_state = self._routing_snapshot()
         _not_dev = self._non_developer_sessions()
+        _dev_month_sessions = self._developer_month_sessions()
         total_sessions = (len(set(self.session_ts) - _not_dev)
                           or len(set(self.session_files) - _not_dev))
         # Active time = sum of consecutive inter-event gaps, each capped at GAP_CAP_S,
@@ -2061,7 +2062,7 @@ class Accumulator:
                 "month": mk,
                 "prompts": self.month_prompts.get(mk, 0),
                 "tool_calls": self.month_tools.get(mk, 0),
-                "sessions": len(self.month_sessions.get(mk, set()) - _not_dev),
+                "sessions": len(_dev_month_sessions.get(mk, ())),
                 "active_days": len(self.month_dates.get(mk, ())),
                 "tool_churn_lines": self.month_churn.get(mk, 0),
                 "models": mm.most_common(3),

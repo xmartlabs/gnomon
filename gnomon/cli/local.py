@@ -964,6 +964,7 @@ def _accumulate(sources, since_dt, until_dt, cursor_twins, antigravity,
         # coverage-index capability: real (not mtime-estimated) per-month
         # session-id sets, composed against history.jsonl's month_index() by
         # main() into stats["coverage"] -- see gnomon/coverage.py.
+        # The developer's sessions per month, the same ids the session counts keep.
         "month_sessions": corpus._developer_month_sessions(),
         "_per_source_stats": _per_source_stats,
         # Trailing multi-month per-calendar-month evidence, or None when the scoring
