@@ -6,6 +6,7 @@ from types import MappingProxyType
 
 from gnomon.cli.accumulator import Accumulator
 from gnomon.cli.local import _accumulate, _source_session_ids
+from gnomon.sources.codex import CodexSessionRoles
 from gnomon.sources.codex_exec_links import CodexExecLinkIndex
 from tests.test_codex_exec_workers import _claude_events, _codex_rows
 
@@ -39,6 +40,18 @@ def _scored(sources):
     result = _accumulate(sources, None, None, {}, False, verbose=False)
     stats = result[0] if isinstance(result, tuple) else result
     return preflight, stats
+
+
+class TestCodexSessionRoles(unittest.TestCase):
+    def test_only_ids_never_seen_outside_a_subagent_rollout_are_subagents(self):
+        roles = CodexSessionRoles()
+        roles.observe("codex", {"sessionId": "child", "isSidechain": True})
+        roles.observe("codex", {"sessionId": "forked-parent", "isSidechain": True})
+        roles.observe("codex", {"sessionId": "forked-parent", "isSidechain": False})
+        roles.observe("codex", {"sessionId": "bad", "isSidechain": True})
+        roles.observe("codex", {"sessionId": "bad", "__bad__": True})
+        roles.observe("claude", {"sessionId": "claude-child", "isSidechain": True})
+        self.assertEqual(roles.subagent_only(), {"child", "bad"})
 
 
 class TestPreflightMatchesScoringSessions(unittest.TestCase):

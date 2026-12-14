@@ -212,8 +212,8 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
         if fmt == "codex" and not _has_genuine_codex_prompt(events):
             continue
         for ev in events:
-            # Same events the scoring accumulator sees, so both drop the same
-            # subagent-only ids after the loop.
+            # Every event of an admitted file, as the scoring accumulator observes them
+            # (it also skips malformed lines), so both drop the same subagent-only ids.
             codex_roles.observe(cur_src, ev)
             # Linked codex exec workers fold into their parent and orphan workers are
             # not the developer's sessions, exactly as the scoring accumulator counts them.

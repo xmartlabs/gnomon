@@ -415,8 +415,10 @@ class CodexSessionRoles:
         self._root = set()
 
     def observe(self, source, ev):
+        # Keyed on the raw sessionId, the id Accumulator.observe counts; a malformed
+        # line is skipped there too.
         sid = ev.get("sessionId")
-        if source != "codex" or not sid:
+        if source != "codex" or not sid or ev.get("__bad__"):
             return
         (self._subagent if is_native_codex_subagent(source, ev) else self._root).add(sid)
 
