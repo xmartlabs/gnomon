@@ -4,7 +4,8 @@ import unittest
 
 from gnomon.cli.accumulator import Accumulator, aggregate_ordered
 from gnomon.scoring.aq import compute_aq
-from gnomon.taxonomy import bash_runs_static_check, bash_runs_tests, mcp_inspects_result
+from gnomon.taxonomy import (bash_inspects_result, bash_runs_static_check, bash_runs_tests,
+                              mcp_inspects_result)
 from tests.test_gnomon import _sample_stats
 from tests.test_accumulator import _fact_event, _facts_for, _tool_result_event
 
@@ -271,6 +272,84 @@ class StaticCheckThroughTheAccumulatorTest(unittest.TestCase):
     def test_a_failing_typecheck_or_an_install_earns_nothing(self):
         self.assertEqual(self._session("pnpm typecheck", True)["static_only"], 0)
         self.assertEqual(self._session("npm install -D eslint", False)["static_only"], 0)
+
+class BrowserCheckFromTheShellTest(unittest.TestCase):
+    def test_commands_that_read_a_browser_or_simulator_back_are_checks(self):
+        for cmd in ("agent-browser screenshot /tmp/a.png",
+                    "agent-browser --session mirdash screenshot --full /tmp/a.png",
+                    "agent-browser --session-name finshot snapshot -i 2>&1 | head -40",
+                    "agent-browser eval 'document.title'",
+                    "agent-browser console 2>&1 | tail -20",
+                    "agent-browser errors",
+                    "agent-browser --session $S get url",
+                    "agent-browser --session=mirdash screenshot",
+                    "agent-browser --headed --json snapshot -i",
+                    "agent-browser is visible @e3",
+                    "agent-browser open http://localhost:3000 && agent-browser screenshot",
+                    "npx agent-browser snapshot",
+                    "xcrun simctl io booted screenshot /tmp/s.png",
+                    "adb exec-out screencap -p > /tmp/s.png",
+                    "adb -s emulator-5554 shell screencap /sdcard/s.png",
+                    "npx playwright screenshot http://localhost:3000 /tmp/p.png"):
+            self.assertTrue(bash_inspects_result(cmd), cmd)
+
+    def test_acting_on_the_page_or_naming_the_tool_is_not(self):
+        for cmd in ("agent-browser open http://localhost:3000",
+                    "agent-browser click @e2", "agent-browser wait 4000",
+                    "agent-browser set viewport 1920 1080", "agent-browser reload",
+                    "agent-browser console --clear", "agent-browser errors --clear",
+                    "agent-browser skills get core", "agent-browser session id",
+                    # An unlisted flag that takes a value hides the verb: missed, never
+                    # over-credited.
+                    "agent-browser --timeout 5000 screenshot",
+                    "agent-browser screenshot --help", "agent-browser --version",
+                    "echo 'run agent-browser screenshot'",
+                    "grep -r 'agent-browser snapshot' docs",
+                    "git commit -m 'agent-browser screenshot after the fix'",
+                    "cat <<EOF\nagent-browser screenshot\nEOF",
+                    "xcrun simctl boot 'iPhone 15'", "adb install app.apk",
+                    "npx playwright test", "npx playwright install chromium"):
+            self.assertFalse(bash_inspects_result(cmd), cmd)
+
+
+class BrowserCheckFromTheShellThroughTheAccumulatorTest(unittest.TestCase):
+    def _session(self, command, is_error):
+        acc = Accumulator()
+        acc.begin_file("claude", "f.jsonl")
+        for i, path in enumerate(("src/a.tsx", "src/b.tsx")):
+            acc.observe(_fact_event("s1", "2026-01-01T00:00:0%dZ" % i, "Write",
+                                    {"file_path": path, "content": "x\n"}), None, None)
+        acc.observe(_fact_event("s1", "2026-01-01T00:00:02Z", "Bash", {"command": command},
+                                tool_use_id="shot"), None, None)
+        result = _tool_result_event("s1", "2026-01-01T00:00:03Z", "shot")
+        if is_error == "missing":
+            result["message"]["content"][0].pop("is_error")
+        else:
+            result["message"]["content"][0]["is_error"] = is_error
+        acc.observe(result, None, None)
+        return aggregate_ordered([_facts_for(acc, "claude", "s1")], acc._tool_result_is_error)
+
+    def test_a_shell_screenshot_after_the_write_covers_the_session(self):
+        agg = self._session("agent-browser screenshot /tmp/a.png", False)
+        self.assertEqual((agg["eligible"], agg["test_covered"], agg["browser_checked"]),
+                         (1, 1, 1))
+
+    def test_a_shell_screenshot_that_errored_or_a_click_does_not(self):
+        agg = self._session("agent-browser screenshot /tmp/a.png", True)
+        self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
+        agg = self._session("agent-browser click @e2", False)
+        self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
+
+    def test_a_shell_screenshot_needs_an_explicit_success_like_a_shell_test(self):
+        # MCP results often omit is_error on success; a shell result carries it, so a
+        # Bash result without the flag is unknown, as it is for a shell test run.
+        agg = self._session("agent-browser screenshot /tmp/a.png", "missing")
+        self.assertEqual((agg["test_covered"], agg["browser_checked"]), (0, 0))
+
+    def test_a_shell_test_run_still_covers_the_session_without_a_browser_check(self):
+        agg = self._session("pnpm test", False)
+        self.assertEqual((agg["test_covered"], agg["browser_checked"]), (1, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

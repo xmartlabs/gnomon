@@ -948,12 +948,14 @@ def _is_static_command(words):
     return len(words) > 1 and words[1] in _STATIC_SUBCOMMANDS.get(head, ())
 
 
-def _static_check_segment(words):
+def _segment_runs(words, is_command):
+    """Whether a segment runs a command `is_command` accepts, directly or through
+    launchers (`npx eslint`, `time pnpm exec tsc`)."""
     while words and _ASSIGNMENT_RE.match(words[0]):
         words = words[1:]
     # Check the command at every level, then peel one launcher and look again.
     while words:
-        if _is_static_command(words):
+        if is_command(words):
             return True
         name = os.path.basename(words[0])
         if name == "command" and len(words) > 1 and words[1] in ("-v", "-V"):
@@ -971,7 +973,53 @@ def _static_check_segment(words):
 def bash_runs_static_check(cmd):
     """Whether a shell command runs a typecheck or a linter. The tool must be the command a
     segment runs, directly or through a launcher: installing it or looking it up is not."""
-    return any(_static_check_segment(words) for words in _command_segments(cmd))
+    return any(_segment_runs(words, _is_static_command) for words in _command_segments(cmd))
+
+
+# Shell tools that read a browser or simulator back: `agent-browser` with a verb that
+# returns the page (an image, the accessibility tree, a script's value, the console),
+# a simulator or device screenshot, and Playwright's one-shot screenshot.
+_AGENT_BROWSER_INSPECT_VERBS = frozenset({"screenshot", "snapshot", "eval", "console",
+                                          "errors", "get", "is"})
+# `agent-browser` global flags that take the next word as their value, kept by hand from
+# the forms seen in transcripts. An unlisted one hides the verb behind its value, so the
+# check is missed (never over-credited); `--flag=value` is one word and always skips.
+_AGENT_BROWSER_VALUE_FLAGS = frozenset({
+    "--session", "--session-name", "--profile", "--cdp", "-p", "--provider", "--state",
+    "--proxy", "--headers", "--user-agent", "--executable-path", "--args", "--extension",
+    "--device"})
+_ADB_VALUE_FLAGS = frozenset({"-s", "-t", "-H", "-P", "-L"})
+
+
+def _skip_flags(words, value_flags):
+    while words and words[0].startswith("-"):
+        words = words[2:] if words[0] in value_flags else words[1:]
+    return words
+
+
+def _is_inspect_command(words):
+    head = os.path.basename(words[0])
+    if any(word in _INFO_FLAGS for word in words[1:]):
+        return False
+    if head == "agent-browser":
+        rest = _skip_flags(words[1:], _AGENT_BROWSER_VALUE_FLAGS)
+        # `console --clear` and `errors --clear` empty the log instead of reading it.
+        return (bool(rest) and rest[0] in _AGENT_BROWSER_INSPECT_VERBS
+                and "--clear" not in rest[1:])
+    if head == "xcrun":
+        # `xcrun simctl io <device> screenshot <file>`: the device sits at words[3].
+        return words[1:3] == ["simctl", "io"] and words[4:5] == ["screenshot"]
+    if head == "adb":
+        rest = _skip_flags(words[1:], _ADB_VALUE_FLAGS)
+        return rest[:1] in (["exec-out"], ["shell"]) and rest[1:2] == ["screencap"]
+    return head == "playwright" and words[1:2] == ["screenshot"]
+
+
+def bash_inspects_result(cmd):
+    """Whether a shell command reads a browser or simulator back (Verification evidence,
+    like `mcp_inspects_result`): opening, clicking or waiting changes the page and does
+    not count, and neither does a command that only names the tool in its text."""
+    return any(_segment_runs(words, _is_inspect_command) for words in _command_segments(cmd))
 
 # A browser or simulator tool that looks at the result (Verification evidence). Navigating,
 # clicking or typing changes the page; these read it back.

@@ -37,7 +37,7 @@ from gnomon.taxonomy import (
     classify_tool, classify_mcp_subcategory, CI_CONTEXT_SUBCATS,
     is_substantive_tool, classify_change_target, is_plan_file_target, SHELL_TOOLS,
     bash_writes_file, bash_runs_tests, bash_runs_knowledge, classify_bash_tool, _extract_clis,
-    mcp_inspects_result, bash_runs_static_check,
+    mcp_inspects_result, bash_inspects_result, bash_runs_static_check,
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
     extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
 )
@@ -1500,7 +1500,9 @@ class Accumulator:
                                     name == "Bash"
                                     and bash_runs_tests(_bash_cmd)),
                                 # A browser or simulator tool that read the result back.
-                                "browser_check": mcp_inspects_result(name, inp),
+                                "browser_check": (mcp_inspects_result(name, inp)
+                                                  or (name == "Bash"
+                                                      and bash_inspects_result(_bash_cmd))),
                                 # A typecheck or lint run (half credit when it is the
                                 # session's only verification).
                                 "static_check": bool(
@@ -2650,14 +2652,16 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
                 and first_code_write is not None and index > first_code_write):
             # A browser or simulator check counts like a test run when its result was seen
             # and is not an error. MCP results rarely carry an explicit success flag
-            # (recorded as None), so only an error or a missing result fails it.
+            # (recorded as None), so only an error or a missing result fails it. A shell
+            # command's result carries the flag, so a Bash check needs an explicit success,
+            # like a shell test run.
             tuid = event.get("tool_use_id")
             session_key = event.get("_session_key")
             if (tuid is not None and isinstance(session_key, tuple)
                     and len(session_key) == 2):
                 result_key = (*session_key, tuid)
-                if (result_key in tool_result_is_error
-                        and tool_result_is_error[result_key] is not True):
+                outcome = tool_result_is_error.get(result_key, True)
+                if outcome is False or (outcome is None and name != "Bash"):
                     browser_checked = True
         if (event.get("static_check") and not static_checked
                 and first_code_write is not None and index > first_code_write):
