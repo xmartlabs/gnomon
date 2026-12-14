@@ -25,7 +25,7 @@ With `--local`, nothing leaves your machine: there is no login, no upload and no
 ## Pin a release
 
 ```bash
-uvx gnomon-cli@0.5.0 --local
+uvx gnomon-cli@0.6.0 --local
 ```
 
 Releases are tagged `vX.Y.Z` on GitHub and published to PyPI with the same version. Versions before 0.5.0 are not on PyPI; run them from git instead:
