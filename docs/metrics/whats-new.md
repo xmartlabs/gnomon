@@ -32,6 +32,10 @@ An agent can run `codex exec` from a shell command, directly or through a script
 
 When no launching session can be found, a `codex exec` session with a single prompt is still treated as a worker. It leaves the session counts, and its tool activity still counts toward volume. A single-prompt `codex exec` that you run by hand is treated the same way.
 
+### Turns, models and tokens count once per message
+
+Claude Code writes one model response as several transcript lines, one per block of the response (its thinking, its text, each tool call), and every line repeats the response's id and token usage (the output count is a running total, so the last line holds the full one). gnomon counted each line, so assistant turns, the turns per model and the token totals came out about twice as large for Claude, and more for some models than others. Each response now counts once. On one month of a real corpus, Claude turns fell from 126k to 93k and output and cache tokens by 1.7x to 2x; tool calls did not change. Model mix moves when your offload share sits below its 30% target: the share of turns off your default model is now measured in responses. Codex, OpenCode, Gemini and Cursor sessions are counted as before.
+
 ## Version 20: count the right things
 
 Version 20 fixed attribution and classification. It changed no target or weight, so scores move only for transcripts that contain the affected activity.

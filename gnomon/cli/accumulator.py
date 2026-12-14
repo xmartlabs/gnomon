@@ -65,6 +65,11 @@ DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 _KNOWLEDGE_NATIVE_TOOLS = frozenset({"WebFetch", "WebSearch"})
 
+# Usage fields as stored in model_tokens, and their key in a transcript's `message.usage`.
+_USAGE_FIELDS = (("input", "input_tokens"), ("output", "output_tokens"),
+                 ("cache_read", "cache_read_input_tokens"),
+                 ("cache_creation", "cache_creation_input_tokens"))
+
 # Orca (#125). A coordinator dispatches a worker with `orca orchestration worker-start`,
 # whose JSON result names the dispatch; the worker's first prompt carries the same id.
 # The call must start a command (the line, or after `;`, `&`, `|` or `(`), so a command that
@@ -309,6 +314,9 @@ class Accumulator:
         self._orca_worker_start_calls = set()
         self._orca_prompted_sessions = set()
         self._cur_event_order = None
+        # (source, message.id) -> (model, month, largest usage so far) of each assistant
+        # message already counted; see observe().
+        self._message_usage = {}
         self.session_ordered_tools = defaultdict(list)
         self.month_session_ordered_tools = defaultdict(lambda: defaultdict(list))
         self.ordered_facts_complete = True
@@ -1257,7 +1265,19 @@ class Accumulator:
             # they must not bump assistant-turn or model-mix counters — only feed
             # the token accumulators below.
             _is_codex_usage = bool(ev.get("__codex_usage__"))
-            if not _is_codex_usage:
+            # Claude writes one API message as one event per content block, each repeating
+            # the message id and its usage (#86). The turn and its model count on the first
+            # event; tokens count each field's largest value, since input and cache repeat
+            # and output_tokens is a running total that only grows (8, 8, 614). Blocks (tool
+            # calls, thinking, text) still count per event below. Keyed by source, not
+            # session: a resumed session that copies a response does not count it again.
+            _message_id = msg.get("id")
+            _message_key = None
+            _repeat = False
+            if isinstance(_message_id, str) and _message_id:
+                _message_key = (self._cur_src, _message_id)
+                _repeat = _message_key in self._message_usage
+            if not _is_codex_usage and not _repeat:
                 self.assistant_turns += 1
                 if mkey:
                     self.month_assistant_turns[mkey] += 1
@@ -1265,29 +1285,32 @@ class Accumulator:
             if mdl:
                 if sid:
                     self.session_models[sid] = mdl
-                if not _is_codex_usage:
+                if not _is_codex_usage and not _repeat:
                     self.model_counter[mdl] += 1
                     if mkey:
                         self.month_models[mkey][mdl] += 1
                 # ---- token usage extraction (fully defensive) -------
                 _u = msg.get("usage") or {}
-                _ti = _usage_int(_u, "input_tokens")
-                _to = _usage_int(_u, "output_tokens")
-                _tcr = _usage_int(_u, "cache_read_input_tokens")
-                _tcc = _usage_int(_u, "cache_creation_input_tokens")
-                self.model_tokens[mdl]["input"]          += _ti
-                self.model_tokens[mdl]["output"]         += _to
-                self.model_tokens[mdl]["cache_read"]     += _tcr
-                self.model_tokens[mdl]["cache_creation"] += _tcc
-                if mkey:
-                    self.month_tokens[mkey]["input"]          += _ti
-                    self.month_tokens[mkey]["output"]         += _to
-                    self.month_tokens[mkey]["cache_read"]     += _tcr
-                    self.month_tokens[mkey]["cache_creation"] += _tcc
-                    self.month_model_tokens[mkey][mdl]["input"]          += _ti
-                    self.month_model_tokens[mkey][mdl]["output"]         += _to
-                    self.month_model_tokens[mkey][mdl]["cache_read"]     += _tcr
-                    self.month_model_tokens[mkey][mdl]["cache_creation"] += _tcc
+                _seen = {field: _usage_int(_u, key) for field, key in _USAGE_FIELDS}
+                _add_model, _add_month = mdl, mkey
+                if _message_key is not None:
+                    _counted = self._message_usage.get(_message_key)
+                    if _counted is None:
+                        self._message_usage[_message_key] = (mdl, mkey, dict(_seen))
+                    else:
+                        # A later event of a counted message adds only what grew, to the
+                        # model and month its first event was counted in.
+                        _add_model, _add_month, _so_far = _counted
+                        _grown = {field: max(0, value - _so_far[field])
+                                  for field, value in _seen.items()}
+                        for field, value in _seen.items():
+                            _so_far[field] = max(_so_far[field], value)
+                        _seen = _grown
+                for field, value in _seen.items():
+                    self.model_tokens[_add_model][field] += value
+                    if _add_month:
+                        self.month_tokens[_add_month][field] += value
+                        self.month_model_tokens[_add_month][_add_model][field] += value
             if ev.get("attributionSkill"):
                 self._record_skill(
                     ev["attributionSkill"], sid, mkey, planning_event_eligible,

@@ -12,8 +12,11 @@ The corpus carries its own control. Across those multi-line messages:
     cache_creation_input_tokens  differs between lines in     0 cases
     output_tokens                differs between lines in 2,171 cases
 
-So three of the four are per-MESSAGE constants and one is per-BLOCK. Summing all four per
-line is right for exactly one of them.
+The three that never differ are per-MESSAGE constants. output_tokens is not per block: it is
+the stream's running total, so it only grows across a message's lines (4, 175) and the last
+line holds it. Over a full corpus of 116,881 multi-line messages it never decreased. Summing
+it per line over-counts as well; the right value is the largest. Since #86 the accumulator
+counts the turn and model once per (source, message.id) and each token field's largest value.
 
 This check pins what the accumulator does rather than asserting what it should do -- the
 same convention verify-compounding-symmetry.py uses for the add_memory asymmetry. It goes
@@ -102,10 +105,10 @@ print(f"Per-message truth: input={USAGE['input_tokens']}, "
 single, spread = totals(one_line), totals(three_lines)
 FIELDS = (("input", "input_tokens", 1), ("cache_read", "cache_read_input_tokens", 1),
           ("cache_creation", "cache_creation_input_tokens", 1),
-          ("output", "output_tokens", 3))
+          ("output", "output_tokens", 1))
 
 # PINNED is what the accumulator does TODAY; IMPLIED is what the transcript format says the
-# number means. They disagree for three of the four, and that disagreement IS the finding.
+# number means. Before #86 they disagreed for all four; since #86 they agree.
 #
 # The check asserts against PINNED, not against IMPLIED, following the same convention
 # verify-compounding-symmetry.py uses for the add_memory asymmetry: a check that fails on a
@@ -113,7 +116,7 @@ FIELDS = (("input", "input_tokens", 1), ("cache_read", "cache_read_input_tokens"
 # tool MOVED -- which is the event worth being told about, whether it moved toward the format
 # or further away.
 BLOCKS = 3
-PINNED = {label: USAGE[key] * BLOCKS for label, key, _ in FIELDS}
+PINNED = {label: USAGE[key] for label, key, _ in FIELDS}
 IMPLIED = {label: USAGE[key] * (BLOCKS if per_block == BLOCKS else 1)
            for label, key, per_block in FIELDS}
 
@@ -137,11 +140,11 @@ print("-" * 78)
 for label, reaches in (("model_counter", "stack.models -> model_mix (an AQ axis)"),
                        ("assistant_turns", "volume, scored by nothing")):
     got1, got3 = c1[label], c3[label]
-    ok = (got1 == 1) and (got3 == BLOCKS)
+    ok = (got1 == 1) and (got3 == 1)
     if not ok:
         FAILED.append(f"{label}: 1 line gave {got1}, 3 lines gave {got3} "
-                      f"(pinned 1 and {BLOCKS})")
-    print(f"{label:<18}{got1:>9}{got3:>10}{BLOCKS:>9}{1:>9}   {reaches}  "
+                      f"(pinned 1 and 1)")
+    print(f"{label:<18}{got1:>9}{got3:>10}{1:>9}{1:>9}   {reaches}  "
           f"{'[ok]' if ok else '[??]'}")
 print("\n  model_counter is why this is not only a payload defect: stack.models feeds")
 print("  offload_share = 1 - top/total, so a per-model difference in blocks-per-message")
@@ -157,6 +160,16 @@ for label, key, _ in FIELDS:
     if got != want:
         FAILED.append(f"CONTROL {label}: one line gave {got}, want {want}")
     print(f"    {label:<16}{got:>8}  want {want:<8}{'[ok]' if got == want else '[??]'}")
+
+# The running total: output grows across the lines (4, 4, 175); the message's output is 175.
+growing = [line("msg_G", block, f"g{i}") for i, block in enumerate((TEXT, TOOL, MORE))]
+for event, output in zip(growing, (4, 4, 175)):
+    event["message"]["usage"]["output_tokens"] = output
+got = totals(growing).get("output", 0)
+print(f"\n  CONTROL: output growing 4, 4, 175 over three lines counts {got}, want 175 "
+      f"{'[ok]' if got == 175 else '[??]'}")
+if got != 175:
+    FAILED.append(f"growing output: three lines gave {got}, want 175")
 
 infl = [l for l, _k, _b in FIELDS if PINNED[l] != IMPLIED[l]]
 print()
