@@ -154,6 +154,12 @@ class BranchSessionCreditTests(unittest.TestCase):
         self.assertEqual(self._planned(_task_doc("2026-06-09T09:00:00Z"), _change()),
                          [(1, 1)] * 4)
 
+    def test_plan_mode_in_another_session_credits_the_change(self):
+        planner = [_event("planner", "2026-06-09T09:00:00Z", "plan the export", role="user"),
+                   _tool("planner", "2026-06-09T09:00:01Z", "ExitPlanMode",
+                         {"plan": "1. add the export\n2. test it"})]
+        self.assertEqual(self._planned(planner, _change()), [(1, 1)] * 4)
+
     def test_a_plan_after_the_first_code_write_does_not(self):
         self.assertEqual(self._planned(_plan("2026-06-10T13:00:00Z"), _change()),
                          [(0, 1)] * 4)

@@ -672,7 +672,8 @@ class Accumulator:
 
     def _branch_links(self):
         """(reviewed, planned) change-session keys credited by another session on the same
-        branch, over the whole corpus so a review in a later month still counts. Cached
+        branch, over every session the run read, so in a multi-month run a review in a
+        later month still covers the change session's month. Cached
         until another fact arrives, since every aggregate of a run asks for it."""
         size = sum(len(facts) for facts in self.session_ordered_tools.values())
         cached = self._branch_links_cache
@@ -2798,7 +2799,8 @@ def branch_linked_sessions(buckets):
 
     A change session's branch is the one on its first code write. It is reviewed when a
     review on that branch came after that write, and planned when a planning signal
-    (a planning skill, or an `odd/tasks/*.md` write) on that branch came at or before it.
+    (plan mode, a planning skill, or an `odd/tasks/*.md` write) on that branch came at or
+    before it. Only the buckets given are linked, so a run sees links inside its own window.
     A planning signal only links when it could count for its own session
     (`planning_event_eligible`: a root event of a measured source). Facts without a
     timestamp never link. Only Claude Code records the branch, so only its sessions link."""
@@ -2818,7 +2820,8 @@ def branch_linked_sessions(buckets):
                 continue
             if fact.get("review"):
                 reviews[branch].append((order, key))
-            if fact.get("planning_event_eligible") and (fact.get("plan_skill") or (
+            if fact.get("planning_event_eligible") and (
+                    fact.get("plan_skill") or fact.get("name") in PLAN_MODE_TOOLS or (
                     is_write and _ODD_TASK_DOC_RE.search(
                         _norm_path_seps(_normalized_ordered_target(fact))))):
                 plans[branch].append((order, key))
