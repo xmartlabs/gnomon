@@ -695,6 +695,10 @@ def _codex_events(fp, codex_exec_links=None):
     if native_parent and not child_identity_invalid:
         # The scorer files a spawned agent's ordered facts under its parent session.
         base["codexParentThreadId"] = native_parent
+        if first_meta_id and first_meta_id != sid:
+            # A forked agent's events carry the id it replays; agents it spawns name
+            # its own thread id, which the scorer needs to trace them to the root.
+            base["codexThreadId"] = first_meta_id
 
     if parent_tid:
         # A reused Codex thread can contain multiple turns. Attribute tools and

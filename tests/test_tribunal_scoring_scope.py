@@ -227,6 +227,23 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
                 [m["stats_full"]["behavior"]["eligible_change_sessions"]
                  for m in stats["_scoring_monthly_full"]], [1], order)
 
+    def test_an_agent_spawned_by_a_forked_agent_joins_the_root_session(self):
+        # Forked agent F of root R replays R's session_meta, so F's own work is filed
+        # under R; an agent F spawns names F's thread id, and must reach R as well.
+        root = self._codex_writer("root-thread", "2026-06-01T12:00:05Z")
+        root[0]["payload"]["source"] = "vscode"
+        forked = _codex_rows(originator="codex_vscode", native_parent="root-thread",
+                             started="2026-06-01T12:03:00Z")
+        forked[0]["payload"]["id"] = "forked-thread"
+        forked.insert(1, {"type": "session_meta", "timestamp": "2026-06-01T12:03:00Z",
+                          "payload": {"id": "root-thread", "source": "vscode"}})
+        leaf = self._codex_writer("leaf-thread", "2026-06-01T12:05:00Z",
+                                  native_parent="forked-thread")
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(_write_codex_rollouts(
+                tmp, {"root": root, "forked": forked, "leaf": leaf}))
+        self.assertEqual(stats["behavior"]["eligible_change_sessions"], 1)
+
     def test_a_native_subagent_test_run_covers_its_parent_change(self):
         # The parent writes the code; the agent it spawned runs the tests afterwards.
         parent = self._codex_writer("parent-thread", "2026-06-01T12:00:05Z")

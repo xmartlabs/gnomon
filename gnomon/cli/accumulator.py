@@ -1202,9 +1202,10 @@ class Accumulator:
         # not, as the preflight judges them.
         self._codex_roles.observe(self._cur_src, ev)
         _spawner = ev.get("codexParentThreadId")
-        if (_spawner and sid and sid != _spawner
+        _thread = ev.get("codexThreadId") or sid      # a forked agent's own thread id
+        if (_spawner and _thread and _thread != _spawner
                 and is_native_codex_subagent(self._cur_src, ev)):
-            self._codex_spawn_parent[sid] = _spawner
+            self._codex_spawn_parent[_thread] = _spawner
         admitted, dt = event_in_window(ev, since_dt, until_dt)
         if not admitted:                                      # honor the active window
             return None
