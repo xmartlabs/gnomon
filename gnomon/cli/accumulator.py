@@ -817,6 +817,9 @@ class Accumulator:
         own), or nowhere for an orphan worker, which adds no ordered facts. Idempotent."""
         links = self.codex_exec_links
         linked = links.children if links is not None else {}
+        # A worker's own facts never sit under ("codex", worker): a linked worker's go to
+        # its Claude parent and an orphan's are not kept. Such a bucket holds only the
+        # work of agents the worker spawned.
         spawners = set(self._codex_spawn_parent) | self._worker_sessions
         for buckets in (self.session_ordered_tools,
                         *self.month_session_ordered_tools.values()):

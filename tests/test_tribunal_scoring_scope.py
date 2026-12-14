@@ -314,8 +314,13 @@ class TestAgentsSpawnedByCodexExecWorkers(unittest.TestCase):
         acc = Accumulator(codex_exec_links=links)
         _edit_then_test(acc, "parent", "claude")
         _spawned_edits(acc, "agent", "worker")
+        _spawned_edits(acc, "grand-agent", "agent")     # two hops from the worker
         self.assertEqual(_month_eligible(acc.to_monthly(None, False, False)),
                          {"2026-12": 1})
+        moved = [f for f in acc.session_ordered_tools[("claude", "parent")]
+                 if f["_session_key"][0] == "codex"]
+        self.assertEqual(len(moved), 4)
+        self.assertTrue(all(f["_linked_codex_exec_child"] for f in moved))
         # The Codex partition leaves it to the Claude parent, as it does the worker's.
         codex = Accumulator(codex_exec_links=links)
         _spawned_edits(codex, "agent", "worker")
