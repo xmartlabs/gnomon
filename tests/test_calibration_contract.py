@@ -232,7 +232,7 @@ class TestV20CalibrationGovernanceContract(unittest.TestCase):
 
 class TestV21CalibrationGovernanceContract(unittest.TestCase):
     CONTRACT_ID = "21:21:21"
-    EXPECTED_FINGERPRINT = "5c64ab879810f6e1"
+    EXPECTED_FINGERPRINT = "e3d11b03a38349bf"
 
     def test_twenty_one_is_registered_with_computed_digest(self):
         self.assertEqual(calibration_fingerprint(), self.EXPECTED_FINGERPRINT)

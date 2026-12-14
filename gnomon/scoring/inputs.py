@@ -204,7 +204,7 @@ def build_monthly_scoring_stats(
     month_mcp_subcategory_counter=None, month_mcp_subcategory_servers=None,
     month_grounded_sessions=None, month_write_sessions=None,
     month_session_ordered_tools=None, month_planning_dispatch_calls=None,
-    month_planning_sessions=None,
+    month_planning_sessions=None, month_review_session_keys=None,
     month_sidechain_tools=None, month_command_only=None,
     month_cat_counter=None,
     tool_result_is_error=None,
@@ -288,7 +288,8 @@ def build_monthly_scoring_stats(
         _month_agg = aggregate_ordered(
             (month_session_ordered_tools or {}).get(mk, {}).values(),
             tool_result_is_error,
-            (month_planning_sessions or {}).get(mk, set()))
+            (month_planning_sessions or {}).get(mk, set()),
+            (month_review_session_keys or {}).get(mk, set()))
         eligible = _month_agg["eligible"]
         _month_orchestratable = _month_agg["orchestratable"]
 

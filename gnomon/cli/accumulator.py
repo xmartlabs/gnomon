@@ -52,7 +52,7 @@ from gnomon.analysis.metrics import (
     _token_usage_block, _usage_int, _is_review_skill_name,
 )
 from gnomon.scoring.aq import (
-    compute_aq, CHURN_MIN, WINDOW, PLAN_MIN_LINES, PLAN_MIN_STEPS,
+    compute_aq, CHURN_MIN, WINDOW, BRANCH_LINK_WINDOW, PLAN_MIN_LINES, PLAN_MIN_STEPS,
     MIN_ELIGIBLE_SESSIONS, ORCHESTRATABLE_CODE_FILES, ORCHESTRATABLE_SUBSTANTIVE,
 )
 from gnomon.scoring.inputs import build_monthly_scoring_stats
@@ -302,6 +302,8 @@ class Accumulator:
         # pooled sources cannot collide. Numerator and denominator are admitted
         # by the same event-level predicate.
         self.planning_skill_sessions = set()
+        # (fact count, branch_linked_sessions result): see _branch_links.
+        self._branch_links_cache = None
         self.planning_skill_eligible_sessions = set()
         # Orca (#125): a coordinator that plans and then dispatches a worker planned that
         # worker's change. Kept here: each planning key's earliest signal, each dispatch
@@ -668,19 +670,57 @@ class Accumulator:
                 planned.add(worker)
         return planned
 
+    def _branch_links(self):
+        """{"corpus": (reviewed, planned), month: (reviewed, planned)}: change-session keys
+        credited by another session on the same branch. Signals come from every session
+        the run read, so in a multi-month run a review in a later month still covers the
+        change session's month. In a month, a session is reviewed when the review came
+        after its first code write of THAT month, and planned only in the month of its
+        first code write, as its own planning signal would be counted once. Cached until
+        another fact arrives, since every aggregate of a run asks for it."""
+        size = sum(len(facts) for facts in self.session_ordered_tools.values())
+        cached = self._branch_links_cache
+        if cached is None or cached[0] != size:
+            signals = _branch_signals(self.session_ordered_tools)
+            links = {"corpus": branch_linked_sessions(self.session_ordered_tools, signals)}
+            first = _first_code_writes(self.session_ordered_tools)
+            for month, buckets in self.month_session_ordered_tools.items():
+                reviewed, planned = branch_linked_sessions(buckets, signals)
+                month_first = _first_code_writes(buckets)
+                links[month] = (reviewed, {key for key in planned
+                                           if month_first[key][1] == first[key][1]})
+            cached = (size, links)
+            self._branch_links_cache = cached
+        return cached[1]
+
     def _planning_practice_keys(self):
         """The keys aggregate_ordered credits with planning practice: sessions with their own
-        planning signal plus Orca workers their coordinator planned for."""
-        return self.planning_skill_sessions | self._orca_planned_workers()
+        planning signal, Orca workers their coordinator planned for, and change sessions
+        another session on the same branch planned for."""
+        return (self.planning_skill_sessions | self._orca_planned_workers()
+                | self._branch_links()["corpus"][1])
+
+    def _review_session_keys(self):
+        """Change sessions another session on the same branch reviewed after their first
+        code write (aggregate_ordered adds them to its own same-session reviews)."""
+        return self._branch_links()["corpus"][0]
+
+    def _month_review_session_keys(self):
+        """Per month, as _review_session_keys (see _branch_links)."""
+        return {month: links[0] for month, links in self._branch_links().items()
+                if month != "corpus"}
 
     def _month_planning_practice_keys(self):
-        """Per month, as _planning_practice_keys. A worker joins a month only where its
-        session is eligible, as _record_planning_skill_signal does for its own signal."""
+        """Per month, as _planning_practice_keys. A linked session joins a month only where
+        it is eligible, as _record_planning_skill_signal does for its own signal."""
         workers = self._orca_planned_workers()
+        branch = {month: links[1] for month, links in self._branch_links().items()
+                  if month != "corpus"}
         months = set(self.month_planning_skill_sessions) | set(
             self.month_planning_skill_eligible_sessions)
         return {month: (self.month_planning_skill_sessions.get(month, set())
-                        | (workers & self.month_planning_skill_eligible_sessions.get(month, set())))
+                        | ((workers | branch.get(month, set()))
+                           & self.month_planning_skill_eligible_sessions.get(month, set())))
                 for month in months}
 
     def _counted_plan_sessions(self):
@@ -1443,6 +1483,12 @@ class Accumulator:
                                     _file_class != "other"
                                     and is_plan_file_target(_classify_target)),
                                 "plan_skill": self._fact_plan_skill(name, inp, ev),
+                                # Cross-session credit (#125): the branch Claude Code stamps
+                                # on the event, and whether a planning signal here may credit
+                                # another session (the same guard as the session's own).
+                                "git_branch": (ev.get("gitBranch")
+                                               if isinstance(ev.get("gitBranch"), str) else None),
+                                "planning_event_eligible": planning_event_eligible,
                                 "review": (_is_review_call(name, inp, _bash_cmd)
                                            or _attr_review_start),
                                 # v17 — per-session Verification COVERAGE numerator: mark a
@@ -1790,7 +1836,7 @@ class Accumulator:
         # across the WHOLE corpus (not per-session derive_ordered_behavior).
         _agg = aggregate_ordered(
             self.session_ordered_tools.values(), self._tool_result_is_error,
-            self._planning_practice_keys())
+            self._planning_practice_keys(), self._review_session_keys())
         _eligible = _agg["eligible"]
         _planned = _agg["planned"]
         _evidence = _agg["evidence"]
@@ -2245,6 +2291,7 @@ class Accumulator:
             month_session_ordered_tools=month_ordered,
             month_planning_dispatch_calls=self.month_planning_dispatch_calls,
             month_planning_sessions=self._month_planning_practice_keys(),
+            month_review_session_keys=self._month_review_session_keys(),
             month_compounding=self.month_compounding, month_shell_test_runs=self.month_shell_test_runs,
             month_plan_sessions=self.month_plan_sessions,
             month_api_errors=self.month_api_errors,
@@ -2271,7 +2318,7 @@ class Accumulator:
         _source_ordered = _drop_linked_child_buckets(self.session_ordered_tools, src_name)
         _s_agg = aggregate_ordered(
             _source_ordered.values(), self._tool_result_is_error,
-            self._planning_practice_keys())
+            self._planning_practice_keys(), self._review_session_keys())
         _s_eligible = _s_agg["eligible"]
         _s_test_covered = _s_agg["test_covered"]
         _s_orchestratable = _s_agg["orchestratable"]
@@ -2663,9 +2710,7 @@ def derive_session_ordered_facts(events, tool_result_is_error=None):
                 if category != "delegate":
                     orchestration_substantive += 1
         if first_code_write is None:
-            if (is_write and re.search(
-                    r"(^|/)odd/tasks/[^/]+\.md$",
-                    _norm_path_seps(target))):
+            if is_write and _ODD_TASK_DOC_RE.search(_norm_path_seps(target)):
                 odd_doc_before_first_write = True
             items = event.get("items") or []
             if name in {"TodoWrite", "TaskCreate"}:
@@ -2751,12 +2796,110 @@ def derive_ordered_behavior(events):
     }
 
 
+# Branches every session shares, so a session on one of them is never linked to another:
+# the default and integration branches, and release branches (`release/1.2`, `release-1.2`).
+_BASE_BRANCHES = frozenset({"main", "master", "develop", "development", "dev", "trunk",
+                            "staging", "production", "prod", "next", "HEAD"})
+_RELEASE_BRANCH_RE = re.compile(r"^release[/-]")
+_ODD_TASK_DOC_RE = re.compile(r"(^|/)odd/tasks/[^/]+\.md$")
+
+
+def _linked_branch(fact):
+    branch = fact.get("git_branch")
+    if (not isinstance(branch, str) or not branch or branch in _BASE_BRANCHES
+            or _RELEASE_BRANCH_RE.match(branch)):
+        return None
+    return branch
+
+
+def _sorted_facts(facts):
+    return [fact for _index, fact in sorted(enumerate(facts), key=lambda item: (
+        item[1].get("order", float("inf")), item[1].get("ordinal", item[0])))]
+
+
+def _timed(fact):
+    order = fact.get("order")
+    return order is not None and order != float("inf")
+
+
+def _first_code_writes(buckets):
+    """{key: (branch, order)} per bucket with a timed code write: the order of its first
+    one, and the linkable branch of the first code write that names any branch (None when
+    that branch is a shared one). A linked codex exec worker's writes fold into the bucket
+    without a branch, so they never hide the parent's."""
+    out = {}
+    for key, facts in buckets.items():
+        named = False
+        branch = written_at = None
+        for fact in _sorted_facts(facts):
+            if not (str(fact.get("name") or "") in _WRITE_TOOLS_V5
+                    and fact.get("file_class") == "code"):
+                continue
+            if written_at is None and _timed(fact):
+                written_at = fact["order"]
+            if not named and fact.get("git_branch"):
+                named, branch = True, _linked_branch(fact)
+            if named and written_at is not None:
+                break
+        if written_at is not None:
+            out[key] = (branch, written_at)
+    return out
+
+
+def _branch_signals(buckets):
+    """({branch: [(order, key)]} of reviews, the same of planning signals) on linkable
+    branches. A planning signal is plan mode, a planning skill or subagent, or an
+    `odd/tasks/*.md` write, and only on an event that could count for its own session
+    (`planning_event_eligible`: a root event of a measured source)."""
+    reviews, plans = defaultdict(list), defaultdict(list)
+    for key, facts in buckets.items():
+        for fact in facts:
+            branch = _linked_branch(fact)
+            if branch is None or not _timed(fact):
+                continue
+            if fact.get("review"):
+                reviews[branch].append((fact["order"], key))
+            is_write = str(fact.get("name") or "") in _WRITE_TOOLS_V5
+            if fact.get("planning_event_eligible") and (
+                    fact.get("plan_skill") or fact.get("name") in PLAN_MODE_TOOLS or (
+                    is_write and _ODD_TASK_DOC_RE.search(
+                        _norm_path_seps(_normalized_ordered_target(fact))))):
+                plans[branch].append((fact["order"], key))
+    return reviews, plans
+
+
+def branch_linked_sessions(buckets, signals=None):
+    """(reviewed, planned) keys of `buckets` ({group key: ordered facts}) whose change was
+    reviewed or planned in ANOTHER session on the same non-base git branch (#125).
+
+    A change session's branch is the one on its first code write that names one. It is
+    reviewed when a review on that branch came after its first code write, and planned
+    when a planning signal on that branch came at or before it, both within
+    BRANCH_LINK_WINDOW of that write, since a branch name alone does not name a repository. `signals` is
+    _branch_signals over the sessions a run read (default: `buckets` itself), so a month
+    bucket can be linked to a review in a later month. Facts without a timestamp never
+    link. Only Claude Code records the branch, so only its sessions link."""
+    reviews, plans = signals if signals is not None else _branch_signals(buckets)
+    reviewed, planned = set(), set()
+    for key, (branch, written_at) in _first_code_writes(buckets).items():
+        if branch is None:
+            continue
+        if any(written_at < at <= written_at + BRANCH_LINK_WINDOW and other != key
+               for at, other in reviews.get(branch, ())):
+            reviewed.add(key)
+        if any(written_at - BRANCH_LINK_WINDOW <= at <= written_at and other != key
+               for at, other in plans.get(branch, ())):
+            planned.add(key)
+    return reviewed, planned
+
+
 def _fact_group_key(fact):
     """The bucket an ordered fact is scored in (see the ordered-fact literal)."""
     return fact.get("_session_group_key", fact.get("_session_key"))
 
 
-def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys=None):
+def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys=None,
+                      review_session_keys=None):
     """C4 — cross-session consume-once plan credit. `sessions` is an iterable
     of per-session ordered-fact lists (values of session_ordered_tools, or a
     single month's bucket of the same shape). Each session is derived via
@@ -2769,11 +2912,15 @@ def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys
     `tool_result_is_error` (F7) is forwarded to derive_session_ordered_facts
     unchanged so each fact resolves its own `(source, session_id,
     tool_use_id)` key and `ran_test`/`test_covered` can fail-closed on an
-    unresolved or errored test result."""
+    unresolved or errored test result.
+
+    `review_session_keys` are change sessions reviewed from another session
+    (branch_linked_sessions); they count as reviewed like a same-session review."""
     sessions = [list(facts or ()) for facts in sessions]
     derived = [derive_session_ordered_facts(facts, tool_result_is_error)
                for facts in sessions]
     planning_session_keys = set(planning_session_keys or ())
+    review_session_keys = set(review_session_keys or ())
 
     artifacts = []
     for d in derived:
@@ -2809,7 +2956,9 @@ def aggregate_ordered(sessions, tool_result_is_error=None, planning_session_keys
     # shell test, computed HERE beside `eligible` so the coverage ratio shares the exact
     # same eligibility population (no duplicated eligibility logic downstream).
     test_covered = sum(1 for d in derived if d["eligible"] and d.get("ran_test"))
-    review_covered = sum(1 for d in derived if d["eligible"] and d.get("reviewed"))
+    review_covered = sum(
+        1 for d, facts in zip(derived, sessions) if d["eligible"] and (
+            d.get("reviewed") or any(_fact_group_key(f) in review_session_keys for f in facts)))
     browser_checked = sum(1 for d in derived if d["eligible"] and d.get("browser_checked"))
     # Sessions whose only verification was a typecheck or lint: half credit in aq.
     static_only = sum(1 for d in derived if d["eligible"] and d.get("static_checked")
