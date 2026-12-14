@@ -122,10 +122,6 @@ def _render_success_page(brand="xl-ai-insights"):
     )
 
 
-# Keep the legacy private constant available to callers that inspect it.
-_SUCCESS_PAGE = _render_success_page()
-
-
 def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-insights"):
     """Start a one-shot HTTP server on 127.0.0.1:<port>.
 

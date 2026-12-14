@@ -71,10 +71,8 @@ ONE CANONICAL COMBINED AQ:
 # disagree with the live scorer after any retune.
 from gnomon.scoring import aq as _aq
 from gnomon.scoring.aq import compute_aq
-from gnomon.scoring.gstack import (
-    compute_scores, score_breakdown, _axis_verdict, _nonnegative_integral_count,
-    _planning_skill_evidence,
-)
+from gnomon.scoring.gstack import compute_scores, score_breakdown, _axis_verdict
+from gnomon.scoring.planning_evidence import _nonnegative_integral_count, _planning_skill_evidence
 from gnomon.scoring.archetype import pick_archetype
 from gnomon.scoring.insights import (
     steering_reading, growth_edges_structured, signature_moves_structured,

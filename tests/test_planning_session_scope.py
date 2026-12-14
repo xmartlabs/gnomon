@@ -5,9 +5,8 @@ import unittest
 
 from gnomon.cli.accumulator import Accumulator
 from gnomon.scoring.aggregate import score_by_source
-from gnomon.scoring.gstack import (
-    _planning_skill_evidence, _planning_skill_share, compute_scores, score_breakdown,
-)
+from gnomon.scoring.gstack import compute_scores, score_breakdown
+from gnomon.scoring.planning_evidence import _planning_skill_evidence, _planning_skill_share
 from gnomon.scoring.inputs import build_scoring_inputs
 from gnomon.scoring.versioning import SCORE_CONTRACT_ID
 from gnomon.sources import iter_events

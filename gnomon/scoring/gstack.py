@@ -4,15 +4,7 @@ from gnomon.scoring.aq import (
     CONTEXT_INTELLIGENCE_TARGET, PLANNING_PRACTICE_TARGET, PLANNING_TARGET,
     MIN_ELIGIBLE_SESSIONS,
 )
-# Re-exported for callers that historically imported these from gstack (aggregate.py and
-# the planning test suites). The definitions live in planning_evidence so aq can read them
-# too without an import cycle.
-from gnomon.scoring.planning_evidence import (  # noqa: F401
-    _PLANNING_SKILL_BASE_WEIGHT, _PLANNING_SKILL_NEW_FIELDS,
-    _PLANNING_SKILL_SELECTORS, _nonnegative_integral_count,
-    _planning_skill_evidence, _planning_skill_share,
-    _unmeasured_planning_evidence,
-)
+from gnomon.scoring.planning_evidence import _planning_skill_evidence
 
 
 # ---- GStack calibration targets ---------------------------------------------------

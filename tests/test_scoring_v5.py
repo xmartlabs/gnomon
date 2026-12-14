@@ -20,9 +20,8 @@ from gnomon.scoring.aggregate import blend_model_mix_components
 from gnomon.scoring.aggregate import _blend_aq
 from gnomon.scoring.versioning import IncompatibleScoreContract
 from gnomon.scoring.inputs import build_scoring_inputs
-from gnomon.scoring.gstack import (
-    _planning_skill_evidence, compute_scores, score_breakdown,
-)
+from gnomon.scoring.gstack import compute_scores, score_breakdown
+from gnomon.scoring.planning_evidence import _planning_skill_evidence
 from gnomon.scoring.aggregate import score_by_source
 from gnomon.sources.codex import _codex_events, _codex_tool
 from gnomon.sources import iter_events
