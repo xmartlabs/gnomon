@@ -395,6 +395,37 @@ def _codex_exec_tools(script):
     return recovered
 
 
+def is_native_codex_subagent(source, ev):
+    """Whether an event comes from a Codex rollout that Codex started on its own: a
+    `thread_spawn` subagent or a guardian. Every event of such a rollout carries
+    `isSidechain: True`, which `_codex_events` sets from its
+    `session_meta.source.subagent`.
+    Scoring and preflight both use this, so they count the same sessions."""
+    return source == "codex" and ev.get("isSidechain") is True
+
+
+class CodexSessionRoles:
+    """Which Codex session ids are only native subagents. A forked subagent replays its
+    parent's session_meta last, so its events carry the parent's id; an id is a subagent
+    only when it never shows up outside a subagent rollout. Preflight and scoring feed
+    every Codex event with a session id to `observe`, so they drop the same ids."""
+
+    def __init__(self):
+        self._subagent = set()
+        self._root = set()
+
+    def observe(self, source, ev):
+        # Keyed on the raw sessionId, the id Accumulator.observe counts; a malformed
+        # line is skipped there too.
+        sid = ev.get("sessionId")
+        if source != "codex" or not sid or ev.get("__bad__"):
+            return
+        (self._subagent if is_native_codex_subagent(source, ev) else self._root).add(sid)
+
+    def subagent_only(self):
+        return self._subagent - self._root
+
+
 def _codex_tool(p):
     """Map a Codex tool/function call to a Claude-shaped (name, input) tool_use."""
     pt = p.get("type")

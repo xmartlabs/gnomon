@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 import os
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from types import MappingProxyType
 
 from gnomon.cli.accumulator import Accumulator
 from gnomon.cli.local import _accumulate, _source_session_ids
+from gnomon.sources.codex import CodexSessionRoles
 from gnomon.sources.codex_exec_links import CodexExecLinkIndex
 from tests.test_codex_exec_workers import _claude_events, _codex_rows
 
@@ -24,16 +26,167 @@ def _write_native_children(root, count):
     return sources
 
 
+def _write_codex_rollouts(root, rows_by_name):
+    sources = []
+    for name, rows in rows_by_name.items():
+        path = os.path.join(root, f"{name}.jsonl")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(row) + "\n" for row in rows)
+        sources.append(("codex", path, "codex"))
+    return sources
+
+
+def _scored(sources):
+    preflight = _source_session_ids(sources, None, None, {})
+    result = _accumulate(sources, None, None, {}, False, verbose=False)
+    stats = result[0] if isinstance(result, tuple) else result
+    return preflight, stats
+
+
+class TestCodexSessionRoles(unittest.TestCase):
+    def test_only_ids_never_seen_outside_a_subagent_rollout_are_subagents(self):
+        roles = CodexSessionRoles()
+        roles.observe("codex", {"sessionId": "child", "isSidechain": True})
+        roles.observe("codex", {"sessionId": "forked-parent", "isSidechain": True})
+        roles.observe("codex", {"sessionId": "forked-parent", "isSidechain": False})
+        roles.observe("codex", {"sessionId": "bad", "isSidechain": True})
+        roles.observe("codex", {"sessionId": "bad", "__bad__": True})
+        roles.observe("claude", {"sessionId": "claude-child", "isSidechain": True})
+        self.assertEqual(roles.subagent_only(), {"child", "bad"})
+
+
 class TestPreflightMatchesScoringSessions(unittest.TestCase):
-    def test_preflight_counts_native_subagent_sessions_like_scoring(self):
+    def test_native_subagent_sessions_are_not_developer_sessions(self):
+        # A Codex subagent is the agent's delegate, like a Claude subagent: its work
+        # counts, but it adds no session of its own, in preflight or in scoring.
         with tempfile.TemporaryDirectory() as root:
-            sources = _write_native_children(root, 3)
-            preflight = _source_session_ids(sources, None, None, {})
+            preflight, stats = _scored(_write_native_children(root, 3))
+        self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 0)
+        self.assertEqual(stats["volume"]["total_sessions"], 0)
+        self.assertEqual(stats["volume"]["tool_calls_total"], 3)
+        self.assertEqual(len(preflight.get("codex", ())), 0)
+
+    def test_month_counts_leave_native_subagents_out_too(self):
+        root = _codex_rows(originator="codex_vscode")
+        root[0]["payload"]["id"] = "root-1"
+        root[0]["payload"]["source"] = "vscode"
+        with tempfile.TemporaryDirectory() as tmp:
+            sources = (_write_native_children(tmp, 2)
+                       + _write_codex_rollouts(tmp, {"root": root}))
+            _preflight, stats = _scored(sources)
             result = _accumulate(sources, None, None, {}, False, verbose=False)
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual([m["sessions"] for m in stats["progression"]["monthly"]], [1])
+        # The per-month ids the coverage index reads.
+        self.assertEqual(result[1]["month_sessions"], {"2026-06": {"root-1"}})
+
+    def test_a_native_subagent_keeps_its_tool_calls_and_skills(self):
+        rows = _codex_rows(originator="codex_vscode", native_parent="parent-thread")
+        rows[0]["payload"]["id"] = "native-skill"
+        rows[3]["payload"]["arguments"] = json.dumps(
+            {"cmd": "cat /Users/u/.codex/skills/code-review/SKILL.md"})
+        with tempfile.TemporaryDirectory() as root:
+            _preflight, stats = _scored(_write_codex_rollouts(root, {"native": rows}))
+        self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 0)
+        self.assertEqual(stats["volume"]["tool_calls_total"], 1)
+        self.assertEqual((stats["stack"]["skills_total"], stats["stack"]["skills_distinct"]),
+                         (1, 1))
+
+    def test_a_forked_subagent_does_not_hide_its_parent_session(self):
+        # A forked subagent replays its parent's session_meta last, so its events carry
+        # the parent's id; the parent is still the developer's session.
+        parent = _codex_rows(originator="codex_vscode")
+        parent[0]["payload"]["id"] = "parent-thread"
+        parent[0]["payload"]["source"] = "vscode"
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread",
+                            started="2026-06-01T12:05:00Z")
+        child[0]["payload"]["id"] = "child-thread"
+        child.insert(1, {"type": "session_meta", "timestamp": "2026-06-01T12:05:00Z",
+                         "payload": {"id": "parent-thread", "source": "vscode"}})
+        for order in (("child", "parent"), ("parent", "child")):
+            rows = {"parent": parent, "child": child}
+            with tempfile.TemporaryDirectory() as root:
+                preflight, stats = _scored(_write_codex_rollouts(
+                    root, {name: rows[name] for name in order}))
+            self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 1, order)
+            self.assertEqual(stats["volume"]["total_sessions"], 1, order)
+            self.assertEqual(len(preflight.get("codex", ())), 1, order)
+
+    def test_window_session_numerators_leave_native_subagents_out_like_the_months(self):
+        # A subagent that plans adds no plan session: the window numerator stays inside
+        # total_sessions and equals the per-month one.
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread")
+        child[0]["payload"]["id"] = "native-planner"
+        child[3]["payload"].update(name="update_plan", arguments=json.dumps(
+            {"plan": [{"step": "x", "status": "pending"}]}))
+        root = _codex_rows(originator="codex_vscode")
+        root[0]["payload"]["id"] = "root-1"
+        root[0]["payload"]["source"] = "vscode"
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(
+                _write_codex_rollouts(tmp, {"child": child, "root": root}))
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual(stats["behavior"]["plan_sessions"], 0)
+        self.assertEqual([m["stats_full"]["behavior"]["plan_sessions"]
+                          for m in stats["_scoring_monthly_full"]], [0])
+
+    def test_session_minutes_leave_native_subagents_out(self):
+        # The average and median describe the sessions total_sessions counts.
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread")
+        child[0]["payload"]["id"] = "native-1"
+        root = _codex_rows(originator="codex_vscode")
+        root[0]["payload"]["id"] = "root-1"
+        root[0]["payload"]["source"] = "vscode"
+        for row in root[3:]:
+            row["timestamp"] = "2026-06-01T12:10:05Z"
+        with tempfile.TemporaryDirectory() as tmp:
+            _preflight, stats = _scored(
+                _write_codex_rollouts(tmp, {"child": child, "root": root}))
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual((stats["behavior"]["avg_session_minutes"],
+                          stats["behavior"]["median_session_minutes"]), (10.0, 10.0))
+
+    def test_a_parent_seen_outside_the_window_keeps_its_forked_work_in_it(self):
+        # The parent's own events fall before the window; inside it, only its forked
+        # subagent works under the parent's id. Roles are judged on every event, so the
+        # parent stays a session in scoring and preflight alike.
+        parent = _codex_rows(originator="codex_vscode", started="2026-05-20T12:00:00Z")
+        parent[0]["payload"]["id"] = "parent-thread"
+        parent[0]["payload"]["source"] = "vscode"
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread",
+                            started="2026-06-01T12:05:00Z")
+        child[0]["payload"]["id"] = "child-thread"
+        child.insert(1, {"type": "session_meta", "timestamp": "2026-06-01T12:05:00Z",
+                         "payload": {"id": "parent-thread", "source": "vscode"}})
+        since = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        until = datetime(2026, 6, 30, 23, 59, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as root:
+            sources = _write_codex_rollouts(root, {"parent": parent, "child": child})
+            preflight = _source_session_ids(sources, since, until, {})
+            result = _accumulate(sources, since, until, {}, False, verbose=False)
         stats = result[0] if isinstance(result, tuple) else result
-        scored = stats["corpus"]["sources"]["codex"]["sessions"]
-        self.assertEqual(scored, 3)
-        self.assertEqual(len(preflight.get("codex", ())), scored)
+        self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 1)
+        self.assertEqual(len(preflight.get("codex", ())), 1)
+
+    def test_a_guardian_session_is_not_a_developer_session(self):
+        rows = _codex_rows(originator="codex_vscode")
+        rows[0]["payload"]["id"] = "guardian-1"
+        rows[0]["payload"]["source"] = {"subagent": {"other": "guardian"}}
+        with tempfile.TemporaryDirectory() as root:
+            preflight, stats = _scored(_write_codex_rollouts(root, {"guardian": rows}))
+        self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 0)
+        self.assertEqual(stats["volume"]["tool_calls_total"], 1)
+        self.assertEqual(len(preflight.get("codex", ())), 0)
+
+    def test_a_root_codex_session_still_counts(self):
+        rows = _codex_rows(originator="codex_vscode")
+        rows[0]["payload"]["id"] = "root-1"
+        rows[0]["payload"]["source"] = "vscode"
+        with tempfile.TemporaryDirectory() as root:
+            preflight, stats = _scored(_write_codex_rollouts(root, {"root": rows}))
+        self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 1)
+        self.assertEqual(stats["volume"]["total_sessions"], 1)
+        self.assertEqual(len(preflight.get("codex", ())), 1)
 
 
 def _edit_then_test(acc, sid, src, linked=False):
