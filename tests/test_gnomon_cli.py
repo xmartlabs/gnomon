@@ -57,6 +57,26 @@ class TestGnomonCli(unittest.TestCase):
         local_main.assert_called_once()
         self.assertIn("dashboard URL required", stderr.getvalue())
 
+    def test_removed_mirdash_env_stops_before_analysis_or_upload(self):
+        from gnomon.cli import gnomon_cli
+
+        env = {k: v for k, v in os.environ.items() if k != "GNOMON_DASHBOARD_URL"}
+        env["GNOMON_MIRDASH_BASE"] = "https://self-hosted.example"
+        with patch.dict(os.environ, env, clear=True), patch(
+            "gnomon.upload.mirdash._gnomon_config", return_value={}
+        ), patch("gnomon.cli.gnomon_cli.local.main") as local_main, patch(
+            "gnomon.cli.gnomon_cli._main_web"
+        ) as main_web:
+            with self.assertRaises(SystemExit) as raised:
+                gnomon_cli.main(["claude"])
+
+        self.assertEqual(
+            str(raised.exception.code),
+            "GNOMON_MIRDASH_BASE is no longer supported; use GNOMON_DASHBOARD_URL instead.",
+        )
+        local_main.assert_not_called()
+        main_web.assert_not_called()
+
     def test_dashboard_url_delegates_to_shared_pipeline(self):
         from gnomon.cli import gnomon_cli
 

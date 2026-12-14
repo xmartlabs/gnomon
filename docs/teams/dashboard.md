@@ -49,7 +49,7 @@ They sign in with the shared `TEAM_TOKEN` plus their name and email. Both comman
 | Config file | `~/.config/gnomon/config.json` containing `{"dashboard_url": "https://your-server.example.com"}` |
 | Default | `https://mirdash.xmartlabs.com` for `xl-ai-insights`; none for `gnomon` |
 
-Because the rules are shared, an exported `GNOMON_DASHBOARD_URL` or a `dashboard_url` config entry also sends `xl-ai-insights` uploads to that server. Pass `--dashboard-url` to send a single run elsewhere. The older names `--mirdash-base`, `GNOMON_MIRDASH_BASE` and `mirdash_base` still work; each loses to its new name when both are set.
+Because the rules are shared, an exported `GNOMON_DASHBOARD_URL` or a `dashboard_url` config entry also sends `xl-ai-insights` uploads to that server. Pass `--dashboard-url` to send a single run elsewhere. The older names `--mirdash-base`, `GNOMON_MIRDASH_BASE` and `mirdash_base` are no longer read. A run where one of them would have chosen the server stops before analyzing or uploading anything, and names the replacement; rename it and run again.
 
 ### Sign in without the browser form
 

@@ -62,6 +62,8 @@ _HELP_TEXT = """Usage:
 """
 
 # URL options also accept their value as the next token (see _cli_option_value).
+# The removed --mirdash-base stays here so one that --dashboard-url outranks, or
+# one with no value, is still dropped rather than forwarded to paxel.
 _URL_OPTIONS = ("--dashboard-url", "--mirdash-base")
 # Sign-in options and the environment variables behind them. They take a value
 # like the URL options, and are never forwarded to paxel.
