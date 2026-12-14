@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 import os
 import tempfile
 import unittest
@@ -110,6 +111,28 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
             self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 1, order)
             self.assertEqual(stats["volume"]["total_sessions"], 1, order)
             self.assertEqual(len(preflight.get("codex", ())), 1, order)
+
+    def test_a_parent_seen_outside_the_window_keeps_its_forked_work_in_it(self):
+        # The parent's own events fall before the window; inside it, only its forked
+        # subagent works under the parent's id. Roles are judged on every event, so the
+        # parent stays a session in scoring and preflight alike.
+        parent = _codex_rows(originator="codex_vscode", started="2026-05-20T12:00:00Z")
+        parent[0]["payload"]["id"] = "parent-thread"
+        parent[0]["payload"]["source"] = "vscode"
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread",
+                            started="2026-06-01T12:05:00Z")
+        child[0]["payload"]["id"] = "child-thread"
+        child.insert(1, {"type": "session_meta", "timestamp": "2026-06-01T12:05:00Z",
+                         "payload": {"id": "parent-thread", "source": "vscode"}})
+        since = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        until = datetime(2026, 6, 30, 23, 59, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as root:
+            sources = _write_codex_rollouts(root, {"parent": parent, "child": child})
+            preflight = _source_session_ids(sources, since, until, {})
+            result = _accumulate(sources, since, until, {}, False, verbose=False)
+        stats = result[0] if isinstance(result, tuple) else result
+        self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 1)
+        self.assertEqual(len(preflight.get("codex", ())), 1)
 
     def test_a_guardian_session_is_not_a_developer_session(self):
         rows = _codex_rows(originator="codex_vscode")

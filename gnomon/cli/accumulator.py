@@ -1144,6 +1144,11 @@ class Accumulator:
         etype = ev.get("type")
         sid = ev.get("sessionId")
         cwd = ev.get("cwd")
+        # A native Codex subagent or guardian is the agent's delegate, like a Claude
+        # subagent: its work still counts, but it adds no developer session (see
+        # _non_developer_sessions). Roles are judged on every event, in the window or
+        # not, as the preflight judges them.
+        self._codex_roles.observe(self._cur_src, ev)
         admitted, dt = event_in_window(ev, since_dt, until_dt)
         if not admitted:                                      # honor the active window
             return None
@@ -1201,10 +1206,6 @@ class Accumulator:
             and (not ev.get("__synth_ts__") or _already_eligible)
         )
 
-        # A native Codex subagent or guardian is the agent's delegate, like a Claude
-        # subagent: its work still counts, but it adds no developer session (see
-        # _non_developer_sessions).
-        self._codex_roles.observe(self._cur_src, ev)
         if dt is not None:
             # Synthetic timestamps (Cursor JSONL events past the first, stamped with
             # the file mtime) must reach the date window / month bucket so windowed
