@@ -41,7 +41,7 @@ from gnomon.taxonomy import (
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
     extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
 )
-from gnomon.sources.codex import is_native_codex_subagent
+from gnomon.sources.codex import CodexSessionRoles
 from gnomon.sources.discovery import _AGENT_UNSUPPORTED_SOURCES
 from gnomon.sources.codex_exec_links import (
     _commands as _shell_commands, _notification_tag, _strip_launch_prefix,
@@ -197,8 +197,7 @@ class Accumulator:
         # Codex subagents join them at count time, see _non_developer_sessions.
         self._orphan_codex_exec = set(getattr(codex_exec_links, "orphans", ()) or ())
         self._worker_sessions = self._linked_codex_exec_children | self._orphan_codex_exec
-        self._codex_subagent_sids = set()
-        self._codex_root_sids = set()
+        self._codex_roles = CodexSessionRoles()
         self.files_parsed = 0
         self.lines_total = 0
         self.lines_bad = 0
@@ -707,7 +706,7 @@ class Accumulator:
     def _non_developer_sessions(self):
         """Session ids left out of session counts: codex exec workers, and Codex ids
         seen only in native subagent or guardian rollouts."""
-        return self._worker_sessions | (self._codex_subagent_sids - self._codex_root_sids)
+        return self._worker_sessions | self._codex_roles.subagent_only()
 
     def _orca_links(self):
         """{"corpus": (verified, reviewed), month: (verified, reviewed)} from
@@ -1196,15 +1195,10 @@ class Accumulator:
             and (not ev.get("__synth_ts__") or _already_eligible)
         )
 
-        if sid and self._cur_src == "codex":
-            # A native Codex subagent or guardian is the agent's delegate, like a Claude
-            # subagent: its work still counts, but it adds no developer session. A forked
-            # subagent carries its parent's id, so only an id that never shows up outside
-            # a subagent rollout leaves the count (see _non_developer_sessions).
-            if is_native_codex_subagent(self._cur_src, ev):
-                self._codex_subagent_sids.add(sid)
-            else:
-                self._codex_root_sids.add(sid)
+        # A native Codex subagent or guardian is the agent's delegate, like a Claude
+        # subagent: its work still counts, but it adds no developer session (see
+        # _non_developer_sessions).
+        self._codex_roles.observe(self._cur_src, ev)
         if dt is not None:
             # Synthetic timestamps (Cursor JSONL events past the first, stamped with
             # the file mtime) must reach the date window / month bucket so windowed

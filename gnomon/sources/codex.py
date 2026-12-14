@@ -404,6 +404,26 @@ def is_native_codex_subagent(source, ev):
     return source == "codex" and ev.get("isSidechain") is True
 
 
+class CodexSessionRoles:
+    """Which Codex session ids are only native subagents. A forked subagent replays its
+    parent's session_meta last, so its events carry the parent's id; an id is a subagent
+    only when it never shows up outside a subagent rollout. Preflight and scoring feed
+    every Codex event with a session id to `observe`, so they drop the same ids."""
+
+    def __init__(self):
+        self._subagent = set()
+        self._root = set()
+
+    def observe(self, source, ev):
+        sid = ev.get("sessionId")
+        if source != "codex" or not sid:
+            return
+        (self._subagent if is_native_codex_subagent(source, ev) else self._root).add(sid)
+
+    def subagent_only(self):
+        return self._subagent - self._root
+
+
 def _codex_tool(p):
     """Map a Codex tool/function call to a Claude-shaped (name, input) tool_use."""
     pt = p.get("type")

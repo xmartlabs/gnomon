@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from gnomon.config import BASE, OUT_DIR, LOW_VOLUME_FILE, parse_ts, line_count, strip_injections, pctile, _open_in_browser
 from gnomon.sources import iter_events
-from gnomon.sources.codex import is_native_codex_subagent
+from gnomon.sources.codex import CodexSessionRoles
 from gnomon.sources.codex_exec_links import build_codex_exec_link_index
 from gnomon.sources.discovery import (
     ALL_SOURCES, _DIR_FLAGS,
@@ -193,7 +193,7 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
     discarded.
     """
     ids_by_source = defaultdict(set)
-    codex_subagent_ids, codex_root_ids = set(), set()
+    codex_roles = CodexSessionRoles()
     scan_since = _file_scan_since(since_dt)
     if codex_exec_links is None:
         codex_exec_links = build_codex_exec_link_index(sources, scan_since)
@@ -212,20 +212,20 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
         if fmt == "codex" and not _has_genuine_codex_prompt(events):
             continue
         for ev in events:
+            # Same events the scoring accumulator sees, so both drop the same
+            # subagent-only ids after the loop.
+            codex_roles.observe(cur_src, ev)
             # Linked codex exec workers fold into their parent and orphan workers are
-            # not the developer's sessions, exactly as the scoring accumulator counts
-            # them; so is an id seen only in native Codex subagent rollouts.
+            # not the developer's sessions, exactly as the scoring accumulator counts them.
             if (ev.get("__bad__") or ev.get("sessionId") in codex_exec_links.children
                     or ev.get("sessionId") in codex_exec_links.orphans):
                 continue
-            if cur_src == "codex" and ev.get("sessionId"):
-                (codex_subagent_ids if is_native_codex_subagent(cur_src, ev)
-                 else codex_root_ids).add(ev["sessionId"])
             admitted, _dt = event_in_window(ev, since_dt, until_dt)
             if admitted and ev.get("sessionId"):
                 ids_by_source[cur_src].add(ev["sessionId"])
+    # Ids seen only in native Codex subagent rollouts are not the developer's sessions.
     if "codex" in ids_by_source:
-        ids_by_source["codex"] -= codex_subagent_ids - codex_root_ids
+        ids_by_source["codex"] -= codex_roles.subagent_only()
     return dict(ids_by_source)
 
 
