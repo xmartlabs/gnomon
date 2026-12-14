@@ -5,7 +5,7 @@ import sys
 import urllib.parse
 from importlib import metadata as importlib_metadata
 
-from gnomon.cli import local
+from gnomon.cli import freshness, local
 from gnomon.cli.period import resolve_period
 from gnomon.cli.upload_pipeline import (
     _has_full_credentials,
@@ -29,6 +29,7 @@ _HELP_TEXT = """Usage:
     gnomon [source ...] [--local] [--dashboard-url=URL] [--window=N]
            [--team-token=TOKEN] [--name=NAME] [--email=EMAIL]
            [--no-open] [--quiet] [--verbose] [--console] [--output-dir=PATH]
+           [--allow-stale-cli]
     gnomon --force | --dry-run | --backfill=N
     gnomon --help
 
@@ -59,6 +60,11 @@ _HELP_TEXT = """Usage:
     --console     show progress in the terminal instead of the browser
     --output-dir=PATH
                   copy final artifacts into PATH
+    --allow-stale-cli
+                  upload even when a newer gnomon release is published. Without it,
+                  an installed gnomon that is not the latest release stops before
+                  uploading and prints the command to update (--local runs and
+                  runs from a checkout skip the check)
 """
 
 # URL options also accept their value as the next token (see _cli_option_value).
@@ -76,9 +82,10 @@ _VALUE_OPTIONS = _URL_OPTIONS + tuple(flag for flag, _ in _CREDENTIAL_OPTIONS.va
 # Wrapper options whose bare form is valid on its own (parse_backfill, parse_window,
 # _resolve_output_dir), so only the flag itself is removed, never the next token.
 _WRAPPER_VALUE_OPTIONS = ("--window", "--output-dir", "--backfill")
-# xl-ai-insights' release-check override. gnomon has no release check, so a run
-# copied from the xl-ai-insights docs drops it instead of forwarding it to paxel.
-_XL_ONLY_FLAG = "--allow-stale-cli"
+# Release-check override, shared with xl-ai-insights. A wrapper flag: never
+# forwarded to paxel.
+_ALLOW_STALE_FLAG = freshness.ALLOW_STALE_CLI_FLAG
+_CLI_REFRESH_COMMAND = "uvx --refresh gnomon-cli"
 
 
 def _without_options(argv, *, remove_flags=(), remove_options=()):
@@ -116,7 +123,7 @@ def _without_url_options(argv):
 def _local_argv(argv):
     local_argv = _without_options(
         argv,
-        remove_flags={"--local", "--console", "--force", "--dry-run", _XL_ONLY_FLAG},
+        remove_flags={"--local", "--console", "--force", "--dry-run", _ALLOW_STALE_FLAG},
         remove_options=_VALUE_OPTIONS + _WRAPPER_VALUE_OPTIONS,
     )
     if "--summary" not in local_argv:
@@ -127,7 +134,7 @@ def _local_argv(argv):
 def _pipeline_argv(argv):
     wrapper_flags = {
         "--local", "--no-open", "--quiet", "--verbose", "--console",
-        "--force", "--dry-run", "--summary", _XL_ONLY_FLAG,
+        "--force", "--dry-run", "--summary", _ALLOW_STALE_FLAG,
     }
     forwarded = _without_options(
         argv,
@@ -148,6 +155,27 @@ def _announce_start(quiet, action):
     """Print one line before any slow work, so a long start never looks frozen."""
     if not quiet:
         print(f"  gnomon {_cli_version()} -- {action}", flush=True)
+
+
+def _enforce_release(argv):
+    """Stop an upload from an installed gnomon that is not the published release.
+
+    Only uploads reach this: --local promises no network calls. Runs from a
+    checkout are development runs and skip the check. An offline or failed
+    lookup never blocks.
+    """
+    if not freshness.running_installed_release():
+        return
+    freshness.enforce_cli_freshness(
+        freshness.check_latest_pypi_release(),
+        command="gnomon",
+        refresh_command=_CLI_REFRESH_COMMAND,
+        # uvx users have no `gnomon` on PATH; same form as the refresh command.
+        override_command="uvx gnomon-cli",
+        purpose="before uploading metrics",
+        abort_note="Aborted before auth/upload.",
+        allow_stale=_ALLOW_STALE_FLAG in argv,
+    )
 
 
 def _resolve_credentials(argv):
@@ -210,6 +238,7 @@ def main(argv=None):
         )
         raise SystemExit(1)
 
+    _enforce_release(argv)
     _announce_start(quiet, "uploading to "
                     + (urllib.parse.urlparse(dashboard_url).netloc or dashboard_url))
     no_open = "--no-open" in argv

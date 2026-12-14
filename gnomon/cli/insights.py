@@ -2,11 +2,10 @@
 
 import datetime
 import importlib.metadata  # noqa: F401 -- tests patch _insights.importlib.metadata.version
-import json
 import os
 import re
 import sys
-import urllib.request
+import urllib.request  # noqa: F401 -- tests patch _insights.urllib.request.urlopen
 
 from gnomon.cli.upload_pipeline import (
     _DEFAULT_SETTINGS_PATH,
@@ -21,9 +20,9 @@ from gnomon.cli.upload_pipeline import (
     _main_web,
     _main_console,
 )
+from gnomon.cli import freshness
 from gnomon.cli.gnomon_cli import _without_url_options
 from gnomon.cli.period import resolve_period
-from gnomon.config import installed_version
 from gnomon.upload.mirdash import (
     _resolve_mirdash_base, _resolve_output_dir, _absolutize_dir_flags,
     _DEFAULT_MIRDASH_BASE,
@@ -64,9 +63,8 @@ _HELP_TEXT = """Usage:
     month is missing or uses another scoring contract, it rebuilds the previous month first.
 """
 
-_LATEST_CLI_RELEASE_URL = "https://api.github.com/repos/xmartlabs/gnomon/releases/latest"
 _CLI_REFRESH_COMMAND = "uvx --refresh --from gnomon-cli xl-ai-insights"
-_ALLOW_STALE_CLI_FLAG = "--allow-stale-cli"
+_ALLOW_STALE_CLI_FLAG = freshness.ALLOW_STALE_CLI_FLAG
 
 # Retention offer (honest-aq-series step 1, design decision F): the suggested
 # value only -- never forced, never written silently.
@@ -80,70 +78,19 @@ _ALLOW_STALE_CLI_FLAG = "--allow-stale-cli"
 
 
 
-def _release_result(status, current=None, latest=None, reason=None):
-    return {"status": status, "current": current, "latest": latest, "reason": reason}
-
-
-def _parse_stable_release_tag(release_text):
-    """Return normalized X.Y.Z from a stable GitHub Release tag, else None."""
-    try:
-        tag_name = json.loads(release_text).get("tag_name")
-    except (AttributeError, json.JSONDecodeError, TypeError):
-        return None
-    if not isinstance(tag_name, str):
-        return None
-    match = re.fullmatch(r"v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))", tag_name)
-    return match.group(1) if match else None
-
-
 def _check_latest_cli_release(timeout=1.5):
-    try:
-        current = installed_version()
-    except Exception as exc:
-        return _release_result("unknown", reason=f"current-version:{exc.__class__.__name__}")
-
-    if not isinstance(current, str) or not current:
-        return _release_result("unknown", reason="current-version-missing")
-
-    try:
-        with urllib.request.urlopen(_LATEST_CLI_RELEASE_URL, timeout=timeout) as response:
-            latest_text = response.read().decode("utf-8")
-    except Exception as exc:
-        return _release_result("unknown", current=current, reason=f"latest-fetch:{exc.__class__.__name__}")
-
-    latest = _parse_stable_release_tag(latest_text)
-    if not latest:
-        return _release_result("unknown", current=current, reason="latest-version-missing")
-
-    if current != latest:
-        return _release_result("mismatch", current=current, latest=latest)
-    return _release_result("current", current=current, latest=latest)
+    return freshness.check_latest_cli_release(timeout=timeout)
 
 
 def _enforce_cli_freshness(allow_stale: bool):
-    release = _check_latest_cli_release()
-    if release.get("status") != "mismatch":
-        return
-
-    print("\n  ! xl-ai-insights is not running the published release\n")
-    print(f"    Installed:        {release.get('current')}")
-    print(f"    Published latest: {release.get('latest')}")
-    print("\n  Use the latest stable release before uploading metrics.")
-    print("\n  Run latest version:")
-    print(f"      {_CLI_REFRESH_COMMAND}")
-    if allow_stale:
-        print("\n  Continuing because --allow-stale-cli was provided.")
-        return
-    print("\n  Override:")
-    print("      xl-ai-insights --allow-stale-cli ...")
-    print("\n  Aborted before auth/upload.\n")
-    raise SystemExit(1)
-
-
-
-
-
-
+    freshness.enforce_cli_freshness(
+        _check_latest_cli_release(),
+        command="xl-ai-insights",
+        refresh_command=_CLI_REFRESH_COMMAND,
+        purpose="before uploading metrics",
+        abort_note="Aborted before auth/upload.",
+        allow_stale=allow_stale,
+    )
 
 
 def main(argv=None):

@@ -3,7 +3,17 @@ import io
 import os
 import unittest
 from unittest.mock import patch
-from tests._retention import isolate_retention_preflight as setUpModule  # noqa: F401
+from tests._retention import isolate_retention_preflight
+
+
+def setUpModule():
+    isolate_retention_preflight()
+    # Never reach the network from this suite: the release lookup fails, which
+    # reports "unknown" and never blocks, unless a test stubs it.
+    patcher = patch("gnomon.cli.freshness.urllib.request.urlopen",
+                    side_effect=OSError("no network in tests"))
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class TestGnomonCli(unittest.TestCase):
@@ -123,7 +133,7 @@ class TestGnomonCli(unittest.TestCase):
         self.assertEqual(kwargs["paxel_forward"], ["claude"])
 
     def test_allow_stale_cli_is_not_forwarded(self):
-        # gnomon has no release check; the xl-ai-insights flag is accepted and dropped.
+        # The release-check override is the wrapper's own flag, never paxel's.
         from gnomon.cli import gnomon_cli
 
         kwargs, _ = self._upload_kwargs(
@@ -322,6 +332,171 @@ class TestGnomonCliTeamToken(unittest.TestCase):
                      "GNOMON_TEAM_TOKEN", "GNOMON_NAME", "GNOMON_EMAIL"):
             with self.subTest(text=text):
                 self.assertIn(text, output.getvalue())
+
+
+
+class TestGnomonReleaseCheck(unittest.TestCase):
+    STALE = {"status": "mismatch", "current": "0.5.0", "latest": "0.6.0", "reason": None}
+    CURRENT = {"status": "current", "current": "0.6.0", "latest": "0.6.0", "reason": None}
+    UNKNOWN = {"status": "unknown", "current": "0.6.0", "latest": None, "reason": "offline"}
+
+    def _run(self, argv, release, *, installed=True):
+        from gnomon.cli import gnomon_cli
+
+        stdout = io.StringIO()
+        with patch("gnomon.cli.freshness.running_installed_release", return_value=installed), \
+                patch("gnomon.cli.freshness.check_latest_pypi_release", return_value=release) as check, \
+                patch("gnomon.cli.gnomon_cli._maybe_offer_retention"), \
+                patch("gnomon.cli.gnomon_cli._main_web") as main_web, \
+                patch("gnomon.cli.gnomon_cli.local.main") as local_main, \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+            code = None
+            try:
+                gnomon_cli.main(argv)
+            except SystemExit as exc:
+                code = exc.code
+        return code, stdout.getvalue(), check, main_web, local_main
+
+    def test_stale_release_aborts_upload_with_refresh_command(self):
+        code, out, _, main_web, local_main = self._run(
+            ["--dashboard-url=https://dashboard.example", "claude"], self.STALE)
+
+        self.assertEqual(code, 1)
+        self.assertIn("! gnomon is not running the published release", out)
+        self.assertIn("Installed:        0.5.0", out)
+        self.assertIn("Published latest: 0.6.0", out)
+        self.assertIn("\n      uvx --refresh gnomon-cli\n", out)
+        self.assertIn("\n  Override:\n      uvx gnomon-cli --allow-stale-cli ...\n", out)
+        self.assertIn("Aborted before auth/upload.", out)
+        main_web.assert_not_called()
+        local_main.assert_not_called()
+
+    def test_local_run_makes_no_release_lookup(self):
+        # --local promises no network calls, so it never checks the release.
+        code, out, check, _, local_main = self._run(["--local", "claude"], self.STALE)
+
+        self.assertIsNone(code)
+        check.assert_not_called()
+        self.assertNotIn("published release", out)
+        local_main.assert_called_once()
+
+    def test_static_dry_run_plan_makes_no_release_lookup(self):
+        code, _, check, main_web, _ = self._run(
+            ["--dashboard-url=https://dashboard.example", "--dry-run", "--force"], self.STALE)
+
+        self.assertEqual(code, 0)
+        check.assert_not_called()
+        main_web.assert_not_called()
+
+    def test_allow_stale_cli_warns_and_continues(self):
+        code, out, _, main_web, _ = self._run(
+            ["--dashboard-url=https://dashboard.example", "--allow-stale-cli", "claude"], self.STALE)
+
+        self.assertIsNone(code)
+        self.assertIn("Continuing because --allow-stale-cli was provided.", out)
+        self.assertEqual(main_web.call_args.kwargs["paxel_forward"], ["claude"])
+
+    def test_current_or_unknown_release_runs_without_warning(self):
+        for release in (self.CURRENT, self.UNKNOWN):
+            with self.subTest(status=release["status"]):
+                code, out, _, main_web, _ = self._run(
+                    ["--dashboard-url=https://dashboard.example", "claude"], release)
+                self.assertIsNone(code)
+                self.assertNotIn("published release", out)
+                main_web.assert_called_once()
+
+    def test_checkout_run_skips_the_check(self):
+        code, out, check, main_web, _ = self._run(
+            ["--dashboard-url=https://dashboard.example", "claude"], self.STALE, installed=False)
+
+        self.assertIsNone(code)
+        check.assert_not_called()
+        main_web.assert_called_once()
+
+    def test_help_skips_the_check(self):
+        code, _, check, _, _ = self._run(["--help"], self.STALE)
+
+        self.assertEqual(code, 0)
+        check.assert_not_called()
+
+    def test_help_documents_the_override(self):
+        _, out, _, _, _ = self._run(["--help"], self.STALE)
+
+        self.assertIn("--allow-stale-cli", out)
+
+
+class TestLatestPypiRelease(unittest.TestCase):
+    """gnomon compares against PyPI, what `uvx gnomon-cli` installs.
+
+    The release workflow creates the GitHub Release before it publishes to PyPI,
+    so between the two, GitHub's latest is a version `uvx --refresh` cannot get.
+    """
+
+    def _lookup(self, installed, payload):
+        import importlib.metadata
+        from unittest.mock import MagicMock
+        from gnomon.cli import freshness
+
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = payload
+        with patch.object(importlib.metadata, "version", return_value=installed), \
+                patch("gnomon.cli.freshness.urllib.request.urlopen", return_value=response) as urlopen:
+            return freshness.check_latest_pypi_release(), urlopen
+
+    def test_queries_pypi_and_compares_its_version(self):
+        result, urlopen = self._lookup("0.5.0", b'{"info": {"version": "0.6.0"}}')
+
+        self.assertEqual(urlopen.call_args.args[0], "https://pypi.org/pypi/gnomon-cli/json")
+        self.assertEqual(result["status"], "mismatch")
+        self.assertEqual((result["current"], result["latest"]), ("0.5.0", "0.6.0"))
+
+        result, _ = self._lookup("0.6.0", b'{"info": {"version": "0.6.0"}}')
+        self.assertEqual(result["status"], "current")
+
+    def test_unreadable_or_non_stable_version_is_unknown(self):
+        for payload in (b"not json", b'{"info": {}}', b'{"info": {"version": "0.7.0rc1"}}'):
+            with self.subTest(payload=payload):
+                result, _ = self._lookup("0.5.0", payload)
+                self.assertEqual(result["status"], "unknown")
+
+
+class TestRunningInstalledRelease(unittest.TestCase):
+    def _distribution(self, direct_url, path="/site-packages/gnomon_cli-0.6.0.dist-info"):
+        from unittest.mock import MagicMock
+
+        dist = MagicMock()
+        dist._path = path
+        dist.read_text.return_value = direct_url
+        return dist
+
+    def test_classifies_install_sources(self):
+        import importlib.metadata
+        from gnomon.cli import freshness
+
+        cases = (
+            ("pypi wheel (no direct_url.json)", None, True),
+            ("git tag", '{"url": "https://github.com/xmartlabs/gnomon", "vcs_info": {"vcs": "git"}}', True),
+            ("editable checkout", '{"url": "file:///src/gnomon", "dir_info": {"editable": true}}', False),
+            ("local directory", '{"url": "file:///src/gnomon", "dir_info": {}}', False),
+        )
+        egg_info = self._distribution(None, path="/src/gnomon/gnomon_cli.egg-info")
+        with self.subTest("egg-info left in a checkout by a build"), patch.object(
+            importlib.metadata, "distribution", return_value=egg_info
+        ):
+            self.assertFalse(freshness.running_installed_release())
+        for label, direct_url, expected in cases:
+            with self.subTest(label), patch.object(
+                importlib.metadata, "distribution", return_value=self._distribution(direct_url)
+            ):
+                self.assertIs(freshness.running_installed_release(), expected)
+
+    def test_not_installed_is_not_a_release(self):
+        import importlib.metadata
+        from gnomon.cli import freshness
+
+        with patch.object(importlib.metadata, "distribution",
+                          side_effect=importlib.metadata.PackageNotFoundError("gnomon-cli")):
+            self.assertFalse(freshness.running_installed_release())
 
 
 if __name__ == "__main__":
