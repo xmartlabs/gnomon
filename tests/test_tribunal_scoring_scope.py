@@ -64,6 +64,26 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
         self.assertEqual((stats["stack"]["skills_total"], stats["stack"]["skills_distinct"]),
                          (1, 1))
 
+    def test_a_forked_subagent_does_not_hide_its_parent_session(self):
+        # A forked subagent replays its parent's session_meta last, so its events carry
+        # the parent's id; the parent is still the developer's session.
+        parent = _codex_rows(originator="codex_vscode")
+        parent[0]["payload"]["id"] = "parent-thread"
+        parent[0]["payload"]["source"] = "vscode"
+        child = _codex_rows(originator="codex_vscode", native_parent="parent-thread",
+                            started="2026-06-01T12:05:00Z")
+        child[0]["payload"]["id"] = "child-thread"
+        child.insert(1, {"type": "session_meta", "timestamp": "2026-06-01T12:05:00Z",
+                         "payload": {"id": "parent-thread", "source": "vscode"}})
+        for order in (("child", "parent"), ("parent", "child")):
+            rows = {"parent": parent, "child": child}
+            with tempfile.TemporaryDirectory() as root:
+                preflight, stats = _scored(_write_codex_rollouts(
+                    root, {name: rows[name] for name in order}))
+            self.assertEqual(stats["corpus"]["sources"]["codex"]["sessions"], 1, order)
+            self.assertEqual(stats["volume"]["total_sessions"], 1, order)
+            self.assertEqual(len(preflight.get("codex", ())), 1, order)
+
     def test_a_guardian_session_is_not_a_developer_session(self):
         rows = _codex_rows(originator="codex_vscode")
         rows[0]["payload"]["id"] = "guardian-1"

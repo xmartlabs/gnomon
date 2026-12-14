@@ -193,10 +193,12 @@ class Accumulator:
         self._linked_codex_exec_children = set(
             codex_exec_links.children if codex_exec_links is not None else ())
         # Sessions that are not the developer's own: linked workers (counted in their
-        # parent), orphan workers of an unknown parent (S7b, volume only) and, added
-        # as observe() meets them, native Codex subagents and guardians.
+        # parent) and orphan workers of an unknown parent (S7b, volume only). Native
+        # Codex subagents join them at count time, see _non_developer_sessions.
         self._orphan_codex_exec = set(getattr(codex_exec_links, "orphans", ()) or ())
         self._worker_sessions = self._linked_codex_exec_children | self._orphan_codex_exec
+        self._codex_subagent_sids = set()
+        self._codex_root_sids = set()
         self.files_parsed = 0
         self.lines_total = 0
         self.lines_bad = 0
@@ -702,6 +704,11 @@ class Accumulator:
                     verified.add(worker)
         return verified, reviewed
 
+    def _non_developer_sessions(self):
+        """Session ids left out of session counts: codex exec workers, and Codex ids
+        seen only in native subagent or guardian rollouts."""
+        return self._worker_sessions | (self._codex_subagent_sids - self._codex_root_sids)
+
     def _orca_links(self):
         """{"corpus": (verified, reviewed), month: (verified, reviewed)} from
         _orca_checked_workers, cached until another fact or tool result arrives (every
@@ -1189,10 +1196,15 @@ class Accumulator:
             and (not ev.get("__synth_ts__") or _already_eligible)
         )
 
-        if sid and is_native_codex_subagent(self._cur_src, ev):
+        if sid and self._cur_src == "codex":
             # A native Codex subagent or guardian is the agent's delegate, like a Claude
-            # subagent: its work still counts, but it adds no developer session.
-            self._worker_sessions.add(sid)
+            # subagent: its work still counts, but it adds no developer session. A forked
+            # subagent carries its parent's id, so only an id that never shows up outside
+            # a subagent rollout leaves the count (see _non_developer_sessions).
+            if is_native_codex_subagent(self._cur_src, ev):
+                self._codex_subagent_sids.add(sid)
+            else:
+                self._codex_root_sids.add(sid)
         if dt is not None:
             # Synthetic timestamps (Cursor JSONL events past the first, stamped with
             # the file mtime) must reach the date window / month bucket so windowed
@@ -1920,8 +1932,9 @@ class Accumulator:
             1 for sid in _orchestratable_sids
             if self.agents_per_session.get(sid, 0) > 0)
         _routing_pairs, _routing_state = self._routing_snapshot()
-        total_sessions = (len(set(self.session_ts) - self._worker_sessions)
-                          or len(set(self.session_files) - self._worker_sessions))
+        _not_dev = self._non_developer_sessions()
+        total_sessions = (len(set(self.session_ts) - _not_dev)
+                          or len(set(self.session_files) - _not_dev))
         # Active time = sum of consecutive inter-event gaps, each capped at GAP_CAP_S,
         # so resumed-session reuse and overnight idle don't inflate engaged time.
         durations_min = []
@@ -2064,7 +2077,7 @@ class Accumulator:
             "scope": "Sources: " + (", ".join(sorted(self.source_files)) or "none"),
             "generated_local_only": True,
             "corpus": {
-                "sources": {s: {"files": self.source_files[s], "sessions": len(self.source_sessions[s] - self._worker_sessions),
+                "sources": {s: {"files": self.source_files[s], "sessions": len(self.source_sessions[s] - _not_dev),
                                 "prompts": self.source_prompts[s]} for s in sorted(self.source_files)},
                 "files_parsed": self.files_parsed,
                 "lines_total": self.lines_total,
@@ -2452,8 +2465,9 @@ class Accumulator:
         # Source-local git window: same intersection formula as to_corpus_stats
         # (design decision D), scoped to this source's own observed span.
         _s_gc, _s_gc_since, _s_gc_until = self._scoped_git_churn(since_dt, until_dt)
-        _s_sessions = (len(set(self.session_ts) - self._worker_sessions)
-                       or len(set(self.session_files) - self._worker_sessions))
+        _not_dev = self._non_developer_sessions()
+        _s_sessions = (len(set(self.session_ts) - _not_dev)
+                       or len(set(self.session_files) - _not_dev))
 
         s_stats = {
             "corpus": {"sources": {src_name: {

@@ -193,6 +193,7 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
     discarded.
     """
     ids_by_source = defaultdict(set)
+    codex_subagent_ids, codex_root_ids = set(), set()
     scan_since = _file_scan_since(since_dt)
     if codex_exec_links is None:
         codex_exec_links = build_codex_exec_link_index(sources, scan_since)
@@ -211,16 +212,20 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
         if fmt == "codex" and not _has_genuine_codex_prompt(events):
             continue
         for ev in events:
-            # Linked codex exec workers fold into their parent, and orphan workers and
-            # native Codex subagents are not the developer's sessions, exactly as the
-            # scoring accumulator counts them.
+            # Linked codex exec workers fold into their parent and orphan workers are
+            # not the developer's sessions, exactly as the scoring accumulator counts
+            # them; so is an id seen only in native Codex subagent rollouts.
             if (ev.get("__bad__") or ev.get("sessionId") in codex_exec_links.children
-                    or ev.get("sessionId") in codex_exec_links.orphans
-                    or is_native_codex_subagent(cur_src, ev)):
+                    or ev.get("sessionId") in codex_exec_links.orphans):
                 continue
+            if cur_src == "codex" and ev.get("sessionId"):
+                (codex_subagent_ids if is_native_codex_subagent(cur_src, ev)
+                 else codex_root_ids).add(ev["sessionId"])
             admitted, _dt = event_in_window(ev, since_dt, until_dt)
             if admitted and ev.get("sessionId"):
                 ids_by_source[cur_src].add(ev["sessionId"])
+    if "codex" in ids_by_source:
+        ids_by_source["codex"] -= codex_subagent_ids - codex_root_ids
     return dict(ids_by_source)
 
 
