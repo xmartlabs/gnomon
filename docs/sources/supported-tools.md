@@ -27,7 +27,7 @@ The fullest source. It records skills, subagents, plan mode, models, thinking an
 
 gnomon removes the messages Codex injects as if you had typed them (environment context, user instructions, `AGENTS.md` notices and the `whats 2+2?` start-up probe), and drops sessions that hold nothing else. The model is read from each turn's `turn_context`. Codex has no skill tool, so a shell command that reads a `SKILL.md` file counts as using that skill, and a spawned thread counts as delegation.
 
-Codex compresses older rollouts to `*.jsonl.zst` after a few days. gnomon decompresses them with Python 3.14's built-in zstd module, or with the `zstd` command-line tool on older Python versions. If neither is available, it prints a warning with the number of sessions it skipped instead of leaving them out silently. A compressed file that is corrupt or truncated is skipped with a warning naming it. `archived_sessions/` is read only when the Codex directory is a `sessions/` folder, so a custom `--codex-dir` never picks up an unrelated sibling.
+Codex compresses older rollouts to `*.jsonl.zst` after a few days. gnomon decompresses them with Python 3.14's built-in zstd module, or with the `zstd` command-line tool on older Python versions. If neither is available, it prints a warning with the number of sessions it skipped instead of leaving them out silently. A compressed file that is corrupt or truncated is skipped with a warning naming it. When the machine is too busy to start the `zstd` tool, gnomon waits briefly and tries again; a file it still cannot open is skipped with the same warning. `archived_sessions/` is read only when the Codex directory is a `sessions/` folder, so a custom `--codex-dir` never picks up an unrelated sibling.
 
 ## Gemini CLI
 
