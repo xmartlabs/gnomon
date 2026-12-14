@@ -1971,7 +1971,8 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
                     'gh pr create --title "chore: upgrade vitest" --body "bump"',
                     "cat > notes.md <<'EOF'\nthen run pytest -q\nEOF",
                     "ls  # run pytest after this", "which jest", "command -v vitest",
-                    "ps -ax | grep -E 'cargo test|pytest'"):
+                    "ps -ax | grep -E 'cargo test|pytest'", "git bisect run echo pytest",
+                    "git rebase -x 'git commit --amend -m jest' main"):
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
     def test_a_runner_asked_for_its_version_or_help_is_not_a_test_run(self):
@@ -1989,7 +1990,8 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
                     "rtk pytest", "npm test -- --watch=false", "env -u X pnpm --filter web test",
                     "python3 -m pytest tests/test_a.py", "git stash && pytest && git stash pop",
                     "cd web\nnpm test", "sudo -u ci make test", "xvfb-run -a npm test",
-                    'echo start; pytest -q; echo "done"'):
+                    'echo start; pytest -q; echo "done"', "git bisect run pytest -x",
+                    "git rebase -x 'npm test' main", "git rebase --exec='uv run pytest' main"):
             self.assertTrue(bash_runs_tests(cmd), cmd)
 
 

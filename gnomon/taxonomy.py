@@ -573,6 +573,19 @@ _NOT_RUNNERS = frozenset({
 _V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
 
 
+def _git_runs_tests(words):
+    """git carries text (`git commit -m "fix jest"`) except where it runs a command:
+    `git bisect run <cmd>` and `git rebase -x/--exec <cmd>`."""
+    for i, word in enumerate(words):
+        if word == "run" and "bisect" in words[1:i]:
+            return _test_run_segment(words[i + 1:])
+        if word in ("-x", "--exec") and i + 1 < len(words):
+            return bash_runs_tests(words[i + 1])
+        if word.startswith("--exec="):
+            return bash_runs_tests(word[len("--exec="):])
+    return False
+
+
 def _test_run_segment(words):
     while words and _ASSIGNMENT_RE.match(words[0]):
         words = words[1:]
@@ -583,6 +596,8 @@ def _test_run_segment(words):
     # any level (`xargs grep pytest`, `command -v jest`).
     while inner:
         name = os.path.basename(inner[0])
+        if name == "git":
+            return _git_runs_tests(inner)
         if name in _NOT_RUNNERS:
             return False
         if name == "command" and inner[1:2] in (["-v"], ["-V"]):
