@@ -1526,11 +1526,13 @@ class Accumulator:
                                        if self.codex_exec_links is not None else None)
                             # A spawned Codex agent's work is its parent's, as a Claude
                             # subagent's is: its facts join the parent's change session.
+                            # Only a thread_spawn child names a parent; a guardian is a
+                            # native subagent too, but has none and keeps its own bucket.
                             _native_parent = (ev.get("codexParentThreadId")
                                               if is_native_codex_subagent(self._cur_src, ev)
                                               else None)
                             _fact_sid = (("claude", _parent[0]) if _parent
-                                         else ("codex", _native_parent) if _native_parent
+                                         else (self._cur_src, _native_parent) if _native_parent
                                          else (self._cur_src, sid))
                             # A review skill the developer TYPES (`/code-review`) makes no
                             # Skill call: Claude Code tags the turns it drives with
