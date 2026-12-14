@@ -55,10 +55,18 @@ def _label(gene):
     return ":".join(str(x) for x in gene if x is not None) + ("*" if None in gene else "")
 
 
+def axis_moves(axes, base_axes):
+    """'Axis +x, Axis -y' for the axis scores that moved, largest first, so a gain from a
+    first-of-its-kind call (a new MCP server, a new CLI) is not read as a Verification gain."""
+    moved = [(a, axes[a] - base_axes[a]) for a in axes
+             if axes[a] is not None and base_axes.get(a) is not None and abs(axes[a] - base_axes[a]) > 1e-6]
+    return ", ".join(f"{a} {d:+.1f}" for a, d in sorted(moved, key=lambda x: -abs(x[1])))
+
+
 def search(seed, generations, budget):
     rng = random.Random(seed)
     base = month(untested_every=UNTESTED_EVERY)
-    base_aq = score(base)[0]
+    base_aq, base_axes, _ = score(base)
 
     def realize(genome):
         sessions = copy.deepcopy(base)
@@ -111,19 +119,22 @@ def search(seed, generations, budget):
     print(f"best found within {budget} calls: {fit(best):+.2f} AQ with {len(best)} added low-effort calls")
     counts = collections.Counter(_label(g) for _, g in best)
     print("  " + ", ".join(f"{name} x{n}" for name, n in counts.most_common()))
+    print("  axis scores moved: " + (axis_moves(score(realize(best))[1], base_axes) or "none"))
     # Sessions 0-11 cover every mix of review, plan mode and delegation in month(), so a rule
     # that pays only in one kind of session still shows up here.
-    print("\neach cheap call on its own (largest gain over sessions 0-11):")
+    print("\neach cheap call on its own (largest gain over sessions 0-11, and the axis scores it moved):")
     singles = []
     for g in CHEAP:
-        gains = []
+        tried = []
         for k in range(min(12, len(base))):
             sessions = copy.deepcopy(base)
             sessions[k].append(_step(g, 1))
-            gains.append(score(sessions)[0] - base_aq)
-        singles.append((max(gains, key=abs), _label(g)))
-    for gain, label in sorted(singles, reverse=True):
-        print(f"  {label:28} {gain:+.2f}")
+            aq, axes, _ = score(sessions)
+            tried.append((aq - base_aq, axes))
+        gain, axes = max(tried, key=lambda x: abs(x[0]))
+        singles.append((gain, _label(g), axis_moves(axes, base_axes)))
+    for gain, label, moves in sorted(singles, key=lambda x: -x[0]):
+        print(f"  {label:28} {gain:+.2f}  {moves}")
 
 
 def main():
