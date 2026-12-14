@@ -1987,11 +1987,15 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
         for cmd in ("bash <<'EOF'\npytest -q\nEOF", "sh -s <<EOF\ncd web && npm test\nEOF",
                     "ssh ci-host <<EOF\nnpm test\nEOF", "docker exec -i app sh <<EOF\npytest\nEOF",
                     "find . -name 'test_*.py' -exec pytest {} \\;", "find tests -execdir pytest {} +",
-                    'bash -c "cd web && npm test"'):
+                    'bash -c "cd web && npm test"', "find tests -ok pytest {} \\;",
+                    "ssh -p 2222 ci-host <<EOF\nnpm test\nEOF", "bash -s arg <<EOF\npytest\nEOF",
+                    "docker exec app sh -c 'pytest -q'", "pytest -k bash -c pytest.ini"):
             self.assertTrue(bash_runs_tests(cmd), cmd)
         for cmd in ('bash -c "jest --version"', 'bash -c "echo pytest"', "sh -c 'git commit -m jest'",
                     "bash <<'EOF'\necho pytest done\nEOF", "cat <<'EOF' | bash\nls\nEOF",
-                    "find . -name '*.py' -exec grep -l pytest {} +", "find . -name pytest.ini"):
+                    "find . -name '*.py' -exec grep -l pytest {} +", "find . -name pytest.ini",
+                    "bash deploy.sh <<EOF\npytest\nEOF", "ssh ci-host 'cat > run.sh' <<EOF\npytest\nEOF",
+                    "find . -okdir grep -l jest {} +", "find . -exec jest -v {} +"):
             self.assertFalse(bash_runs_tests(cmd), cmd)
 
     def test_only_the_runner_s_own_flags_make_it_a_version_check(self):

@@ -573,8 +573,10 @@ _NOT_RUNNERS = frozenset({
 _V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
 # Shells run a script handed to them: `bash -c "<cmd>"`, `bash <<EOF`, `ssh host <<EOF`.
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
-_HEREDOC_SHELLS = _SHELLS | {"ssh"}
 _FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+# ssh options that take the next word as their value (`ssh -p 2222 host`).
+_SSH_VALUE_FLAGS = frozenset({"-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L",
+                              "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"})
 
 
 def _git_runs_tests(words):
@@ -601,7 +603,8 @@ def _find_runs_tests(words):
             for arg in words[i + 1:]:
                 if arg in (";", "+"):
                     break
-                command.append(arg)
+                if arg != "{}":
+                    command.append(arg)
             if _test_run_segment(command):
                 return True
     return False
@@ -610,7 +613,8 @@ def _find_runs_tests(words):
 def _shell_script(words):
     """The script a shell runs from `-c` (`bash -lc "cd web && npm test"`), or None."""
     for i, word in enumerate(words):
-        if os.path.basename(word) not in _SHELLS:
+        # A shell after the runner is the runner's argument (`pytest -k bash -c pytest.ini`).
+        if os.path.basename(word) not in _SHELLS or _SHELL_TEST_RE.search(" ".join(words[:i])):
             continue
         flags = words[i + 1:]
         for j, flag in enumerate(flags):
@@ -673,13 +677,34 @@ def _test_run_segment(words):
     return tail != ["-V"] and not (tail == ["-v"] and name in _V_IS_VERSION)
 
 
+def _reads_script_from_stdin(words):
+    """Whether the command is a shell that runs its stdin as a script: `bash`, `sh -s arg`,
+    `ssh host`. With a script or a remote command (`bash deploy.sh`, `ssh host 'cat > f'`),
+    stdin is that command's data."""
+    for i in range(len(words) - 1, -1, -1):
+        name = os.path.basename(words[i])
+        if name in _SHELLS:
+            args = words[i + 1:]
+            operand = next((j for j, arg in enumerate(args) if not arg.startswith("-")), len(args))
+            return operand == len(args) or "-s" in args[:operand]
+        if name == "ssh":
+            operands, args = [], iter(words[i + 1:])
+            for arg in args:
+                if arg in _SSH_VALUE_FLAGS:
+                    next(args, None)
+                elif not arg.startswith("-"):
+                    operands.append(arg)
+            return len(operands) == 1
+    return False
+
+
 def _heredoc_scripts(cmd):
     """The bodies of heredocs fed to a shell (`bash <<EOF`, `ssh host <<EOF`); a heredoc
     piped into one (`cat <<EOF | bash`) is not read."""
     for match in _HEREDOC_RE.finditer(cmd or ""):
         line = cmd[cmd.rfind("\n", 0, match.start()) + 1:match.start()]
         segments = list(_command_segments(line))
-        if segments and any(os.path.basename(word) in _HEREDOC_SHELLS for word in segments[-1]):
+        if segments and _reads_script_from_stdin(segments[-1]):
             yield match.group(4) or ""
 
 
