@@ -2799,7 +2799,7 @@ def derive_ordered_behavior(events):
 # Branches every session shares, so a session on one of them is never linked to another:
 # the default and integration branches, and release branches (`release/1.2`, `release-1.2`).
 _BASE_BRANCHES = frozenset({"main", "master", "develop", "development", "dev", "trunk",
-                            "staging", "production", "prod", "next", "HEAD"})
+                            "staging", "uat", "production", "prod", "next", "HEAD"})
 _RELEASE_BRANCH_RE = re.compile(r"^release[/-]")
 _ODD_TASK_DOC_RE = re.compile(r"(^|/)odd/tasks/[^/]+\.md$")
 
