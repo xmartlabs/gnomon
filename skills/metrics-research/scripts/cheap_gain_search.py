@@ -2,7 +2,8 @@
 
 It audits the formula for gameable rules before a release. Its output is never advice to a person.
 
-An evolutionary search over the invented month in tests/_synthetic_month.py: candidates add
+An evolutionary search over the invented month in tests/_synthetic_month.py, with one session in
+four left untested so a rule that pays test coverage for a cheap call can show: candidates add
 low-effort calls (invoke a skill and do nothing, an empty delegation, a plan-mode toggle...)
 within a budget; the best are kept, mixed and mutated, and the loop repeats. It prints the
 best combination found within the budget and the effect of each cheap call on its own. Run it before a
@@ -17,18 +18,25 @@ import argparse, collections, copy, os, random, sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 try:
     from tests._synthetic_month import month, score  # noqa: E402
-    from gnomon.taxonomy import KNOWN_CLIS  # noqa: E402
-except ImportError:
+except ModuleNotFoundError as e:
+    if not (e.name or "").startswith("tests"):
+        raise
     sys.exit("cheap_gain_search.py runs from a gnomon checkout: it needs tests/_synthetic_month.py "
              "three directories above it.")
+from gnomon.taxonomy import KNOWN_CLIS, bash_runs_tests  # noqa: E402
 
-_FRESH_CLIS = sorted(c for c in KNOWN_CLIS if c not in ("grep", "make", "jq"))
+UNTESTED_EVERY = 4
+# Test runners are their own gene (runner_version), so a version check that counts as a test
+# run shows under its own label rather than hidden inside cli*.
+_RUNNERS = sorted(c for c in KNOWN_CLIS if bash_runs_tests(f"{c} --version"))
+_FRESH_CLIS = sorted(c for c in KNOWN_CLIS if c not in ("grep", "make", "jq") and c not in _RUNNERS)
 
 # (step, argument). None means a fresh name per use, so a distinct-count term sees new values.
 CHEAP = [("review",), ("review", "review-pr"), ("plan_mode",), ("skill", "writing-plans"),
          ("skill", "brainstorming"), ("skill", None), ("todo",), ("delegate",),
          ("delegate", "general-purpose"), ("haiku_agent",), ("memory", None), ("claude_md", None),
-         ("cli", None), ("failing",)]
+         ("cli", None), ("failing",), ("static_check",), ("browser",)] + [
+            ("runner_version", r) for r in _RUNNERS]
 
 
 def _step(gene, n):
@@ -49,7 +57,7 @@ def _label(gene):
 
 def search(seed, generations, budget):
     rng = random.Random(seed)
-    base = month()
+    base = month(untested_every=UNTESTED_EVERY)
     base_aq = score(base)[0]
 
     def realize(genome):

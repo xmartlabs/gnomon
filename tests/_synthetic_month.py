@@ -69,6 +69,9 @@ STEPS = {
                                                              "old_string": "a", "new_string": f"rule {k}"}),
     "cli": lambda sid, c, name="jq": _tool(sid, c, "Bash", {"command": f"{name} --version"}),
     "failing": lambda sid, c: _tool(sid, c, "Bash", {"command": "make build"}, ok=False),
+    "static_check": lambda sid, c: _tool(sid, c, "Bash", {"command": "npx tsc --noEmit"}),
+    "runner_version": lambda sid, c, name="jest": _tool(sid, c, "Bash", {"command": f"{name} --version"}),
+    "browser": lambda sid, c: _tool(sid, c, "mcp__playwright__browser_snapshot", {}),
 }
 
 
@@ -96,13 +99,18 @@ def score(sessions):
     return sum(p["weight"] / 100 * p["score"] for p in agentic["pillars"]), axes, stats
 
 
-def month(sessions=60):
+def month(sessions=60, untested_every=0):
     """A plausible month: every session changes code and runs tests; half review, a third plan,
-    a quarter delegate, a fifth save a memory, and one in seven recovers from a failed command."""
+    a quarter delegate, a fifth save a memory, and one in seven recovers from a failed command.
+
+    With untested_every=n, one session in n (k = n-1, 2n-1, ...) runs no tests, so a rule that
+    credits a cheap call with test coverage has room to show up."""
     out = []
     for k in range(sessions):
         s = ["prompt", "read", ("read", 1), ("read", 2), "grep", "grep", "write", ("write", 1),
              ("write", 2), "edit", ("edit", 1), "test", "read", "test"]
+        if untested_every and k % untested_every == untested_every - 1:
+            s = [x for x in s if x != "test"]
         if k % 2 == 0:
             s.append("review")
         if k % 3 == 0:
