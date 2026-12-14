@@ -2824,11 +2824,12 @@ def _timed(fact):
 
 def _first_code_writes(buckets):
     """{key: (branch, order)} per bucket with a timed code write: the order of its first
-    one, and the branch of the first code write that names one. A linked codex exec
-    worker's writes fold into the bucket without a branch, so they never hide the
-    parent's."""
+    one, and the linkable branch of the first code write that names any branch (None when
+    that branch is a shared one). A linked codex exec worker's writes fold into the bucket
+    without a branch, so they never hide the parent's."""
     out = {}
     for key, facts in buckets.items():
+        named = False
         branch = written_at = None
         for fact in _sorted_facts(facts):
             if not (str(fact.get("name") or "") in _WRITE_TOOLS_V5
@@ -2836,8 +2837,9 @@ def _first_code_writes(buckets):
                 continue
             if written_at is None and _timed(fact):
                 written_at = fact["order"]
-            branch = branch or _linked_branch(fact)
-            if branch is not None and written_at is not None:
+            if not named and fact.get("git_branch"):
+                named, branch = True, _linked_branch(fact)
+            if named and written_at is not None:
                 break
         if written_at is not None:
             out[key] = (branch, written_at)

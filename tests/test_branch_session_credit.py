@@ -167,6 +167,17 @@ class BranchSessionCreditTests(unittest.TestCase):
         }
         self.assertEqual(branch_linked_sessions(buckets), ({("claude", "change")}, set()))
 
+    def test_a_first_write_on_a_shared_branch_never_links_the_session(self):
+        def write(order, branch):
+            return {"name": "Write", "file_class": "code", "target": f"/repo/{order}.py",
+                    "order": order, "git_branch": branch}
+        buckets = {
+            ("claude", "change"): [write(1.0, "main"), write(2.0, BRANCH)],
+            ("claude", "reviewer"): [{"name": "Bash", "order": 3.0, "review": True,
+                                      "git_branch": BRANCH}],
+        }
+        self.assertEqual(branch_linked_sessions(buckets), (set(), set()))
+
     def test_a_reviewer_that_fixes_what_it_found_covers_only_the_earlier_change(self):
         # The scheduled reviewer reviews, then writes the fix: its own first write comes
         # after its review, so nothing on the branch reviewed it afterwards.
