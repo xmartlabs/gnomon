@@ -797,27 +797,40 @@ class Accumulator:
                            & self.month_planning_skill_eligible_sessions.get(month, set())))
                 for month in months}
 
+    def _spawn_root(self, sid):
+        """The thread a chain of spawned Codex agents starts from."""
+        seen = set()
+        while sid in self._codex_spawn_parent and sid not in seen:
+            seen.add(sid)
+            sid = self._codex_spawn_parent[sid]
+        return sid
+
     def _fold_nested_codex_spawns(self):
-        """File the facts of an agent spawned by a spawned agent under the root session.
+        """File the work of agents spawned by an agent or a codex exec worker where
+        the spawner's own work goes.
 
         A spawned agent's facts are filed under the thread that spawned it as they are
-        read. When that thread is itself a spawned agent, its bucket belongs to no
-        developer session, and the root is known only once every rollout has been read:
-        such buckets move to the root here. Idempotent."""
-        def root(sid):
-            seen = set()
-            while sid in self._codex_spawn_parent and sid not in seen:
-                seen.add(sid)
-                sid = self._codex_spawn_parent[sid]
-            return sid
+        read. When that thread is itself a spawned agent or a codex exec worker, its
+        bucket belongs to no developer session, and where the chain starts is known only
+        once every rollout has been read. Such buckets move here: to the root session, to
+        a linked worker's Claude parent (marked as linked-worker work, like the worker's
+        own), or nowhere for an orphan worker, which adds no ordered facts. Idempotent."""
+        links = self.codex_exec_links
+        linked = links.children if links is not None else {}
+        spawners = set(self._codex_spawn_parent) | self._worker_sessions
         for buckets in (self.session_ordered_tools,
                         *self.month_session_ordered_tools.values()):
-            for key in [k for k in buckets
-                        if k[0] == "codex" and k[1] in self._codex_spawn_parent]:
-                target = ("codex", root(key[1]))
+            for key in [k for k in buckets if k[0] == "codex" and k[1] in spawners]:
                 facts = buckets.pop(key)
+                root = self._spawn_root(key[1])
+                if root in self._orphan_codex_exec:
+                    continue
+                parent = linked.get(root)
+                target = ("claude", parent[0]) if parent else ("codex", root)
                 for fact in facts:
                     fact["_session_group_key"] = target
+                    if parent:
+                        fact["_linked_codex_exec_child"] = True
                 buckets[target].extend(facts)
 
     def _developer_timed_sessions(self):
@@ -979,7 +992,12 @@ class Accumulator:
         drops those buckets. Without this hand-over neither slice would see the work.
         The worker's tool results come along so the parent bucket resolves test outcomes
         exactly as the corpus does. Planning signals do not: a worker is a child session
-        and `_record_planning_skill_signal` never credits a child's planning marker."""
+        and `_record_planning_skill_signal` never credits a child's planning marker.
+        Agents a linked worker spawned come along with the worker's own work."""
+        worker_partition._fold_nested_codex_spawns()
+        linked_work = self._linked_codex_exec_children | {
+            sid for sid in worker_partition._codex_spawn_parent
+            if worker_partition._spawn_root(sid) in self._linked_codex_exec_children}
         for key, facts in worker_partition.session_ordered_tools.items():
             if key[0] == "claude":
                 self.session_ordered_tools[key].extend(facts)
@@ -992,8 +1010,7 @@ class Accumulator:
                 if key[0] == "claude":
                     self.month_session_ordered_tools[month][key].extend(facts)
         for result_key, is_error in worker_partition._tool_result_is_error.items():
-            if (result_key[0] == "codex"
-                    and result_key[1] in self._linked_codex_exec_children):
+            if result_key[0] == "codex" and result_key[1] in linked_work:
                 # Same rule as observe(): an error result is sticky, so a later success
                 # for a reused tool id never hides it.
                 if is_error is None:
@@ -2391,6 +2408,7 @@ class Accumulator:
         """Per-month full stats slices, shaped by the same builder for corpus and
         per-source so window AND month share one code path. ``src_name`` scopes the
         ordered facts like ``to_source_stats`` does for the window."""
+        self._fold_nested_codex_spawns()
         month_ordered = {
             month: _drop_linked_child_buckets(ordered, src_name)
             for month, ordered in self.month_session_ordered_tools.items()
