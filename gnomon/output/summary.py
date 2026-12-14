@@ -38,6 +38,7 @@ def _build_monthly_noticed_stats(
     month_weekday_hist, month_tool_counter, month_skill_counter,
     month_mcp_server_counter, month_session_ts,
     no_tool_activity, all_sources_no_agent, cwds, gap_cap_s, burst_gap_s, dow,
+    month_words=None,
 ):
     """Build stats['monthly_noticed_stats'] — one entry per calendar month present
     in the window, chronological. Each entry's `stats` is shaped by the SAME
@@ -109,6 +110,7 @@ def _build_monthly_noticed_stats(
                 "error_recovery_ratio": round(recov, 3) if recov is not None else None,
                 "polite_prompts": month_polite.get(mk, 0),
                 "questions_asked": month_questions.get(mk, 0),
+                "top_words": (month_words or {}).get(mk, Counter()).most_common(20),
                 "delegate_actions": month_delegate.get(mk, 0),
                 "background_tasks": month_background.get(mk, 0),
                 "scheduled_actions": month_scheduled.get(mk, 0),
@@ -219,6 +221,8 @@ def _build_noticed_stats(stats):
             "median_length_chars": v.get("median_prompt_length_chars", 0),
             "polite_prompts": b.get("polite_prompts", 0),
             "questions_asked": b.get("questions_asked", 0),
+            **({"top_words": [{"word": w, "count": int(c)} for w, c in b["top_words"]]}
+               if b.get("top_words") else {}),
         },
         "agents": {
             "delegate_actions": b.get("delegate_actions", 0),
@@ -339,7 +343,7 @@ def _is_month_start(dt):
 
 
 def build_summary(stats):
-    """The shareable subset for the low-cost feedback loop (docs/metrics-evaluation.md):
+    """The shareable subset for the low-cost feedback loop (docs/get-started/usage.md):
     the 8 high-signal MEASURED metrics + monthly progression + rubric profile block.
     The profile sub-dict carries scores/level/archetype/steering; all values are computed
     or count-based — no prompts, verbatim quotes, file paths, or file contents.
@@ -390,8 +394,8 @@ def build_summary(stats):
             "active_hours": vel["active_hours"],
             "actions_per_prompt": b["actions_per_prompt"],
             **({"git_coverage_warning": (
-                "Tool-authored churn is high but no git repos were resolved — "
-                "run locally with access to your project directories and .git folders."
+                "Tool-authored churn is high but no git repos were resolved. "
+                "Run locally with access to your project directories and .git folders."
             )} if vel.get("tool_churn_edit_write", 0) > 0 and vel.get("git_repos_seen", 0) == 0 else {}),
         },
         "orchestration": {

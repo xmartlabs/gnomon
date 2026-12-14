@@ -2,8 +2,34 @@ import re
 
 
 # Politeness markers in your own prompts (for the "how polite are you" card). Word-boundaried.
+# English and Spanish, so a team that prompts in Spanish isn't scored as "all business".
 _POLITE_RE = re.compile(r'\b(thanks|thank you|thank u|thx|please|pls|appreciate|'
-                        r'much appreciated|good (?:job|work)|nice work|well done)\b', re.I)
+                        r'much appreciated|good (?:job|work)|nice work|well done|'
+                        r'por favor|porfa|porfis|gracias|te agradezco|buen trabajo|bien hecho)\b',
+                        re.I)
+
+# Fixed vocabulary for "the words you say most" (Mirdash's Wrapped). Only these labels ever
+# leave the machine, never the text around them, and a prompt counts once per word it says.
+# Each entry is (label, word-boundaried pattern); Spanish patterns accept missing accents.
+FUN_WORDS = (
+    ("dale", r"dale"), ("ok", r"ok|okay|oki"), ("perfecto", r"perfecto"), ("listo", r"listo"),
+    ("genial", r"genial"), ("joya", r"joya"), ("bárbaro", r"b[aá]rbaro"), ("che", r"che"),
+    ("otra vez", r"otra vez"), ("esperá", r"esper[aá]"), ("no anda", r"no anda"),
+    ("arreglá", r"arregl[aá]"), ("por qué", r"por qu[eé]"), ("rápido", r"r[aá]pido"),
+    ("ahora", r"ahora"), ("fix", r"fix"), ("bug", r"bugs?"), ("test", r"tests?"),
+    ("deploy", r"deploy"), ("refactor", r"refactor"), ("revert", r"revert"), ("wait", r"wait"),
+    ("actually", r"actually"), ("again", r"again"), ("why", r"why"), ("perfect", r"perfect"),
+    ("great", r"great"), ("nice", r"nice"), ("wtf", r"wtf"), ("asap", r"asap"),
+    ("ship it", r"ship it"),
+)
+_FUN_WORDS_RE = re.compile(
+    r"\b(?:" + "|".join(f"(?P<w{i}>{pat})" for i, (_, pat) in enumerate(FUN_WORDS)) + r")\b",
+    re.I)
+
+
+def fun_words(text):
+    """The FUN_WORDS labels `text` says, once each."""
+    return {FUN_WORDS[int(m.lastgroup[1:])][0] for m in _FUN_WORDS_RE.finditer(text)}
 
 # --- "In your own words" cards: pulled VERBATIM from your real prompts. These quote raw
 # session text, so they render ONLY on the local page and are deliberately kept OUT of the

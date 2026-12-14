@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { demoMode } from "@/lib/demo";
 import { dataDir } from "@/lib/paths";
 
 export type Db = Database.Database;
@@ -35,9 +36,15 @@ let _db: Db | null = null;
 
 function dbFile(): string {
   const custom = process.env.GNOMON_DB_PATH;
-  if (!custom) return path.join(dataDir(), "gnomon.db");
-  fs.mkdirSync(path.dirname(custom), { recursive: true });
-  return custom;
+  if (custom) fs.mkdirSync(path.dirname(custom), { recursive: true });
+  const file = custom || path.join(dataDir(), "gnomon.db");
+  // Demo mode keeps its fictional team beside the real database, never in it.
+  return demoMode() ? path.join(path.dirname(file), "demo.db") : file;
+}
+
+/** The directory the database file lives in, next to which demo mode keeps its own files. */
+export function dbDir(): string {
+  return path.dirname(dbFile());
 }
 
 export function getDb(): Db {
@@ -124,6 +131,12 @@ export function uploadedMonths(db: Db, personId: number) {
 export function getPerson(db: Db, id: number) {
   return db.prepare(`SELECT id, email, name FROM people WHERE id = ?`)
     .get(id) as { id: number; email: string; name: string } | undefined;
+}
+
+/** The person behind an email, matched the way upsertPerson stores it. */
+export function getPersonByEmail(db: Db, email: string) {
+  return db.prepare(`SELECT id, email, name FROM people WHERE email = ?`)
+    .get(email.trim().toLowerCase()) as { id: number; email: string; name: string } | undefined;
 }
 
 export function listPeople(db: Db) {

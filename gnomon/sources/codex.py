@@ -3,6 +3,7 @@ import json
 import os
 import re
 
+from gnomon.sources._compressed import open_text
 from gnomon.sources._util import _texts
 from gnomon.config import parse_ts
 from gnomon.taxonomy import WRITE_TOOLS, _canon_tool, _canon_input, is_substantive_tool
@@ -104,6 +105,31 @@ def _js_skip_ws(text, index):
 _JS_MAX_DEPTH = 64
 
 
+_JS_TEMPLATE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "`": "`",
+                        "$": "$", "'": "'", '"': '"', "\n": ""}
+
+
+def _js_template_text(body):
+    """Decode a template literal body to the string the script passed.
+
+    Only the simple escapes are decoded; any other (\\u, \\x, octal, ...) leaves the
+    call unparsed, so a command never pairs on text that differs from what ran.
+    """
+    out = []
+    index = 0
+    while index < len(body):
+        current = body[index]
+        if current == "\\":
+            index += 1
+            if index >= len(body) or body[index] not in _JS_TEMPLATE_ESCAPES:
+                raise _UnsupportedJsPayload()
+            out.append(_JS_TEMPLATE_ESCAPES[body[index]])
+        else:
+            out.append(current)
+        index += 1
+    return "".join(out)
+
+
 def _js_literal(text, index, variables=None, _depth=0):
     """Parse the small, data-only JS subset used by Codex compositor calls.
 
@@ -137,6 +163,21 @@ def _js_literal(text, index, variables=None, _depth=0):
             end += 1
         raise _UnsupportedJsPayload()
     if ch == "`":
+        # A template literal without `${...}` interpolation is a plain string; with
+        # interpolation its value is unknown, so it stays unsupported (fail closed).
+        end = index + 1
+        escaped = False
+        while end < len(text):
+            current = text[end]
+            if not escaped and text.startswith("${", end):
+                raise _UnsupportedJsPayload()
+            if escaped:
+                escaped = False
+            elif current == "\\":
+                escaped = True
+            elif current == "`":
+                return _js_template_text(text[index + 1:end]), end + 1
+            end += 1
         raise _UnsupportedJsPayload()
     if ch == "{":
         out = {}
@@ -267,6 +308,55 @@ def _codex_call_is_unconditional(code, position):
     )
 
 
+_YIELDED_SESSION_RX = re.compile(r'"session_id"\s*:\s*(\d+)')
+
+
+def _completion_belongs(completion, wrapper_index, pair_until, turn_id, wrapper_id,
+                        yielded_by, wrapper_commands):
+    """Whether a CommandExecution completion can belong to the exec wrapper at
+    `wrapper_index`: logged while the wrapper ran (same turn, before its output row) and
+    not a process another wrapper left running, or logged later for a process THIS
+    wrapper started and reported as still running."""
+    reports = yielded_by.get(completion["process_id"])
+    if reports:
+        # A still-running process is re-reported by every later wrapper that polls it, so
+        # the owner is the latest reporter before the completion that actually RAN this
+        # command (a polling wrapper never does).
+        owners = [(at, call_id) for at, call_id in reports
+                  if at < completion["index"]
+                  and completion["command"] in wrapper_commands.get(call_id, ())]
+        if owners:
+            return max(owners)[1] == wrapper_id and completion["index"] > wrapper_index
+    return (wrapper_index < completion["index"] < pair_until
+            and completion["turn_id"] == turn_id)
+
+
+_SHELL_NAMES = frozenset(("bash", "sh", "zsh", "dash", "fish", "ksh"))
+
+
+def _shell_name(program):
+    """Program name without directory or `.exe`, for POSIX and Windows-style paths."""
+    name = re.split(r"[\\/]", program)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def _codex_completion_command(command):
+    """The command line a CommandExecution ran, in the shape the nested exec call carries.
+
+    Real rollouts record argv (`["/bin/zsh", "-lc", "<cmd>"]`), while the nested
+    `exec_command` call inside the exec script carries the bare `<cmd>` string, so a
+    shell `-c`/`-lc` argv is unwrapped to its script argument. Any other shape is kept
+    as-is (a string stays a string; other argv lists are joined) and simply fails to pair.
+    """
+    if isinstance(command, list):
+        parts = [str(part) for part in command]
+        if (len(parts) >= 3 and parts[-2] in ("-c", "-lc")
+                and _shell_name(parts[-3]) in _SHELL_NAMES):
+            return parts[-1]
+        return " ".join(parts)
+    return command
+
+
 def _codex_exec_tools(script):
     """Recover literal nested tool payloads from a modern Codex exec compositor."""
     code = _js_code_mask(script)
@@ -340,7 +430,8 @@ def _codex_tool(p):
     if isinstance(ns, str) and ns.startswith("mcp__"):
         return _codex_mcp_name(ns, name), args
     if str(name).lower().replace("-", "_").rsplit(".", 1)[-1] in {
-            "spawn_agent", "delegate", "dispatch_agent", "followup_task", "send_input"}:
+            "spawn_agent", "delegate", "dispatch_agent", "followup_task", "send_input",
+            "send_message"}:
         return "Agent", args
     if pt == "local_shell_call" or name in ("exec_command", "shell", "local_shell", "bash"):
         command = args.get("cmd") or args.get("command") or p.get("action") or ""
@@ -375,10 +466,10 @@ def _codex_is_injected(text):
     return False
 
 
-def _codex_events(fp):
+def _codex_events(fp, codex_exec_links=None):
     rows = []
     try:
-        with open(fp, "r", errors="replace") as handle:
+        with open_text(fp) as handle:
             for line in handle:
                 line = line.strip()
                 if line:
@@ -391,6 +482,115 @@ def _codex_events(fp):
     except Exception:
         return
     call_outputs = {}
+    exec_turns = {}
+    current_turn = None
+    for index, ev in enumerate(rows):
+        payload = ev.get("payload") or {}
+        if ev.get("type") == "turn_context":
+            current_turn = payload.get("turn_id")
+        exec_turns[index] = current_turn
+
+    command_completions = []
+    for index, ev in enumerate(rows):
+        payload = ev.get("payload") or {}
+        if ev.get("type") == "event_msg" and payload.get("type") == "item_completed":
+            item = payload.get("item") or {}
+            if item.get("type") == "CommandExecution":
+                command_completions.append({
+                    "index": index, "turn_id": payload.get("turn_id"),
+                    "command": _codex_completion_command(item.get("command")),
+                    "exit_code": item.get("exit_code"),
+                    "process_id": str(item.get("process_id")) if item.get("process_id") else None,
+                    "used": False,
+                })
+    # A command still running when its exec wrapper reports (Codex's yield limit) is left
+    # in the background: the wrapper output carries `"session_id": N` and the command's
+    # completion arrives later with `process_id` N. Map each such process to its wrapper.
+    yielded_by = {}
+    for index, ev in enumerate(rows):
+        payload = ev.get("payload") or {}
+        if (ev.get("type") == "response_item"
+                and payload.get("type") == "custom_tool_call_output"):
+            out = payload.get("output")
+            text = out if isinstance(out, str) else " ".join(
+                str(part.get("text") or "") for part in out or [] if isinstance(part, dict))
+            for process_id in _YIELDED_SESSION_RX.findall(text):
+                yielded_by.setdefault(process_id, []).append((index, payload.get("call_id")))
+    exec_shell_calls = {}     # wrapper row index -> its nested shell calls
+    wrapper_commands = {}     # wrapper call_id -> the shell commands it ran
+    for index, ev in enumerate(rows):
+        payload = ev.get("payload") or {}
+        if (ev.get("type") == "response_item" and payload.get("type") == "custom_tool_call"
+                and payload.get("name") == "exec"):
+            nested = _codex_exec_tools(str(payload.get("input") or ""))
+            exec_shell_calls[index] = [(name, inp) for name, inp in nested if name == "Bash"]
+            wrapper_commands[payload.get("call_id")] = {
+                inp.get("command") for _, inp in exec_shell_calls[index]}
+    exec_results = {}
+    for index, ev in enumerate(rows):
+        payload = ev.get("payload") or {}
+        if index not in exec_shell_calls:
+            continue
+        shell_calls = exec_shell_calls[index]
+        if not shell_calls:
+            continue
+        wrapper_id = payload.get("call_id")
+        output_index, output = next(
+            ((offset, (row.get("payload") or {}).get("output"))
+             for offset, row in enumerate(rows[index + 1:], start=index + 1)
+             if row.get("type") == "response_item"
+             and (row.get("payload") or {}).get("type") == "custom_tool_call_output"
+             and (row.get("payload") or {}).get("call_id") == wrapper_id), (None, None))
+        # A nested command normally completes before its wrapper reports, so in-span
+        # completions (between the wrapper and its own output row) can belong to it; a
+        # later one only when this wrapper left that process running (see
+        # _completion_belongs). Without the bound a call whose completion is missing
+        # (killed, timed out) would take the completion of the same command in a LATER
+        # wrapper of the turn.
+        pair_until = output_index if output_index is not None else len(rows)
+        matched_indices = []
+        unmatched_calls = 0
+        for name, inp in shell_calls:
+            command = inp.get("command")
+            # Greedy, in rollout order: the first unused completion of the same command
+            # that belongs to this wrapper. A completion without an integer exit code
+            # (killed, timed out, still running) carries no outcome, so it never pairs and
+            # the call stays unresolved rather than being read as a failure.
+            match = next((completion for completion in command_completions
+                          if not completion["used"]
+                          and _completion_belongs(completion, index, pair_until,
+                                                  exec_turns.get(index), wrapper_id,
+                                                  yielded_by, wrapper_commands)
+                          and completion["command"] == command
+                          and isinstance(completion["exit_code"], int)
+                          and not isinstance(completion["exit_code"], bool)), None)
+            if match is not None:
+                match["used"] = True
+                matched_indices.append((match["index"], match["exit_code"] != 0))
+            else:
+                unmatched_calls += 1
+        # The wrapper's first output line is "Script completed" / "Script failed", followed
+        # by timing and the script's output, so match the prefix rather than the whole text.
+        failed_wrapper = (isinstance(output, str) and output.startswith("Script failed") or
+                          isinstance(output, list) and any(
+                              isinstance(part, dict)
+                              and str(part.get("text") or "").startswith("Script failed")
+                              for part in output))
+        # Every nested call shares the wrapper's call_id, so the accumulator can hold only
+        # ONE outcome for all of them. Emit a single aggregated result: an error if any
+        # nested shell call failed (or the wrapper failed), success only when every nested
+        # shell call was paired and exited 0. A wrapper with an unpaired call and no failure
+        # stays unresolved -- the fail-closed behaviour from before this change.
+        # The main loop yields a row's results BEFORE processing that row, so the result is
+        # anchored strictly after the wrapper's own tool_use: at the last paired completion,
+        # else at the wrapper's output row. One of the two always exists when a result is
+        # emitted (a failed wrapper has an output row; a success needs a paired completion).
+        result_index = max((i for i, _ in matched_indices), default=output_index)
+        if failed_wrapper or any(is_error for _, is_error in matched_indices):
+            exec_results.setdefault(result_index, []).append((wrapper_id, True))
+        elif matched_indices and not unmatched_calls:
+            exec_results.setdefault(result_index, []).append((wrapper_id, False))
+
     for ev in rows:
         payload = ev.get("payload") or {}
         if (ev.get("type") == "response_item"
@@ -412,6 +612,8 @@ def _codex_events(fp):
     child_identity_invalid = False
     agent_path = None            # stable collaboration identity for reused child threads
     child_ts = None              # representative timestamp of THIS (child) session
+    originator = None            # from the FIRST session_meta: who launched this rollout
+    first_meta_id = None
     for ev in rows:                       # first pass: session id + working dir + subagent parent
         p = ev.get("payload") or {}
         # Remember a usable child timestamp so the synthetic fan-out Agent event can be
@@ -420,6 +622,9 @@ def _codex_events(fp):
         if _ets and child_ts is None:
             child_ts = _ets
         if ev.get("type") == "session_meta":
+            if first_meta_id is None:
+                originator = p.get("originator")
+                first_meta_id = p.get("id") or sid
             sid = p.get("id") or sid
             cwd = p.get("cwd") or cwd
             # thread_spawn means this session was launched as a delegate.
@@ -441,6 +646,17 @@ def _codex_events(fp):
                 cwd = cwd or (a.get("workdir") if isinstance(a, dict) else None)
             except Exception:
                 pass
+    # A codex_exec rollout linked to the Claude Bash call that launched it is that call's
+    # child. The pre-scan keys it and an orphan worker by its FIRST session_meta id (a
+    # forked rollout replays later metas), so both keep that id; every other rollout
+    # keeps the last-meta id it always had.
+    if originator == "codex_exec" and codex_exec_links is not None:
+        linked_parent = codex_exec_links.children.get(first_meta_id)
+        if linked_parent:
+            sid = first_meta_id
+            parent_tid = linked_parent[0]
+        elif first_meta_id in getattr(codex_exec_links, "orphans", ()):
+            sid = first_meta_id
     base = {"sessionId": sid, "cwd": cwd,
             "isSidechain": (
                 None if child_identity_invalid else bool(parent_tid or guardian_child))}
@@ -557,7 +773,7 @@ def _codex_events(fp):
         for f in _TOK_FIELDS:
             base_total[f] = cur_total[f]
 
-    for ev in rows:
+    for row_index, ev in enumerate(rows):
         # the active model lives in turn_context (e.g. "gpt-5.4"), not on the
         # response items -- track it as we stream so assistant turns carry it and
         # Codex usage shows up in the Model mix instead of reading as model-less
@@ -567,6 +783,11 @@ def _codex_events(fp):
                 _flush_model(model)   # close out the previous model's delta
                 model = new_model
             continue
+        for tool_use_id, is_error in exec_results.get(row_index, []):
+            yield {**base, "type": "user", "timestamp": ev.get("timestamp"),
+                   "message": {"role": "user", "content": [{
+                       "type": "tool_result", "tool_use_id": tool_use_id,
+                       "is_error": is_error}]}}
         # token_count arrives as event_msg, not response_item.
         if ev.get("type") == "event_msg":
             p_em = ev.get("payload") or {}

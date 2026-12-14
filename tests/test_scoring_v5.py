@@ -20,9 +20,8 @@ from gnomon.scoring.aggregate import blend_model_mix_components
 from gnomon.scoring.aggregate import _blend_aq
 from gnomon.scoring.versioning import IncompatibleScoreContract
 from gnomon.scoring.inputs import build_scoring_inputs
-from gnomon.scoring.gstack import (
-    _planning_skill_evidence, compute_scores, score_breakdown,
-)
+from gnomon.scoring.gstack import compute_scores, score_breakdown
+from gnomon.scoring.planning_evidence import _planning_skill_evidence
 from gnomon.scoring.aggregate import score_by_source
 from gnomon.sources.codex import _codex_events, _codex_tool
 from gnomon.sources import iter_events
@@ -396,7 +395,7 @@ class TestConditionalScoring(unittest.TestCase):
                     round(axis["weight"] * axis["normalized_score"], 1),
                 )
 
-    def test_aq_normalized_score_is_canonical_across_summation_algorithms(self):
+    def test_grounding_ratio_remains_descriptive_across_summation_algorithms(self):
         terms = [1 / 60, 1 / 3, 11 / 30]
         naive = 0.0
         for term in terms:
@@ -411,14 +410,15 @@ class TestConditionalScoring(unittest.TestCase):
         naive_stats["behavior"]["planning_ratio_explore_to_doing"] = naive
         compensated_stats["behavior"]["planning_ratio_explore_to_doing"] = compensated
 
-        naive_axis = self._aq_axis(naive_stats, "Craft", "Grounding")
-        compensated_axis = self._aq_axis(compensated_stats, "Craft", "Grounding")
-
+        naive_aq = compute_aq(naive_stats)
+        compensated_aq = compute_aq(compensated_stats)
         self.assertEqual(
-            naive_axis["normalized_score"],
-            compensated_axis["normalized_score"],
-        )
-        self.assertEqual(naive_axis["normalized_score"], 0.716666666666667)
+            naive_aq["descriptive"]["grounding"]["planning_ratio"], naive)
+        self.assertEqual(
+            compensated_aq["descriptive"]["grounding"]["planning_ratio"], compensated)
+        self.assertNotEqual(naive, compensated)
+        craft = next(p for p in naive_aq["pillars"] if p["name"] == "Craft")
+        self.assertNotIn("Grounding", {a["name"] for a in craft["axes"]})
 
     def test_ordered_terms_preserve_every_unaffected_aq_and_gstack_contribution(self):
         without_ordered_success = _v5_scoring_stats(planned=0, evidence=0)
@@ -544,13 +544,14 @@ class TestPlanningSkillSessions(unittest.TestCase):
         source = acc.to_source_stats("claude", None, None)
         month = source["_scoring_monthly_full"][0]["stats_full"]
         self.assertEqual(corpus["behavior"]["plan_sessions"], 3)
-        self.assertEqual(corpus["behavior"]["planning_skill_sessions"], 2)
-        self.assertEqual(source["behavior"]["planning_skill_sessions"], 2)
-        self.assertEqual(month["behavior"]["planning_skill_sessions"], 2)
+        self.assertEqual(corpus["behavior"]["planning_skill_sessions"], 0)
+        self.assertEqual(source["behavior"]["planning_skill_sessions"], 0)
+        self.assertEqual(month["behavior"]["planning_skill_sessions"], 0)
 
-    def test_plan_mode_counts_as_planning_practice_in_window_source_or_month(self):
-        """Claude Code plan mode (ExitPlanMode) and Cursor's create_plan (EnterPlanMode)
-        must reach the qualified numerator in every slice, not just the legacy union."""
+    def test_plan_mode_without_a_change_session_is_not_planning_practice(self):
+        """S10: plan mode (ExitPlanMode, Cursor's create_plan as EnterPlanMode) is still
+        observed as a plan session, but without an eligible code-change session it is not
+        planning practice in any slice (window, source or month)."""
         acc = Accumulator()
         acc.begin_file("claude", "plans.jsonl")
         # Mid-month timestamps on purpose: parse_ts localizes, so a 2026-01-01T0X:00Z
@@ -568,10 +569,10 @@ class TestPlanningSkillSessions(unittest.TestCase):
         source = acc.to_source_stats("claude", None, None)
         month = source["_scoring_monthly_full"][0]["stats_full"]
         self.assertEqual(corpus["behavior"]["plan_sessions"], 4)
-        # skill-plan + exit-plan-mode + enter-plan-mode; todo-only stays out.
-        self.assertEqual(corpus["behavior"]["planning_skill_sessions"], 3)
-        self.assertEqual(source["behavior"]["planning_skill_sessions"], 3)
-        self.assertEqual(month["behavior"]["planning_skill_sessions"], 3)
+        # Plan signals remain observable but no eligible code-change session exists.
+        self.assertEqual(corpus["behavior"]["planning_skill_sessions"], 0)
+        self.assertEqual(source["behavior"]["planning_skill_sessions"], 0)
+        self.assertEqual(month["behavior"]["planning_skill_sessions"], 0)
 
     def test_plan_mode_in_a_child_session_does_not_credit_the_numerator(self):
         """A subagent entering plan mode is the agent's own ceremony, not the human's.
@@ -593,7 +594,7 @@ class TestPlanningSkillSessions(unittest.TestCase):
             {"command": "cat /Users/me/.codex/skills/writing-plans/SKILL.md"},
         ), None, None)
         stats = acc.to_source_stats("codex", None, None)
-        self.assertEqual(stats["behavior"]["planning_skill_sessions"], 1)
+        self.assertEqual(stats["behavior"]["planning_skill_sessions"], 0)
 
 
 class TestDisciplinePlanningHabit(unittest.TestCase):
@@ -806,7 +807,7 @@ class TestPlanningPartialCoverageScoring(unittest.TestCase):
         labels = {s["label"] for s in score_breakdown(stats)["planning"]["subs"]}
         self.assertNotIn("Planning practice", labels)
 
-    def test_zero_tool_root_preserves_authoritative_planning_evidence(self):
+    def test_zero_tool_root_does_not_enter_change_session_planning_population(self):
         acc = Accumulator()
         acc.begin_file("claude", "zero-tool-root.jsonl")
         acc.observe({
@@ -824,46 +825,15 @@ class TestPlanningPartialCoverageScoring(unittest.TestCase):
             (behavior["planning_skill_sessions"],
              behavior["planning_skill_eligible_sessions"],
              behavior["planning_skill_unmeasured_sessions"]),
-            (1, 1, 0),
+            (0, 0, 0),
         )
 
-        scores = compute_scores(stats)
         breakdown = score_breakdown(stats)
-        sub = next(s for s in breakdown["planning"]["subs"]
-                   if s["label"] == "Planning practice")
-        self.assertEqual(sub["your_value"], 1.0)
-        self.assertEqual(sub["pct"], 1.0)
-        self.assertEqual(sub["scope_state"], "measured")
-        self.assertEqual({
-            key: sub[key] for key in (
-                "planning_skill_sessions",
-                "planning_skill_eligible_sessions",
-                "planning_skill_unmeasured_sessions",
-                "planning_skill_session_share",
-                "planning_skill_session_coverage",
-                "scope_state",
-            )
-        }, {
-            "planning_skill_sessions": 1,
-            "planning_skill_eligible_sessions": 1,
-            "planning_skill_unmeasured_sessions": 0,
-            "planning_skill_session_share": 1.0,
-            "planning_skill_session_coverage": 1.0,
-            "scope_state": "measured",
-        })
-        self.assertEqual(sub["base_weight"], 0.25)
-        self.assertEqual(sub["effective_weight"], 0.25)
-        self.assertEqual(scores["Planning"], breakdown["planning"]["value"])
-        self.assertEqual((scores["Execution"], scores["Engineering"]), (0.0, 0.0))
-
-        legacy = deepcopy(stats)
-        for field in self._fields(1, 1, 0):
-            if field != "planning_skill_sessions":
-                legacy["behavior"].pop(field)
-        self.assertEqual(
-            compute_scores(legacy),
-            {"Execution": 0.0, "Planning": 0.0, "Engineering": 0.0},
-        )
+        sub = next(item for item in breakdown["planning"]["subs"]
+                   if item["label"] == "Planning practice")
+        self.assertEqual(sub["your_value"], 0.0)
+        self.assertIsNone(sub.get("scope_state"))
+        self.assertEqual(compute_scores(stats)["Planning"], breakdown["planning"]["value"])
 
     def test_incomplete_or_inconsistent_new_payload_fails_closed(self):
         complete = self._fields(1, 4, 1)
@@ -1615,7 +1585,7 @@ class TestV5Contract(unittest.TestCase):
     def test_compute_aq_emits_exact_contract(self):
         stats = {"corpus": {"sources": {}}, "volume": {"total_sessions": 0},
                  "tools": {}, "stack": {}, "behavior": {}}
-        self.assertEqual(SCORE_CONTRACT_ID, "19:19:19")
+        self.assertEqual(SCORE_CONTRACT_ID, "21:21:21")
         self.assertEqual(compute_aq(stats)["score_contract_id"], SCORE_CONTRACT_ID)
 
     def test_blend_rejects_missing_or_mismatched_contract(self):

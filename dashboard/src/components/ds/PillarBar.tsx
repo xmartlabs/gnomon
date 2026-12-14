@@ -1,3 +1,7 @@
+/**
+ * The landing's pillar row: name in semibold with its weight beside it in
+ * grey, the score on the right, and a pill-shaped bar underneath.
+ */
 export function PillarBar({
   name,
   weight,
@@ -18,51 +22,30 @@ export function PillarBar({
   reference?: number | null;
 }) {
   const pct = Math.max(0, Math.min(100, (value / max) * 100));
-  const height = size === "sm" ? 6 : size === "lg" ? 10 : 8;
+  const height = size === "sm" ? 6 : 8;
+  const fontSize = size === "sm" ? "var(--size-body-sm)" : size === "lg" ? "var(--size-body-lg)" : "var(--size-body)";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: "var(--space-4)" }}>
-        <span style={{ font: size === "sm" ? "var(--type-body-sm)" : "var(--type-title-sm)" }}>{name}</span>
-        {weight && (
-          <span
-            style={{
-              fontFamily: "var(--font-figure)",
-              fontSize: "var(--size-label)",
-              letterSpacing: "var(--tracking-label)",
-              color: "var(--text-tertiary)",
-            }}
-          >
-            {weight}
-          </span>
-        )}
-        <span
-          style={{
-            marginLeft: "auto",
-            fontFamily: "var(--font-figure)",
-            fontSize: size === "sm" ? "var(--size-body)" : "var(--size-metric-sm)",
-            fontWeight: "var(--weight-medium)",
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
+      <div style={{ display: "flex", alignItems: "baseline", gap: "var(--space-3)", fontSize, lineHeight: 1.35 }}>
+        <span style={{ fontWeight: size === "sm" ? "var(--weight-regular)" : "var(--weight-semibold)" }}>{name}</span>
+        {weight && <span style={{ color: "var(--text-secondary)" }}>{weight}</span>}
+        <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums", fontWeight: "var(--weight-semibold)" }}>
           {value}
+          {max !== 100 && <span style={{ color: "var(--text-secondary)", fontWeight: "var(--weight-regular)" }}> / {max}</span>}
         </span>
-        {max !== 100 && (
-          <span style={{ fontFamily: "var(--font-figure)", fontSize: "var(--size-label)", color: "var(--text-tertiary)" }}>
-            /{max}
-          </span>
-        )}
       </div>
       <div
         role="img"
         aria-label={`${name}: ${value} of ${max}`}
-        style={{ height, background: "var(--chart-track)", position: "relative" }}
+        style={{ height, background: "var(--chart-track)", borderRadius: "var(--radius-full)", position: "relative" }}
       >
         <span
           style={{
             position: "absolute",
             inset: "0 auto 0 0",
             width: `${pct}%`,
+            borderRadius: "var(--radius-full)",
             background: tone === "muted" ? "var(--chart-3)" : "var(--chart-1)",
           }}
         />
@@ -71,8 +54,8 @@ export function PillarBar({
             aria-hidden="true"
             style={{
               position: "absolute",
-              top: -2,
-              bottom: -2,
+              top: -3,
+              bottom: -3,
               left: `${Math.max(0, Math.min(100, (reference / max) * 100))}%`,
               width: "var(--rule-width-strong)",
               background: "var(--rule-strong)",

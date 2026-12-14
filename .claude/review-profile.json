@@ -1,0 +1,7 @@
+{
+  "riskPaths": [
+    {"focus": "scoring contract", "pattern": "^gnomon/scoring/"},
+    {"focus": "upload", "pattern": "^gnomon/upload/"},
+    {"focus": "CI and release", "pattern": "^\\.github/workflows/"}
+  ]
+}

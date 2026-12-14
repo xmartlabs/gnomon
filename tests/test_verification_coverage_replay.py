@@ -49,6 +49,7 @@ def _v17_window_block(*, eligible, review_uses, test_covered=_MISSING):
         "planning_skill_session_share": None,
         "planning_skill_session_coverage": None,
         "eligible_change_sessions": eligible,
+        "review_covered_change_sessions": min(review_uses, eligible),
         "planned_eligible_sessions": 0,
         "evidence_eligible_sessions": 0,
         "ordered_facts_state": "measured",
@@ -150,29 +151,18 @@ class EvidenceFloorF8Tests(unittest.TestCase):
     still below the floor, so both terms must drop (None -> renormalized)
     rather than publish a ratio computed from 4 or fewer sessions."""
 
-    def test_verification_coverage_dropped_below_floor_scores_review_only(self):
+    def test_verification_coverage_below_floor_is_unavailable(self):
+        # S8: below MIN_ELIGIBLE_SESSIONS both coverage terms, and so the axis, drop.
         below = _v17_window_block(eligible=MIN_ELIGIBLE_SESSIONS - 1,
                                   review_uses=6, test_covered=MIN_ELIGIBLE_SESSIONS - 1)
         stats = stats_from_scoring_block(below)
 
         agentic = compute_aq(stats)
-        verification = _verification_axis(agentic)
-
-        # Coverage dropped by the floor -> only the review-skill rate term is live,
-        # same shape as the absent-field case above (saturates at 1.0 for 6 uses/500
-        # tool calls, well above REVIEW_SKILLS_PER_CALL_TARGET).
-        self.assertEqual(verification["normalized_score"], 1.0)
-        self.assertIn("partial_terms", verification)
-        self.assertEqual(verification["partial_terms"]["scored"], 1)
-        self.assertIsNone(verification["signals"]["test_coverage"])
-        # The raw diagnostic still discloses the real (measured, not absent) counts.
-        self.assertEqual(
-            verification["signals"]["test_covered_change_sessions"],
-            MIN_ELIGIBLE_SESSIONS - 1)
-        self.assertEqual(verification["signals"]["eligible_change_sessions"],
-                         MIN_ELIGIBLE_SESSIONS - 1)
+        craft = next(p for p in agentic["pillars"] if p["name"] == "Craft")
+        self.assertIn("Verification", craft.get("not_applicable", []))
 
     def test_verification_coverage_scored_at_floor(self):
+        # S8: at the floor, both review and test coverage score as measured shares.
         at = _v17_window_block(eligible=MIN_ELIGIBLE_SESSIONS,
                                review_uses=6, test_covered=MIN_ELIGIBLE_SESSIONS)
         stats = stats_from_scoring_block(at)

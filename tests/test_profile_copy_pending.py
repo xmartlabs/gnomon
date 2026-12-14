@@ -77,12 +77,12 @@ class TestProfileCopyPending(unittest.TestCase):
 
     def test_mcp_leading_reading_uses_neutral_copy(self):
         page = render_readings(_reading_context(8, 10))
-        self.assertIn("Ratio <b>0.8:1</b> — MCP carries more of your tool traffic this month.", page)
+        self.assertIn("Ratio <b>0.8:1</b>. MCP carries more of your tool traffic this month.", page)
         self.assertNotIn("CLI-first", page)
 
     def test_cli_leading_reading_keeps_cli_first_copy(self):
         page = render_readings(_reading_context(10, 8))
-        self.assertIn("CLI-first", page)
+        self.assertIn("CLI-first. CLI is token-cheap and scriptable.", page)
 
     def test_structured_advice_contract_is_unchanged_by_profile_rendering(self):
         stats = {

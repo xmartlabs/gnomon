@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from gnomon.config import BASE, OUT_DIR, LOW_VOLUME_FILE, parse_ts, line_count, strip_injections, pctile, _open_in_browser
 from gnomon.sources import iter_events
+from gnomon.sources.codex_exec_links import build_codex_exec_link_index
 from gnomon.sources.discovery import (
     ALL_SOURCES, _DIR_FLAGS,
     discover_sources, parse_window, _resolve_source_dir,
@@ -21,6 +22,7 @@ from gnomon.sources.antigravity import antigravity_summary, export_antigravity_i
 from gnomon.analysis.churn import git_churn
 from gnomon.analysis.quotes import _safe_quote, _cryptic_score, _crashout_score, _RAGE_RE, _FILLER
 from gnomon.scoring.gstack import compute_scores
+from gnomon.analysis.metrics import _review_skill_uses
 from gnomon.scoring.aq import (
     COMPOUNDING_WRITES_PER_CALL_TARGET, REVIEW_SKILLS_PER_CALL_TARGET,
     SKILLS_TOTAL_PER_CALL_TARGET, compute_aq,
@@ -33,6 +35,7 @@ from gnomon.cli import period as _period
 from gnomon.cli.period import resolve_period
 from gnomon.coverage import month_index as _coverage_month_index, coverage_for as _coverage_for
 from gnomon.output.summary import build_summary
+from gnomon.scoring.design import build_design_block
 from gnomon.output.report import write_report
 from gnomon.output.narrative import write_narrative_input
 from gnomon.output.profile_html import write_profile_html
@@ -104,6 +107,23 @@ _TOOLS_DIAG = [
 MONTHLY_SELF_HEAL_MONTHS = 6
 LOW_VOLUME_SESSION_THRESHOLD = 10
 
+# Test mode: GNOMON_WINDOW_ONLY=1 scores the requested window and nothing else. It skips the
+# six trend months and the six-month self-heal window, which together are most of a run's
+# parse time, and leaves the scored window untouched. It writes no summary.json, because the
+# monthly block in it would hold one month where an upload must restate six, and every upload
+# path refuses to run. For tests and local measurement only.
+WINDOW_ONLY_ENV = "GNOMON_WINDOW_ONLY"
+
+
+def window_only():
+    return os.environ.get(WINDOW_ONLY_ENV) == "1"
+
+
+def refuse_upload_in_window_only():
+    if window_only():
+        raise SystemExit(f"{WINDOW_ONLY_ENV}=1 is a test mode that skips the trend and "
+                         "self-heal months, so it cannot upload. Unset it, or run with --local.")
+
 
 def _self_heal_since(since_dt, months=None):
     """Start of the trailing self-heal window, or None when no second accumulator is needed.
@@ -124,7 +144,7 @@ def _self_heal_since(since_dt, months=None):
     attribute -- the obvious way to test or tune the reach -- would silently do nothing.
     """
     if months is None:
-        months = MONTHLY_SELF_HEAL_MONTHS
+        months = 1 if window_only() else MONTHLY_SELF_HEAL_MONTHS
     if since_dt is None or months <= 1:
         return None
     total = since_dt.year * 12 + (since_dt.month - 1) - (months - 1)
@@ -150,7 +170,20 @@ def _has_genuine_codex_prompt(events):
     )
 
 
-def _source_session_ids(sources, since_dt, until_dt, cursor_twins):
+def _scan_since_with_trends(since_dt, trend_windows):
+    """The file-scan horizon, widened to reach the trend months.
+
+    An unbounded scan (None) already reads every file and stays unbounded. Shared by the
+    link index and `_accumulate` so both read the same file set.
+    """
+    scan_since = _file_scan_since(since_dt)
+    if trend_windows and scan_since is not None:
+        scan_since = min(scan_since,
+                         min(window_since for _, window_since, _ in trend_windows))
+    return scan_since
+
+
+def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_links=None):
     """Count unique admitted session IDs per source from the canonical event stream.
 
     This is deliberately a lightweight preflight: it uses the same event adapter,
@@ -160,6 +193,8 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins):
     """
     ids_by_source = defaultdict(set)
     scan_since = _file_scan_since(since_dt)
+    if codex_exec_links is None:
+        codex_exec_links = build_codex_exec_link_index(sources, scan_since)
     for cur_src, fp, fmt in sources:
         if scan_since is not None:
             try:
@@ -168,13 +203,18 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins):
             except OSError:
                 pass
         try:
-            events = list(iter_events(fp, fmt, cursor_twins=cursor_twins))
+            events = list(iter_events(fp, fmt, cursor_twins=cursor_twins,
+                                      codex_exec_links=codex_exec_links))
         except Exception:
             continue
         if fmt == "codex" and not _has_genuine_codex_prompt(events):
             continue
         for ev in events:
-            if ev.get("__bad__"):
+            # Linked codex exec workers fold into their parent and orphan workers are
+            # not the developer's sessions; native subagent sessions stay counted,
+            # exactly as the scoring accumulator counts them.
+            if (ev.get("__bad__") or ev.get("sessionId") in codex_exec_links.children
+                    or ev.get("sessionId") in codex_exec_links.orphans):
                 continue
             admitted, _dt = event_in_window(ev, since_dt, until_dt)
             if admitted and ev.get("sessionId"):
@@ -182,14 +222,16 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins):
     return dict(ids_by_source)
 
 
-def _admit_sources(sources, since_dt, until_dt, cursor_twins, include_low_volume=False):
+def _admit_sources(sources, since_dt, until_dt, cursor_twins, include_low_volume=False,
+                   codex_exec_links=None):
     """Split sources into (admitted entries, low-volume drops).
 
     The drops map each source that HAD in-window sessions but fell below the threshold
     to its session count, so callers can tell "filtered out" apart from "nothing there".
     Sources with no in-window activity at all are dropped without being reported.
     """
-    ids_by_source = _source_session_ids(sources, since_dt, until_dt, cursor_twins)
+    ids_by_source = _source_session_ids(sources, since_dt, until_dt, cursor_twins,
+                                        codex_exec_links)
     if include_low_volume:
         eligible = set(ids_by_source)
     else:
@@ -203,10 +245,11 @@ def _admit_sources(sources, since_dt, until_dt, cursor_twins, include_low_volume
 
 
 def _filter_low_volume_sources(sources, since_dt, until_dt, cursor_twins,
-                               include_low_volume=False):
+                               include_low_volume=False, codex_exec_links=None):
     """Drop sources without in-window activity or below the session threshold."""
     return _admit_sources(sources, since_dt, until_dt, cursor_twins,
-                          include_low_volume=include_low_volume)[0]
+                          include_low_volume=include_low_volume,
+                          codex_exec_links=codex_exec_links)[0]
 
 
 def _claude_history_preflight(argv, default_window=None):
@@ -282,6 +325,12 @@ def tools_diagnostic(stats):
     for p in (stats.get("agentic", {}) or {}).get("pillars", []):
         for a in p.get("axes", []):
             sig.update(a.get("signals", {}) or {})
+    if "review_skills" not in sig:
+        # Review volume is a diagnostic even when Verification is not scored (no eligible
+        # change session); count it from the same skills list AQ reads.
+        _st = stats.get("stack", {}) or {}
+        sig["review_skills"] = _review_skill_uses(
+            _st.get("skills_all") or _st.get("top_skills", []))
     rates, counts = {}, {}
     lines = [f"{'metric':<20}{'count':>8}{'/call':>10}{'target':>10}{'%':>6}"]
     for label, key, target, is_rate in _TOOLS_DIAG:
@@ -333,7 +382,7 @@ def main(argv=None, output_dir=None):
         trend_end_month = (period.until - timedelta(microseconds=1)).strftime("%Y-%m")
     else:
         trend_end_month = _period.now_local().strftime("%Y-%m")
-    trend_keys = trend_months(trend_end_month)
+    trend_keys = [] if window_only() else trend_months(trend_end_month)
     if period.kind == "current_month":
         trend_keys = [month for month in trend_keys if month != trend_end_month]
     trend_windows = [(month, *month_bounds(month)) for month in trend_keys]
@@ -415,9 +464,11 @@ def main(argv=None, output_dir=None):
 
     # Source admission is decided before the final corpus accumulator is built so every
     # published aggregate, AQ signal, per-source slice, and payload share one source set.
+    codex_exec_links = build_codex_exec_link_index(
+        sources, _scan_since_with_trends(since_dt, trend_windows))
     sources, low_volume_dropped = _admit_sources(
         sources, since_dt, until_dt, cursor_twins,
-        include_low_volume=include_low_volume)
+        include_low_volume=include_low_volume, codex_exec_links=codex_exec_links)
     low_volume_dropped = dict(sorted({**low_volume_dropped, **antigravity_dropped}.items()))
     if low_volume_dropped:
         detail = ", ".join(f"{src} ({n} session{'' if n == 1 else 's'})"
@@ -437,7 +488,8 @@ def main(argv=None, output_dir=None):
     _t0_acc = time.monotonic()
     stats, narrative = _accumulate(
         sources, since_dt, until_dt, cursor_twins, admitted_antigravity,
-        total_file_count=len(sources), verbose=True, trend_windows=trend_windows)
+        total_file_count=len(sources), verbose=True, trend_windows=trend_windows,
+        codex_exec_links=codex_exec_links)
     _t_accumulate_corpus = time.monotonic() - _t0_acc
     opening_prompts = narrative["opening_prompts"]
     longest_prompts = narrative["longest_prompts"]
@@ -554,7 +606,7 @@ def main(argv=None, output_dir=None):
     # No bucket_scoring_inputs block ships any more: nothing computes a recency blend, so
     # there is no bucket to persist for a later replay. Named in `omitted` rather than
     # silently absent, so a reader branching on `omitted` alone (as
-    # docs/metrics-by-source.md documents) can tell "this runtime no longer blends" apart
+    # docs/metrics/scoring-reference.md documents) can tell "this runtime no longer blends" apart
     # from "budget-trimmed" or "older client that never had the capability".
     _payload_omitted.append({"feature": "bucket_scoring_inputs",
                              "reason": "recency_blend_removed"})
@@ -618,9 +670,15 @@ def main(argv=None, output_dir=None):
     with open(os.path.join(_out_dir, "stats.json"), "w", encoding="utf-8") as f:
         json.dump(stats_for_disk, f, indent=2, default=str)
 
-    if "--summary" in argv:
+    if "--summary" in argv and window_only():
+        print(f"  skipped summary.json ({WINDOW_ONLY_ENV}=1: test mode, nothing to upload)")
+    elif "--summary" in argv:
         _t0_summ = time.monotonic()
         summary = build_summary(stats)
+        # Design AQ: re-reads only the window's Claude Code transcripts (see
+        # gnomon/scoring/design.py); numbers only, like the rest of the summary.
+        summary["design"] = build_design_block(
+            [fp for src, fp, _fmt in sources if src == "claude"], since_dt, until_dt)
         stats["timing"]["build_summary_s"] = round(time.monotonic() - _t0_summ, 3)
         summary["timing"] = stats["timing"]
         with open(os.path.join(_out_dir, "summary.json"), "w", encoding="utf-8") as f:
@@ -663,8 +721,10 @@ def main(argv=None, output_dir=None):
     if "--no-open" not in argv:
         _open_in_browser(os.path.join(_out_dir, "profile.html"))
     print(f"  archetype: {archetype}  scores: {scores}")
-    print(f"  sources: " + ", ".join(f"{s}({source_files[s]}f/{len(source_sessions[s])}s)"
-                                      for s in sorted(source_files)))
+    _published_source_sessions = stats.get("corpus", {}).get("sources", {})
+    print(f"  sources: " + ", ".join(
+        f"{s}({source_files[s]}f/{(_published_source_sessions.get(s) or {}).get('sessions', 0)}s)"
+        for s in sorted(source_files)))
     print(f"  sessions={total_sessions}  prompts={prompts_count}  tool_calls={tool_use_total}")
     print(f"  git churn={gc['churn']:,} lines (gold std, {gc['repos_with_commits']}/{gc['repos_seen']} repos)  "
           f"vs tool-only={total_churn:,}  git velocity={git_velocity:.0f} ln/hr")
@@ -675,7 +735,7 @@ def main(argv=None, output_dir=None):
     print(f"  autonomy={autonomy_score}/100  planning_ratio={planning_ratio:.2f}")
     if "--tools" in argv:
         _tlines, _trec = tools_diagnostic(stats)
-        print("\n  tool usage (per session — self-check + rate calibration):")
+        print("\n  tool usage (per session, for self-check and rate calibration):")
         for _l in _tlines:
             print("    " + _l)
         print("  json: " + json.dumps(_trec))
@@ -703,7 +763,8 @@ def _score_trend_month(m_stats):
 
 
 def _accumulate(sources, since_dt, until_dt, cursor_twins, antigravity,
-                total_file_count=None, verbose=True, trend_windows=None):
+                total_file_count=None, verbose=True, trend_windows=None,
+                codex_exec_links=None):
     """Accumulate every per-event signal over `sources` and return (stats, narrative).
 
     Feeds each event to the corpus Accumulator AND to its source's Accumulator, so
@@ -719,9 +780,16 @@ def _accumulate(sources, since_dt, until_dt, cursor_twins, antigravity,
     if total_file_count is None:
         total_file_count = len(sources)
 
-    corpus = Accumulator()
+    file_scan_since = _scan_since_with_trends(since_dt, trend_windows)
+    # Codex exec links are decided once, over the same file set the main loop reads, so
+    # every partition below sees the same parent/child decision.
+    if codex_exec_links is None:
+        codex_exec_links = build_codex_exec_link_index(sources, file_scan_since)
+
+    corpus = Accumulator(codex_exec_links=codex_exec_links)
     _srcs_present = sorted({s for s, _, _ in sources})
-    src_accums = {s: Accumulator() for s in _srcs_present}
+    src_accums = {s: Accumulator(codex_exec_links=codex_exec_links, partition_source=s)
+                  for s in _srcs_present}
 
     # ---- self-heal accumulator (corpus-only, trailing multi-month) --------------
     # Same events, wider window, shaped ONLY into the per-calendar-month evidence block
@@ -729,18 +797,14 @@ def _accumulate(sources, since_dt, until_dt, cursor_twins, antigravity,
     # is nearly free -- the event stream is already materialized below and `observe` is
     # reentrant, taking its window as a parameter and never writing to the event -- so this
     # is one more target alongside the 2 + 2·N_sources that already run. The real cost is
-    # the widened `file_scan_since` just below. None when the scoring window is already
+    # the widened `file_scan_since` above. None when the scoring window is already
     # open-ended, in which case the corpus accumulator IS the self-heal corpus.
     self_heal_since = _self_heal_since(since_dt)
-    self_heal_corpus = Accumulator() if self_heal_since is not None else None
+    self_heal_corpus = (Accumulator(codex_exec_links=codex_exec_links)
+                        if self_heal_since is not None else None)
 
-    file_scan_since = _file_scan_since(since_dt)
-    # Widen a bounded scan to reach the trend months; an unbounded scan (None) already
-    # reads every file and must stay unbounded.
-    if trend_windows and file_scan_since is not None:
-        trend_scan_since = min(window_since for _, window_since, _ in trend_windows)
-        file_scan_since = min(file_scan_since, trend_scan_since)
-    trend_accums = {month: Accumulator() for month, _, _ in (trend_windows or [])}
+    trend_accums = {month: Accumulator(codex_exec_links=codex_exec_links)
+                    for month, _, _ in (trend_windows or [])}
 
     # ---- narrative quote candidates (corpus-only, never serialized) ----------
     phrase_counts = Counter()      # normalized short prompt -> times seen
@@ -775,7 +839,8 @@ def _accumulate(sources, since_dt, until_dt, cursor_twins, antigravity,
         # iter_events() yields Claude-shaped event dicts for every source format,
         # so the per-event logic (Accumulator.observe) is identical across sources.
         with contextlib.nullcontext(
-                iter_events(fp, fmt, cursor_twins=cursor_twins)) as _evs:
+                iter_events(fp, fmt, cursor_twins=cursor_twins,
+                            codex_exec_links=codex_exec_links)) as _evs:
             _ev_list = list(_evs)
             # Codex emits ~37k empty "seed" sessions (only injected wrappers + a 2+2 probe).
             # If a codex file has no genuine human prompt after filtering, skip it entirely so
@@ -791,6 +856,14 @@ def _accumulate(sources, since_dt, until_dt, cursor_twins, antigravity,
             for ev in _ev_list:
                 info = corpus.observe(ev, since_dt, until_dt)
                 sa.observe(ev, since_dt, until_dt)
+                if (cur_src == "codex" and ev.get("type") == "routing_link"
+                        and "claude" in src_accums and codex_exec_links is not None
+                        and (ev.get("routing") or {}).get("child_session")
+                        in codex_exec_links.children):
+                    # The linked worker's parent spawn is in the Claude partition.
+                    _admitted, _link_dt = event_in_window(ev, since_dt, until_dt)
+                    if _admitted:
+                        src_accums["claude"].record_routing_link(ev, _link_dt)
                 if self_heal_corpus is not None:
                     self_heal_corpus.observe(ev, self_heal_since, until_dt)
                 for month, window_since, window_until in trend_windows or []:
@@ -842,6 +915,12 @@ def _accumulate(sources, since_dt, until_dt, cursor_twins, antigravity,
 
     # ---- whole-corpus stats (also stashes corpus gc window + null-honesty flag) --
     stats = corpus.to_corpus_stats(since_dt, until_dt, antigravity)
+
+    # Linked codex exec workers belong to their Claude parent, but their events were
+    # observed by the Codex partition; hand that work to the Claude partition before
+    # any source slice is shaped (see Accumulator.adopt_linked_worker_facts).
+    if "claude" in src_accums and "codex" in src_accums and codex_exec_links is not None:
+        src_accums["claude"].adopt_linked_worker_facts(src_accums["codex"])
 
     # ---- per-source stats (single-pass scoring inputs) -------------------------
     # When there's only a single source, main() uses the full corpus stats directly,

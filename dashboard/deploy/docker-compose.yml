@@ -37,7 +37,10 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        # /api/health opens the database. A pinned image older than that
+        # route answers 404, so it falls back to the board it served without a
+        # sign-in; a current image redirects / to /login, which is not ok here.
+        - "fetch('http://127.0.0.1:3000/api/health').then(r => r.status === 404 ? fetch('http://127.0.0.1:3000/', { redirect: 'manual' }) : r).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
       interval: 30s
       timeout: 5s
       retries: 3

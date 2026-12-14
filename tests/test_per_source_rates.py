@@ -82,6 +82,7 @@ def _block(*, source, sessions, tool_calls, test_runs=0, review_uses=0,
             delegating_sessions=1, parallel_session_share=0.0,
             shell_test_runs=test_runs, plan_sessions=0,
             eligible_change_sessions=eligible,
+            review_covered_change_sessions=min(review_uses, eligible),
             test_covered_change_sessions=test_covered,
             planned_eligible_sessions=planned,
             evidence_eligible_sessions=0,
@@ -142,6 +143,7 @@ def _corpus(blocks, per_source=True):
             shell_test_runs=s("behavior", "shell_test_runs"),
             eligible_change_sessions=s("behavior", "eligible_change_sessions"),
             test_covered_change_sessions=s("behavior", "test_covered_change_sessions"),
+            review_covered_change_sessions=s("behavior", "review_covered_change_sessions"),
             planned_eligible_sessions=s("behavior", "planned_eligible_sessions"),
             ordered_facts_state="measured" if _ordered_measured else "unmeasured"),
         "stack": {
@@ -205,10 +207,9 @@ class TestRatesAreScoredPerToolCall(unittest.TestCase):
     per-tool-call target; Verification's test half is per-session coverage."""
 
     def test_verification_terms_score_coverage_and_review(self):
-        # v18 — .5 * per-session coverage (6 covered / 8 eligible) + .5 * review-skill rate.
+        # S8: both halves are session coverage; 6/8 review and test coverage average to 0.75.
         coverage = 6 / 8
-        expected = (0.5 * _sat(coverage, 1.0)
-                    + 0.5 * _sat(6 / CALLS, REVIEW_SKILLS_PER_CALL_TARGET))
+        expected = 0.5 * coverage + 0.5 * coverage
         self.assertAlmostEqual(_norm(_corpus([LONG, TINY]), "Craft", "Verification"),
                                expected, places=9)
 
@@ -257,6 +258,7 @@ class TestVerificationCoverage(unittest.TestCase):
     change-session population; otherwise N/A so the axis renormalizes onto review skills."""
 
     def test_coverage_is_covered_over_eligible_and_composes_with_review(self):
+        # S8: assert both test and review session coverage in the composed score.
         corpus = _corpus([_block(source="claude", sessions=10, tool_calls=900,
                                  review_uses=6, eligible=8, test_covered=6,
                                  ordered_measured=True)])
@@ -264,7 +266,8 @@ class TestVerificationCoverage(unittest.TestCase):
         self.assertEqual(sig["test_covered_change_sessions"], 6)
         self.assertEqual(sig["eligible_change_sessions"], 8)
         self.assertAlmostEqual(sig["test_coverage"], 6 / 8, places=9)
-        expected = 0.5 * (6 / 8) + 0.5 * _sat(6 / 900, REVIEW_SKILLS_PER_CALL_TARGET)
+        # S8: review_covered_change_sessions is 6; each measured share is 6/8.
+        expected = 0.5 * (6 / 8) + 0.5 * (6 / 8)
         self.assertAlmostEqual(_norm(corpus, "Craft", "Verification"), expected, places=9)
 
     def test_some_sessions_covered_some_not(self):
@@ -278,26 +281,23 @@ class TestVerificationCoverage(unittest.TestCase):
                                0.5 * (3 / 9) + 0.5 * 0.0, places=9)
 
     def test_coverage_is_na_when_ordered_facts_unmeasured(self):
-        # ordered_facts_state != "measured" -> coverage term drops (None); Verification
-        # renormalizes onto the review-skill rate, and the ratio is not published.
+        # S8: without ordered facts neither session-coverage half is measurable.
         corpus = _corpus([_block(source="claude", sessions=10, tool_calls=900,
                                  review_uses=6, eligible=8, test_covered=6,
                                  ordered_measured=False)])
-        sig = _signals(corpus, "Craft", "Verification")
-        self.assertIsNone(sig["test_coverage"])
-        self.assertAlmostEqual(_norm(corpus, "Craft", "Verification"),
-                               _sat(6 / 900, REVIEW_SKILLS_PER_CALL_TARGET), places=9)
+        craft = next(p for p in compute_aq(corpus)["pillars"] if p["name"] == "Craft")
+        self.assertIn("Verification", craft.get("not_applicable", []))
 
     def test_coverage_is_na_when_no_eligible_change_sessions(self):
+        # S8: below the eligibility floor, neither coverage term is scoreable.
         # Measured ordered facts but zero eligible change-sessions -> nothing to cover,
         # so the term is N/A rather than a fabricated 0.
         corpus = _corpus([_block(source="claude", sessions=10, tool_calls=900,
                                  review_uses=6, eligible=0, test_covered=0,
                                  ordered_measured=True)])
-        sig = _signals(corpus, "Craft", "Verification")
-        self.assertIsNone(sig["test_coverage"])
-        self.assertAlmostEqual(_norm(corpus, "Craft", "Verification"),
-                               _sat(6 / 900, REVIEW_SKILLS_PER_CALL_TARGET), places=9)
+        # S8: fewer than MIN_ELIGIBLE_SESSIONS means both coverage ratios are N/A.
+        craft = next(p for p in compute_aq(corpus)["pillars"] if p["name"] == "Craft")
+        self.assertIn("Verification", craft.get("not_applicable", []))
 
 
 class TestSegmentationIndifference(unittest.TestCase):
@@ -354,11 +354,12 @@ class TestNoCrossSourceInversion(unittest.TestCase):
 
 class TestFailClosedAndObservability(unittest.TestCase):
     def test_corpus_with_no_tool_activity_scores_zero_not_a_phantom_maximum(self):
-        """No tool calls means no rate to read and no ordered facts to cover. The review
-        half is a measured 0.0 and coverage is N/A, so Verification is a fail-closed 0.0."""
+        # S8: no eligible-change denominator means Verification is N/A.
+        """S8: no eligible change sessions means neither verification coverage is measurable."""
         idle = _block(source="claude", sessions=40, tool_calls=0, test_runs=7,
                       review_uses=7)
-        self.assertEqual(_norm(_corpus([idle]), "Craft", "Verification"), 0.0)
+        craft = next(p for p in compute_aq(_corpus([idle]))["pillars"] if p["name"] == "Craft")
+        self.assertIn("Verification", craft.get("not_applicable", []))
 
     def test_every_rate_axis_publishes_the_denominator_it_used(self):
         """A score that moved must be attributable to numerator or denominator. Only
@@ -458,26 +459,27 @@ class TestRateEvidenceFloorDropsNoiseInsteadOfSaturating(unittest.TestCase):
         craft = next(p for p in compute_aq(thin)["pillars"] if p["name"] == "Craft")
         self.assertIn("Verification", craft.get("not_applicable", []))
 
-    def test_a_corpus_above_the_floor_scores_exactly_as_before(self):
-        """The floor must not touch a corpus that carries real evidence: a denominator above
-        the review floor and measured coverage, and both halves score normally."""
+    def test_a_corpus_with_evidence_scores_both_coverage_halves(self):
+        """S8: a corpus with measured coverage over enough eligible sessions scores test and
+        review coverage equally; tool volume only feeds the per-call review diagnostic."""
         thick = _corpus([_block(source="claude", sessions=12, tool_calls=900,
                                 review_uses=4, eligible=10, test_covered=6,
                                 ordered_measured=True)])
         sig = _signals(thick, "Craft", "Verification")
         self.assertIsNotNone(sig["review_skills_per_call"])
         self.assertAlmostEqual(sig["test_coverage"], 6 / 10, places=9)
-        expected = (.5 * _sat(6 / 10, 1.0)
-                    + .5 * _sat(4 / 900, REVIEW_SKILLS_PER_CALL_TARGET))
+        # S8: test coverage is 6/10 and four review-covered sessions are 4/10.
+        expected = .5 * (6 / 10) + .5 * (4 / 10)
         self.assertAlmostEqual(_norm(thick, "Craft", "Verification"), expected, places=9)
 
-    def test_a_measured_zero_denominator_keeps_its_existing_fail_closed_zero(self):
-        """The floor only applies where a rate is computable at all. Zero tool calls stays
-        the deliberate 0.0 of TestFailClosedAndObservability above (no numerator can
-        saturate a term that is never divided), so that decision is not silently reversed."""
+    def test_a_zero_tool_corpus_has_no_verification_to_score(self):
+        """S8: Verification is per-change-session coverage, so a corpus with no tool calls
+        has no eligible change session and the axis is not applicable rather than a phantom
+        score from review volume."""
         idle = _corpus([_block(source="claude", sessions=40, tool_calls=0, test_runs=7,
                                review_uses=7)])
-        self.assertEqual(_norm(idle, "Craft", "Verification"), 0.0)
+        craft = next(p for p in compute_aq(idle)["pillars"] if p["name"] == "Craft")
+        self.assertIn("Verification", craft.get("not_applicable", []))
 
 
 class TestRateEvidenceFloorIsCalibratedFromThePopulation(unittest.TestCase):

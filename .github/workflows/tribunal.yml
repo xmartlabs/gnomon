@@ -1,0 +1,36 @@
+name: Tribunal review
+
+# Runs the tribunal adversarial review (xmartlabs/agent-skills' tribunal action) on a PR when the
+# `review:tribunal` label is added, and posts it as a comment review from github-actions[bot].
+# Never a required check. Add the label again to retry or to review a newer head.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    # Fork PRs never get these secrets. Bot PRs (Dependabot, Renovate) are skipped: the review's
+    # model calls run Bash with the job token and read the PR's third-party text.
+    if: >-
+      github.event.label.name == 'review:tribunal' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    # A review is a few minutes on small PRs and can pass an hour on large ones.
+    timeout-minutes: 120
+    # The newest request wins: a run on an older head would be held at post time anyway.
+    concurrency:
+      group: tribunal-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write # post the review and the fallback comment, remove the label
+    steps:
+      # Pinned: this action receives the Claude token. Update steps in CONTRIBUTING.md.
+      - uses: xmartlabs/agent-skills/actions/tribunal@29557ab3b84f6c0ae630f8fae390ccb2a49441bb # tribunal-action-v1.6.0
+        with:
+          claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          label: review:tribunal

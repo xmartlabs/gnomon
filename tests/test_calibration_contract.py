@@ -207,8 +207,51 @@ class TestV19CalibrationGovernanceContract(unittest.TestCase):
     def test_nineteen_is_not_a_zero_calibration_delta_contract(self):
         self.assertNotIn(self.CONTRACT_ID, ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
 
-    def test_nineteen_is_the_current_contract(self):
+
+class TestV20CalibrationGovernanceContract(unittest.TestCase):
+    CONTRACT_ID = "20:20:20"
+    EXPECTED_FINGERPRINT = "8359e20e5f0fce17"
+
+    def test_twenty_is_registered(self):
+        self.assertIn(self.CONTRACT_ID, CALIBRATION_FINGERPRINTS)
+
+    def test_twenty_fingerprint_is_pinned(self):
+        self.assertEqual(
+            CALIBRATION_FINGERPRINTS[self.CONTRACT_ID], self.EXPECTED_FINGERPRINT)
+
+    def test_twenty_digest_is_registered(self):
+        fingerprint = CALIBRATION_FINGERPRINTS[self.CONTRACT_ID]
+        self.assertEqual(fingerprint, CALIBRATION_FINGERPRINTS["19:19:19"])
+
+    def test_twenty_is_a_zero_calibration_delta_contract(self):
+        self.assertIn(self.CONTRACT_ID, ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
+
+    def test_twenty_is_no_longer_the_current_contract(self):
+        self.assertNotEqual(SCORE_CONTRACT_ID, self.CONTRACT_ID)
+
+
+class TestV21CalibrationGovernanceContract(unittest.TestCase):
+    CONTRACT_ID = "21:21:21"
+    EXPECTED_FINGERPRINT = "e3d11b03a38349bf"
+
+    def test_twenty_one_is_registered_with_computed_digest(self):
+        self.assertEqual(calibration_fingerprint(), self.EXPECTED_FINGERPRINT)
+        self.assertEqual(CALIBRATION_FINGERPRINTS[self.CONTRACT_ID],
+                         self.EXPECTED_FINGERPRINT)
+
+    def test_twenty_one_is_a_new_calibration_contract(self):
+        self.assertNotIn(self.CONTRACT_ID, ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
+        self.assertNotIn(self.EXPECTED_FINGERPRINT,
+                         [fp for cid, fp in CALIBRATION_FINGERPRINTS.items()
+                          if int(cid.split(":")[0]) < 21])
         self.assertEqual(SCORE_CONTRACT_ID, self.CONTRACT_ID)
+
+    def test_static_check_credit_is_score_calibration(self):
+        self.assertIn("STATIC_CHECK_CREDIT", CALIBRATION_CONSTANT_NAMES)
+
+    def test_review_per_call_target_is_not_score_calibration(self):
+        self.assertNotIn("REVIEW_SKILLS_PER_CALL_TARGET", CALIBRATION_CONSTANT_NAMES)
+        self.assertIn("REVIEW_SKILLS_PER_CALL_TARGET", NON_CALIBRATION_CONSTANT_NAMES)
 
 
 class TestV16McpCompoundingContract(unittest.TestCase):

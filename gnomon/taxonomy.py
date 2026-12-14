@@ -1,5 +1,6 @@
 import os
 import re
+import shlex
 
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
@@ -53,7 +54,10 @@ PLAN_SKILL_NEEDLES = ("brainstorm", "writing-plan", "plan", "spec", "office-hour
                       "autoplan", "grill", "ceo-review", "eng-review", "design-review",
                       # SDD planning phases run as Agent subagent_types (sdd-spec already
                       # matches "spec"); explore is grounding, not planning, so it's excluded.
-                      "sdd-propose", "sdd-design", "sdd-tasks")
+                      "sdd-propose", "sdd-design", "sdd-tasks",
+                      # Grooming an epic or a ticket into scoped work (epic-groom,
+                      # ticket-groom). Not a bare "sdd": sdd-apply/verify/archive build.
+                      "groom")
 # Extend (never replace) the built-in needles from the environment, so custom planning-skill
 # names are detectable without a code change. Comma-separated, e.g.
 # GNOMON_PLAN_SKILL_NEEDLES="roadmap,my-planner". Mirrors config.py's env-var convention.
@@ -403,16 +407,127 @@ def bash_writes_file(cmd):
                 or re.search(r'\btee\s+(?![>|])', cmd))   # tee to a file, not a process sub
 
 
+_READ_ONLY_SHELL_HEADS = frozenset({
+    "cat", "sed", "head", "tail", "grep", "rg", "ls", "find", "wc", "git",
+    "pwd", "echo", "printf", "xargs",
+})
+# A path-qualified head is trusted only from a system binary directory: `./tools/cat`
+# could be anything.
+_SYSTEM_BIN_DIRS = frozenset({"/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"})
+# Options of a read-only git subcommand that still write a file or run a program.
+_GIT_WRITING_OPTION_RX = re.compile(r'^(?:--output(?:=|$)|--ext-diff$|-O|--open-files-in-pager)')
+# sed explores only with print-only mode and a script made of `[addr[,addr]]p` commands;
+# any other script (s///w, /re/w, e, ...) fails closed.
+_SED_PRINT_ONLY_OPTIONS = frozenset({
+    "-n", "-nE", "-En", "-nr", "-rn", "-E", "-r",
+    "--quiet", "--silent", "--regexp-extended",
+})
+_SED_ADDR = r'(?:\d+|\$|/(?:[^/\\]|\\.)*/)'
+_SED_PRINT_ONLY_SCRIPT_RX = re.compile(
+    rf'^\s*(?:(?:{_SED_ADDR}(?:\s*,\s*{_SED_ADDR})?)?\s*p\s*;?\s*)+$')
+_NEUTRAL_REDIRECT_RX = re.compile(r'(?<![\w&|])\d?>{1,2}\s*(?:&\d\b|/dev/null\b)')
+_READ_ONLY_GIT_COMMANDS = frozenset({
+    "log", "show", "diff", "status", "blame", "rev-parse", "ls-files", "grep",
+})
+
+
+def classify_bash_tool(name: str, command: str) -> str:
+    """Classify a Bash command as exploration only when every segment is read-only.
+
+    Unknown syntax and commands fail closed to ``execute``. Segmentation is shared with
+    codex_exec link parsing so this classifier does not maintain a second shell splitter.
+    """
+    category = classify_tool(name)
+    if name != "Bash":
+        return category
+
+    # Import lazily: importing this source module executes gnomon.sources.__init__,
+    # which imports Codex adapters that themselves depend on taxonomy.
+    from gnomon.sources.codex_exec_links import _commands
+
+    command = str(command or "")
+    if (bash_writes_file(command)
+            or re.search(r'(?:\b2>{1,2}|&>)\s*(?!/dev/null\b|&\d)\S+', command)
+            or re.search(r'\$\(|`', command)
+            or re.search(r'[<>]\(', command)  # process substitution is outside the read-only model
+            or re.search(r'\|\||\|&|;&|;;&', command)
+            or re.search(r'^\s*[;&|]|[;&|]\s*$|\|\s*\||;\s*;|&\s+&', command)):
+        return "execute"
+    # Neutral stream redirects (`2>&1`, `>/dev/null`) write no file, but the shared
+    # splitter treats their `&` as a separator; drop them before segmenting.
+    segments = list(_commands(_NEUTRAL_REDIRECT_RX.sub(" ", command)))
+    if not segments:
+        return "execute"
+    saw_read = False
+    for segment in segments:
+        if not segment:
+            continue
+        directory, _, head = segment[0].rpartition("/")
+        if directory and directory not in _SYSTEM_BIN_DIRS:
+            return "execute"
+        if head in {"cd", "echo", "printf", "pwd"}:
+            continue
+        if head not in _READ_ONLY_SHELL_HEADS:
+            return "execute"
+        saw_read = True
+        if head == "git":
+            args = segment[1:]
+            if any(re.match(r"^(?:-c(?:$|.)|--config-env(?:=|$)|--exec-path(?:=|$))", arg)
+                   for arg in args):
+                return "execute"
+            while args and args[0].startswith("-"):
+                option = args.pop(0)
+                if option in {"-C", "-c", "--git-dir", "--work-tree", "--namespace",
+                              "--config-env", "--exec-path", "--super-prefix", "--shallow-file"}:
+                    if not args:
+                        return "execute"
+                    args.pop(0)
+            if not args or args[0] not in _READ_ONLY_GIT_COMMANDS:
+                return "execute"
+            if any(_GIT_WRITING_OPTION_RX.match(arg) for arg in args[1:]):
+                return "execute"
+        if head == "sed":
+            options = [token for token in segment[1:] if token.startswith("-")]
+            scripts = [token for token in segment[1:] if not token.startswith("-")]
+            if (not options or any(option not in _SED_PRINT_ONLY_OPTIONS for option in options)
+                    or not any(option in {"--quiet", "--silent"} or (not option.startswith("--") and "n" in option)
+                               for option in options)
+                    or not scripts or not _SED_PRINT_ONLY_SCRIPT_RX.match(scripts[0])):
+                return "execute"
+        if head == "find" and any(token in {"-exec", "-execdir", "-delete", "-fprint",
+                                               "-fprintf", "-fprint0", "-ok", "-okdir", "-fls"}
+                                   for token in segment[1:]):
+            return "execute"
+        if head == "rg" and any(token == "--pre" or token.startswith("--pre=")
+                                for token in segment[1:]):
+            return "execute"
+        if head == "xargs":
+            args = segment[1:]
+            while args and args[0].startswith("-"):
+                args = args[1:]
+            if not args or classify_bash_tool("Bash", " ".join(args)) != "explore":
+                return "execute"
+    return "explore" if saw_read else "execute"
+
+
 _SHELL_TEST_RE = re.compile(
     r'(?:^|[\s;&|(/])('          # start / separator / '/' → so ./venv/bin/pytest, node_modules/.bin/jest match
     # Python
     r'pytest|py\.test|tox|nox|nosetests?|unittest|coverage\s+run|hypothesis'
     r'|hatch\s+(?:run\s+)?test|pdm\s+run\s+test|manage\.py\s+test'   # hatch test, pdm scripts, Django
     # JS/TS
-    r'|jest|vitest|mocha|jasmine|ava|cypress|playwright\s+test|wtr|web-test-runner|karma'
+    r'|jest|vitest|mocha|jasmine|ava|playwright\s+test|wtr|web-test-runner|karma'
+    # e2e runners: `cypress open` is the interactive app, `detox build` and `maestro studio`
+    # are setup, so only the run subcommands count, and only the `cypress:<name>` package
+    # scripts that run specs (not `cypress:open`, `:install` or `:verify`).
+    r'|cypress(?:\s+run|:(?:run|ci|headless|test|e2e|component)(?![\w:-]))|detox\s+test|maestro\s+test'
     r'|(?:node|tsx)\s+(?:[^\s;&|)]+\s+)*?--test'                     # node/tsx built-in runner
     # Go / Rust
-    r'|go\s+test|gotestsum|cargo\s+test|cargo\s+nextest'
+    # cargo: a toolchain (+nightly) or flags may come first; nextest, insta, llvm-cov and
+    # hack run the test suite too. check/clippy/build are not test runs.
+    r'|go\s+test|gotestsum'
+    r'|cargo(?:\s+(?:\+[^\s;&|)]+|-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?))*?'
+    r'\s+(?:test|t|nextest|insta\s+test|llvm-cov(?!\s+(?:report|clean|show-env))|hack\s+test)'
     # Ruby
     r'|rspec|minitest|rails\s+test|rake\s+(?:test|spec)'
     # PHP
@@ -430,16 +545,470 @@ _SHELL_TEST_RE = re.compile(
     r'|lein\s+(?:[^\s;&|)]+\s+)*?test|scala-cli\s+test'
     # .NET
     r'|dotnet\s+test|xunit|nunit'
-    # package-manager script aliases (incl. 'npm t' / 'yarn t' shorthand)
-    r'|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?(?:test|t)'
+    # package-manager script aliases (incl. 'npm t' / 'yarn t' shorthand), also after a
+    # monorepo filter or flag: pnpm --filter web test, npm --prefix web test, yarn workspace
+    # A filter flag always takes its value, so a package named `test` is not the script.
+    r'|(?:npm|yarn|pnpm|bun)(?:\s+(?:(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)'
+    r'(?:=[^\s;&|)]+|\s+[^\s;&|)]+)'
+    r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
+    r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
+    # An `e2e` script runs the e2e suite, and so do `e2e:run`, `:ci`, `:headless` and
+    # `:test`; `e2e:stack up`, `e2e:setup` and other `e2e:` scripts are setup.
+    r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?(?:test|t|e2e(?::(?:run|ci|headless|test)(?![\w:-])|(?!:)))'
+    r'|just\s+test'
     # misc
     r'|bazel\s+test|elixir\s+test|mix\s+test|swift\s+test|flutter\s+test|deno\s+test|dart\s+test'
     r')(?=$|[\s;&|):])', re.I)   # trailing guard kills ava.json / nox/ / tox.ini / *cache; ':' keeps npm test:unit
 
 
-def bash_runs_tests(cmd):
-    return bool(_SHELL_TEST_RE.search(cmd or ""))
+# Commands that carry a runner's name as text, not run it: a commit message, an echo, a
+# search pattern, a PR body, a lookup.
+_NOT_RUNNERS = frozenset({
+    "git", "gh", "echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more",
+    "head", "tail", "sed", "awk", "jq", "yq", "find", "ls", "which", "whereis", "type", "man",
+    "curl", "wc", "sort", "uniq", "diff", "ps", "pgrep", "pkill", "kill", "killall", "mkdir", "cd",
+    "rm", "touch", "cp", "mv", "for", "case", "stat", "chmod", "chown", "fd", "tree",
+    "dirname", "basename", "file", "realpath", "readlink", "export", "unset", "alias", "true", ":",
+})
+# The shell's file tests (`[ -x node_modules/.bin/jest ]`); after a launcher, `test` is a
+# script (`hatch run test`).
+_SHELL_TESTS = frozenset({"test", "[", "[["})
+# Shell keywords that start a segment before its command (`then pytest`, `! grep -q jest f`).
+_SHELL_KEYWORDS = frozenset({"if", "then", "do", "else", "elif", "while", "until", "!", "{"})
+# Wrappers that run the rest of the line, with the flags that take a value; `timeout` also
+# takes its duration before the command.
+_WRAPPERS = {"timeout": {"-s", "--signal", "-k", "--kill-after"}, "nohup": set(), "exec": {"-a"},
+             "stdbuf": set(), "watch": {"-n", "--interval"}}
+# `$(cmd)` and backquoted commands run even inside double quotes.
+_SUBSTITUTION_RE = re.compile(r"\$\(([^()]*(?:\([^()]*\)[^()]*)*)\)|`([^`]*)`")
+_PM_VALUE_FLAGS = frozenset({"--filter", "-F", "-C", "--dir", "--prefix", "-w", "--workspace", "--cwd"})
+_REDIRECT_RE = re.compile(r"\d*[<>]")
 
+
+_V_IS_VERSION = frozenset({"jest", "vitest", "mocha", "rspec"})
+# `-V` alone prints the version for these; `ctest -V` and `mvn test -V` run verbosely.
+_CAPITAL_V_IS_VERSION = frozenset({"pytest", "py.test", "tox", "nox", "mocha"})
+# Shells run a script handed to them: `bash -c "<cmd>"`, `bash <<EOF`, `ssh host <<EOF`.
+_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+_FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+# ssh options that take the next word as their value (`ssh -p 2222 host`).
+_SSH_VALUE_FLAGS = frozenset({"-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L",
+                              "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"})
+# Package-manager subcommands that install, remove or look up a package: `pip install
+# pytest` names the runner without running it.
+_PACKAGE_MANAGERS = frozenset({"npm", "yarn", "pnpm", "bun", "pip", "pip3", "uv", "poetry", "pipx",
+                               "pdm", "conda", "brew", "gem", "cargo", "go", "apt", "apt-get"})
+_PACKAGE_SUBCOMMANDS = frozenset({"install", "i", "add", "remove", "rm", "uninstall", "un", "view",
+                                  "info", "show", "update", "upgrade", "outdated", "why", "list",
+                                  "ls", "get", "pip", "download", "explain"})
+
+
+def _git_runs_tests(words):
+    """git carries text (`git commit -m "fix jest"`) except where it runs a command:
+    `git bisect run <cmd>`, each `git rebase -x/--exec <cmd>` and
+    `git submodule foreach <cmd>`."""
+    for i, word in enumerate(words):
+        if word == "run" and "bisect" in words[1:i]:
+            return _test_run_segment(words[i + 1:])
+        if word == "foreach" and "submodule" in words[1:i]:
+            # `--recursive` and other options come before the command; the command's own
+            # flags stay (`foreach jest --version`).
+            command = words[i + 1:]
+            while command and command[0].startswith("-"):
+                command = command[1:]
+            return bash_runs_tests(" ".join(command))
+        if "rebase" not in words[1:i]:
+            continue
+        if word in ("-x", "--exec") and i + 1 < len(words) and bash_runs_tests(words[i + 1]):
+            return True
+        if word.startswith("--exec=") and bash_runs_tests(word[len("--exec="):]):
+            return True
+    return False
+
+
+def _ssh_remote_command(words):
+    """The words of the remote command after `ssh [options] host`, or None without a host."""
+    args = iter(range(1, len(words)))
+    for i in args:
+        if words[i] in _SSH_VALUE_FLAGS:
+            next(args, None)
+        elif not words[i].startswith("-"):
+            return words[i + 1:]
+    return None
+
+
+def _shell_operand(args):
+    """The index of the first non-option argument of a shell (`-o pipefail` takes a value)."""
+    j = 0
+    while j < len(args):
+        if args[j] in ("-o", "+o"):
+            j += 2
+        elif args[j][:1] in ("-", "+") and len(args[j]) > 1:
+            j += 1
+        else:
+            break
+    return min(j, len(args))
+
+
+def _find_runs_tests(words):
+    """find only names files, except the command after `-exec`/`-execdir`/`-ok`/`-okdir`
+    (`find tests -exec pytest {} +`)."""
+    for i, word in enumerate(words):
+        if word in _FIND_EXEC:
+            command = []
+            for arg in words[i + 1:]:
+                if arg in (";", "+"):
+                    break
+                if arg != "{}":
+                    command.append(arg)
+            if _test_run_segment(command):
+                return True
+    return False
+
+
+def _shell_script(words):
+    """The script a shell runs from `-c` (`bash -lc "cd web && npm test"`), or None."""
+    for i, word in enumerate(words):
+        # A shell after the runner is the runner's argument (`pytest -k bash -c pytest.ini`).
+        if os.path.basename(word) not in _SHELLS or _SHELL_TEST_RE.search(" ".join(words[:i])):
+            continue
+        args = words[i + 1:]
+        operand = _shell_operand(args)
+        if any(arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:]
+               for arg in args[:operand] if arg not in ("-o", "+o")):
+            return args[operand] if operand < len(args) else ""
+    return None
+
+
+def _runner_tail(words):
+    """The runner the line runs and the words after it, or None when none runs."""
+    text = " ".join(words)
+    match = _SHELL_TEST_RE.search(text)
+    if not match:
+        return None
+    starts, offset = [], 0
+    for word in words:
+        starts.append(offset)
+        offset += len(word) + 1
+    return match.group(1).lower(), [w for w, start in zip(words, starts) if start >= match.end(1)]
+
+
+def _package_subcommand(args):
+    """A package manager's subcommand, past the flags and the workspace or filter they name
+    (`pnpm --filter list test` runs the `test` script)."""
+    args = iter(args)
+    for arg in args:
+        if arg in _PM_VALUE_FLAGS or arg == "workspace":
+            next(args, None)
+        elif not arg.startswith("-") and arg not in ("tool", "global"):
+            return arg
+    return None
+
+
+def _skip_wrapper_args(words, value_flags):
+    while words and words[0].startswith("-"):
+        words = words[2:] if words[0] in value_flags else words[1:]
+    return words
+
+
+def _substitutions(cmd):
+    """The commands in `$(...)` and backquotes outside heredoc bodies, single quotes and
+    comments; an escaped backquote (`\\``) is text."""
+    text = _SHELL_TEXT_RE.sub(_shell_text_part, _HEREDOC_RE.sub(r"\3", cmd or ""))
+    text = re.sub(r"\\.", "", re.sub(
+        r"""("(?:\\.|[^"\\])*")|'[^']*'""", lambda m: m.group(1) or "", text))
+    for match in _SUBSTITUTION_RE.finditer(text):
+        yield match.group(1) if match.group(1) is not None else match.group(2)
+
+
+def _test_run_segment(words):
+    while words and _ASSIGNMENT_RE.match(words[0]):
+        words = words[1:]
+    inner, launched = words, False
+    # Peel launchers down to the command they run, refusing a text or lookup command at
+    # any level (`xargs grep pytest`, `command -v jest`).
+    while inner:
+        name = os.path.basename(inner[0])
+        if name == "git":
+            return _git_runs_tests(inner)
+        if name == "find":
+            return _find_runs_tests(inner)
+        if name in _NOT_RUNNERS or name in _SHELL_TESTS and not launched:
+            return False
+        if name == "ssh":
+            remote = _ssh_remote_command(inner)
+            return bool(remote) and bash_runs_tests(" ".join(remote))
+        if name in _PACKAGE_MANAGERS and _package_subcommand(inner[1:]) in _PACKAGE_SUBCOMMANDS:
+            return False
+        if name == "command" and inner[1:2] in (["-v"], ["-V"]):
+            return False
+        if name in _SHELL_KEYWORDS:
+            inner = inner[1:]
+            continue
+        if name == "rtk":
+            # rtk runs the command it is given, directly or as `rtk proxy <cmd>`.
+            inner = inner[2:] if inner[1:2] == ["proxy"] else inner[1:]
+            continue
+        if name in _WRAPPERS:
+            inner = _skip_wrapper_args(inner[1:], _WRAPPERS[name])
+            if name == "timeout":
+                inner = inner[1:]
+            continue
+        launcher = _LAUNCHERS.get(name)
+        if launcher == 1:
+            inner, launched = _skip_launcher_args(inner[1:], name), True
+        elif launcher and len(inner) > 1 and inner[1] in launcher:
+            inner, launched = _skip_launcher_args(inner[2:], name), True
+        else:
+            break
+    script = _shell_script(inner)
+    if script is not None:
+        return bash_runs_tests(script)
+    runner = _runner_tail(words)
+    if runner is None:
+        return False
+    name, tail = runner
+    # A redirect ends the runner's arguments (`jest -v 2>&1`, `pytest -V >/dev/null`).
+    for i, word in enumerate(tail):
+        redirect = _REDIRECT_RE.search(word)
+        if redirect:
+            tail = tail[:i] + ([word[:redirect.start()]] if redirect.start() else [])
+            break
+    # Only the runner's own flags count: `docker run --init img pytest` still runs it.
+    # A lone `-V` or `-v` prints the version only for the runners listed above: `pytest -v`
+    # and `ctest -V` are verbose and run the suite.
+    if any(word in _INFO_FLAGS for word in tail):
+        return False
+    return not (tail == ["-V"] and name in _CAPITAL_V_IS_VERSION
+                or tail == ["-v"] and name in _V_IS_VERSION)
+
+
+def _reads_script_from_stdin(words):
+    """Whether the command is a shell that runs its stdin as a script: `bash`, `sh -s arg`,
+    `ssh host`. With a script or a remote command (`bash deploy.sh`, `ssh host 'cat > f'`),
+    stdin is that command's data."""
+    for i in range(len(words) - 1, -1, -1):
+        name = os.path.basename(words[i])
+        if name in _SHELLS:
+            args = words[i + 1:]
+            operand = _shell_operand(args)
+            return operand == len(args) or "-s" in args[:operand]
+        if name == "ssh":
+            # `ssh host` runs stdin itself; `ssh host 'bash -s'` hands it to a remote shell.
+            remote = _ssh_remote_command(words[i:])
+            if not remote:
+                return remote == []
+            segments = list(_command_segments(" ".join(remote)))
+            return bool(segments) and _reads_script_from_stdin(segments[-1])
+    return False
+
+
+def _heredoc_scripts(cmd):
+    """The bodies of heredocs fed to a shell (`bash <<EOF`, `ssh host <<EOF`); a heredoc
+    piped into one (`cat <<EOF | bash`) is not read."""
+    for match in _HEREDOC_RE.finditer(cmd or ""):
+        line = cmd[cmd.rfind("\n", 0, match.start()) + 1:match.start()]
+        segments = list(_command_segments(line))
+        if segments and _reads_script_from_stdin(segments[-1]):
+            yield match.group(4) or ""
+
+
+def bash_runs_tests(cmd):
+    """Whether a shell command runs a test suite. Each command of the line is checked on its
+    own words, so a runner named in a commit message, an echo, a search, a heredoc body or a
+    comment does not count, nor does a runner asked only for its version or help. The
+    runner may sit behind a wrapper (`timeout`, `docker compose exec`, `bash -c`), and a
+    script handed to a shell (`bash -c`, `bash <<EOF`, `find -exec`) is checked as commands."""
+    return (any(_test_run_segment(words) for words in _command_segments(cmd))
+            or any(bash_runs_tests(body) for body in _heredoc_scripts(cmd))
+            or any(bash_runs_tests(inner) for inner in _substitutions(cmd)))
+
+
+# Static checks: a typecheck or a linter. They prove the code compiles and follows its
+# rules, not that it behaves, so a session verified only this way earns half credit.
+# Package-manager scripts reuse the test regex's flag/filter prefix.
+_PM_PREFIX = (r'(?:npm|yarn|pnpm|bun)(?:\s+(?:(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)'
+              r'(?:=[^\s;&|)]+|\s+[^\s;&|)]+)'
+              r'|(?!(?:--filter|-F|-C|--dir|--prefix|-w|--workspace|--cwd)(?:[\s=]|$))'
+              r'-[-\w]*(?:=[^\s;&|)]+)?(?:\s+[^-\s;&|)][^\s;&|)]*)?'
+              r'|workspace\s+[^\s;&|)]+))*?\s+(?:run\s+)?')
+# A `:suffix` script that generates, updates or installs (`types:generate`,
+# `check:updates`) checks nothing; fixers such as `lint:fix` still fail on what they
+# cannot fix, so they count.
+_PM_STATIC_SCRIPT_RE = re.compile(
+    r'^' + _PM_PREFIX + r'(?:typecheck|type-check|types|tsc|lint|check)'
+    r'(?::(?!(?:gen|generate|codegen|update|updates|upgrade|outdated|install|setup|init|clean)\b)'
+    r'[\w-]+)?(?=$|\s)', re.I)
+_CARGO_STATIC_RE = re.compile(
+    r'^cargo(?:\s+(?:\+\S+|-[-\w]*(?:=\S+)?))*?\s+(?:check|clippy)(?=$|\s)', re.I)
+_STATIC_TOOLS = frozenset({
+    "tsc", "vue-tsc", "svelte-check", "eslint", "oxlint", "stylelint", "mypy", "pyright",
+    "flake8", "pylint", "staticcheck", "swiftlint", "ktlint", "rubocop", "phpstan", "psalm",
+})
+# Tools that are a static check only with this subcommand.
+_STATIC_SUBCOMMANDS = {"biome": {"check", "lint", "ci"}, "ruff": {"check"}, "go": {"vet"},
+                       "golangci-lint": {"run"}}
+# Launchers that run the rest of the line as the command (`npx eslint`, `uv run mypy`,
+# `time pnpm typecheck`). A value is the subcommand that must follow; 1 means none.
+_LAUNCHERS = {"npx": 1, "pnpx": 1, "bunx": 1, "uvx": 1, "time": 1, "command": 1, "env": 1, "nice": 1,
+              "sudo": 1, "xargs": 1, "npm": ("exec", "x"), "pnpm": ("exec", "dlx"),
+              "yarn": ("exec", "dlx"), "bun": ("x",), "uv": ("run",), "poetry": ("run",),
+              "pipenv": ("run",), "pipx": ("run",), "pdm": ("run",), "hatch": ("run",), "bundle": ("exec",),
+              "python": ("-m",), "python3": ("-m",)}
+# Per launcher, the flags that take the next word as their value (`nice -n 10`,
+# `npx -p pkg`). The same letter is boolean elsewhere (`sudo -n`, `time -p`).
+_LAUNCHER_VALUE_FLAGS = {
+    "nice": {"-n"}, "npx": {"-p", "--package"}, "pnpx": {"-p", "--package"},
+    "bunx": {"-p", "--package"}, "yarn": {"-p", "--package"}, "pnpm": {"--package"},
+    "sudo": {"-u", "--user", "-g", "--group"}, "env": {"-u", "--unset"},
+    "xargs": {"-I", "-n", "-P", "-L", "-d"}, "time": {"-o", "-f"},
+}
+_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# A heredoc body is data, not commands: `cat <<EOF ... EOF` drops from the scan. The
+# rest of the opener line stays (`cat <<EOF | mypy -`); `<<<` here-strings and `1 << 3`
+# shifts are not heredocs, and `<<-` allows a tab-indented terminator.
+_HEREDOC_RE = re.compile(
+    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_][\w.-]*)\1([^\n]*)(?:\n(.*?))??(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
+    re.S)
+# Outside quotes, a `#` that starts a word comments out the rest of its line and a
+# newline ends a command. Quoted strings and escapes match first, so a `#` or a newline
+# inside them, or a `#` inside a word, stays; a backslash-newline joins the lines.
+_SHELL_TEXT_RE = re.compile(
+    r"""('[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?:^|(?<=[\s;&|()]))#[^\n]*|\n""", re.M | re.S)
+_SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")"})
+# Flags that only print information: the tool did not check anything.
+_INFO_FLAGS = frozenset({"--init", "--version", "--help", "-h"})
+# `-v`/`-V` print the version only as the sole argument (`tsc -v`, `mypy -V`); with a
+# target they mean verbose (`mypy -v gnomon`), which still checks.
+_VERSION_ONLY = frozenset({"-v", "-V"})
+
+
+def _shell_text_part(match):
+    kept = match.group(1)
+    if kept is not None:
+        return " " if kept == "\\\n" else kept
+    return ";" if match.group(0) == "\n" else ""
+
+
+def _command_segments(cmd):
+    """The word lists of each command in a shell line, split on separators outside
+    quotes; heredoc bodies and comments are skipped."""
+    text = _SHELL_TEXT_RE.sub(_shell_text_part, _HEREDOC_RE.sub(r"\3", cmd or ""))
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
+    lexer.commenters = ""
+    lexer.whitespace_split = True
+    segment = []
+    try:
+        for token in lexer:
+            if token in _SEPARATORS or set(token) <= set(";&|()"):
+                if segment:
+                    yield segment
+                segment = []
+            else:
+                segment.append(token)
+    except ValueError:
+        return
+    if segment:
+        yield segment
+
+
+def _skip_launcher_args(words, launcher):
+    """Drop the flags (and their values) and env assignments a launcher takes before
+    the command it runs."""
+    value_flags = _LAUNCHER_VALUE_FLAGS.get(launcher, ())
+    while words:
+        if words[0] == "--" or _ASSIGNMENT_RE.match(words[0]):
+            words = words[1:]
+        elif words[0] in value_flags:
+            words = words[2:]
+        elif words[0].startswith("-"):
+            words = words[1:]
+        else:
+            break
+    return words
+
+
+def _is_static_command(words):
+    if any(word in _INFO_FLAGS for word in words[1:]):
+        return False
+    # Yarn 1's built-in `yarn check` verifies the lockfile and wins over a `check`
+    # script; `yarn run check` runs the script.
+    if os.path.basename(words[0]) == "yarn" and words[1:2] == ["check"]:
+        return False
+    joined = " ".join(words)
+    if _PM_STATIC_SCRIPT_RE.match(joined) or _CARGO_STATIC_RE.match(joined):
+        return True
+    head = os.path.basename(words[0])
+    if head in ("pnpm", "yarn", "bun") and len(words) > 1:
+        head, words = words[1], words[1:]   # a package manager running a local binary
+    if len(words) == 2 and words[1] in _VERSION_ONLY:
+        return False
+    if head in _STATIC_TOOLS:
+        return True
+    return len(words) > 1 and words[1] in _STATIC_SUBCOMMANDS.get(head, ())
+
+
+def _static_check_segment(words):
+    while words and _ASSIGNMENT_RE.match(words[0]):
+        words = words[1:]
+    # Check the command at every level, then peel one launcher and look again.
+    while words:
+        if _is_static_command(words):
+            return True
+        name = os.path.basename(words[0])
+        if name == "command" and len(words) > 1 and words[1] in ("-v", "-V"):
+            return False   # `command -v eslint` looks the tool up, like `which`
+        launcher = _LAUNCHERS.get(name)
+        if launcher == 1:
+            words = _skip_launcher_args(words[1:], name)
+        elif launcher and len(words) > 1 and words[1] in launcher:
+            words = _skip_launcher_args(words[2:], name)
+        else:
+            return False
+    return False
+
+
+def bash_runs_static_check(cmd):
+    """Whether a shell command runs a typecheck or a linter. The tool must be the command a
+    segment runs, directly or through a launcher: installing it or looking it up is not."""
+    return any(_static_check_segment(words) for words in _command_segments(cmd))
+
+# A browser or simulator tool that looks at the result (Verification evidence). Navigating,
+# clicking or typing changes the page; these read it back.
+_BROWSER_INSPECT_HINTS = ("screenshot", "snapshot", "console", "network", "evaluate",
+                          "page_text", "read_page", "get_text", "elements", "describe",
+                          "dump", "accessibility", "inspect", "assert", "expect", "verify",
+                          "javascript")
+# Simulator servers that `MCP_SERVER_HINTS` does not file as `browser` (kept out of it so
+# the Tool command categories do not move), and the `computer` actions that read the screen.
+_SIMULATOR_SERVER_HINTS = ("simulator", "xcodebuild")
+_SCREEN_READING_ACTIONS = frozenset({"screenshot", "zoom"})
+# A tool-name part that changes the browser's state rather than reading it
+# (`emulate_network`, `browser_network_state_set`, `clear_console`).
+_STATE_CHANGING_PARTS = frozenset({"emulate", "set", "clear", "reset", "throttle",
+                                   "toggle", "override"})
+
+
+def mcp_inspects_result(name, inp=None):
+    """Whether an MCP call is a browser or simulator check: a `browser` or simulator server
+    (Chrome, Playwright, a mobile or iOS simulator) and a tool name that reads the result,
+    or a `computer` call whose action reads the screen. Only the server name decides: the
+    tool-name fallback would let `describe_table` pass as a browser."""
+    parts = (name or "").split("__")
+    if len(parts) < 3 or parts[0] != "mcp":
+        return False
+    server, tool = parts[1], parts[-1]
+    # A scraper or crawler reads someone else's site, not the app under change.
+    if any(hint in server.lower() for hint in ("scraper", "crawl")):
+        return False
+    if (classify_mcp_subcategory(server) != "browser"
+            and not any(hint in server.lower() for hint in _SIMULATOR_SERVER_HINTS)):
+        return False
+    if tool == "computer":
+        return isinstance(inp, dict) and inp.get("action") in _SCREEN_READING_ACTIONS
+    if _STATE_CHANGING_PARTS.intersection(re.split(r"[_-]", tool.lower())):
+        return False
+    return any(hint in tool.lower() for hint in _BROWSER_INSPECT_HINTS)
 
 _SHELL_KNOWLEDGE_RE = re.compile(
     r'(?:^|[\s;&|(/])('

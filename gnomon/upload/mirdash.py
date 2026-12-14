@@ -62,7 +62,7 @@ _DEFAULT_MIRDASH_BASE = "https://mirdash.xmartlabs.com"
 # follow-up, not a blocker for this change. See
 # tests/test_payload_budget.py::WorstCasePayloadBudget for the assertions this
 # capability's own footprint is held to, and
-# docs/metrics-by-source.md's "Upload payload budget" section for the full
+# docs/metrics/scoring-reference.md's "Upload payload budget" section for the full
 # writeup.
 _INGEST_MAX_BYTES = 900 * 1024
 
@@ -87,26 +87,89 @@ def _gnomon_config():
     return {}
 
 
-def _resolve_mirdash_base(argv):
-    """Return the mirdash base URL (no trailing slash).
+def _cli_option_value(argv, option):
+    """Return the first non-empty value supplied for an option."""
+    argv = argv or []
+    for index, arg in enumerate(argv):
+        if arg.startswith(option + "="):
+            value = arg[len(option) + 1 :].strip()
+        elif arg == option and index + 1 < len(argv):
+            value = str(argv[index + 1]).strip()
+        else:
+            continue
+        if value and not (arg == option and value.startswith("--")):
+            return value
+    return ""
 
-    Precedence (first match wins):
-      1. --mirdash-base=URL CLI flag
-      2. env GNOMON_MIRDASH_BASE
-      3. ~/.config/gnomon/config.json key 'mirdash_base'
-      4. baked default https://mirdash.xmartlabs.com
+
+def _clean_dashboard_url(value):
+    """Normalize a configured dashboard URL, preserving an unset value."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    return value.rstrip("/") if value else None
+
+
+# Names the dashboard URL had before dashboard_url, mapped to how the error
+# names each one and its replacement. They are no longer read: falling back to
+# the default server instead would upload to a server the user never chose.
+_REMOVED_URL_NAMES = {
+    "--mirdash-base": ("--mirdash-base", "--dashboard-url"),
+    "GNOMON_MIRDASH_BASE": ("GNOMON_MIRDASH_BASE", "GNOMON_DASHBOARD_URL"),
+    "mirdash_base": ('"mirdash_base" in ~/.config/gnomon/config.json', '"dashboard_url"'),
+}
+
+
+def _refuse_removed_url_name(name):
+    """Stop the run with a message naming a removed URL name's replacement."""
+    old, new = _REMOVED_URL_NAMES[name]
+    raise SystemExit(f"{old} is no longer supported; use {new} instead.")
+
+
+def resolve_dashboard_url(argv, default=None):
+    """Resolve the dashboard URL from CLI, environment, config, or default.
+
+    Precedence (first set value wins). Every CLI flag beats every environment
+    variable, so an explicit --dashboard-url is never overridden by an exported
+    GNOMON_DASHBOARD_URL:
+      1. --dashboard-url[=URL]
+      2. GNOMON_DASHBOARD_URL
+      3. config ``dashboard_url``
+      4. ``default``
+
+    The removed names --mirdash-base, GNOMON_MIRDASH_BASE and config
+    ``mirdash_base`` keep their old place in that order: when one of them would
+    have picked the server, the run stops with SystemExit instead of falling
+    through to another server. One that a current name outranks is ignored.
     """
-    for a in argv:
-        m = re.match(r"--mirdash-base=(.+)$", a)
-        if m:
-            return m.group(1).rstrip("/")
-    env = os.environ.get("GNOMON_MIRDASH_BASE", "").strip()
-    if env:
-        return env.rstrip("/")
-    cfg = _gnomon_config().get("mirdash_base", "").strip()
-    if cfg:
-        return cfg.rstrip("/")
-    return _DEFAULT_MIRDASH_BASE
+    for option in ("--dashboard-url", "--mirdash-base"):
+        value = _cli_option_value(argv, option)
+        if value:
+            if option in _REMOVED_URL_NAMES:
+                _refuse_removed_url_name(option)
+            return _clean_dashboard_url(value)
+
+    for name in ("GNOMON_DASHBOARD_URL", "GNOMON_MIRDASH_BASE"):
+        value = os.environ.get(name, "")
+        if str(value).strip():
+            if name in _REMOVED_URL_NAMES:
+                _refuse_removed_url_name(name)
+            return _clean_dashboard_url(value)
+
+    cfg = _gnomon_config()
+    for key in ("dashboard_url", "mirdash_base"):
+        value = cfg.get(key) if isinstance(cfg, dict) else None
+        if value is not None and str(value).strip():
+            if key in _REMOVED_URL_NAMES:
+                _refuse_removed_url_name(key)
+            return _clean_dashboard_url(value)
+
+    return _clean_dashboard_url(default)
+
+
+def _resolve_mirdash_base(argv):
+    """Return the legacy mirdash base URL using the generic resolver."""
+    return resolve_dashboard_url(argv, default=_DEFAULT_MIRDASH_BASE)
 
 
 # Maximum batch size supported by the mirdash auth endpoint.

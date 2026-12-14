@@ -18,7 +18,7 @@ export function EmptyState({
     <div
       style={{
         maxWidth: width ?? 520,
-        padding: "var(--space-14) 0",
+        padding: "var(--space-6) 0",
         display: "flex",
         flexDirection: "column",
         alignItems: "flex-start",
@@ -28,12 +28,9 @@ export function EmptyState({
       {label && (
         <span
           style={{
-            fontFamily: "var(--font-figure)",
-            fontSize: "var(--size-label)",
-            fontWeight: "var(--weight-medium)",
-            letterSpacing: "var(--tracking-label)",
-            textTransform: "uppercase",
-            color: "var(--text-tertiary)",
+            fontSize: "var(--size-body)",
+            fontWeight: "var(--weight-semibold)",
+            color: "var(--text-accent)",
           }}
         >
           {label}

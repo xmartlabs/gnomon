@@ -143,6 +143,8 @@ from gnomon.scoring.profiles import model_usage_from_models, stats_from_scoring_
 from gnomon.scoring.versioning import (
     IncompatibleScoreContract, SCORE_CONTRACT_ID, SCORING_INPUTS_VERSION,
     SKILL_DEDUP_INPUTS_VERSION, TOP_LEVEL_ACTIONS_INPUTS_VERSION,
+    MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION,
+    CHANGE_SESSION_COVERAGE_INPUTS_VERSION,
 )
 
 # "the payload has no context.window_months key at all", which must stay distinguishable
@@ -228,6 +230,12 @@ def _claimed_source_ids(block):
 
 def _require_comparable_scoring_inputs(payload):
     """Refuse payloads whose persisted COUNTERS cannot be scored by this code.
+
+    This gate checks the outer bounds [SKILL_DEDUP_INPUTS_VERSION, SCORING_INPUTS_VERSION].
+    `_require_comparable_actions_per_prompt` narrows the readable range further (v12 and
+    MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION, and
+    CHANGE_SESSION_COVERAGE_INPUTS_VERSION), so the payloads replay actually accepts start
+    at v21.
 
     Replay exists so a METRIC change can be re-applied to old raw inputs -- that
     is the whole point of persisting them (commit be07bf5), and it is why this
@@ -336,6 +344,26 @@ def _require_comparable_actions_per_prompt(payload):
             f"re-derive the ratio from (volume.sidechain_tool_calls arrived with v12), so "
             f"this is not repairable downstream. The formula can be replayed on old inputs; "
             f"a changed RATIO BASIS cannot")
+
+    if version < MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION:
+        raise IncompatibleScoringInputs(
+            f"payload scoring_inputs_version {version} predates the monthly category and "
+            f"linked Codex worker inputs "
+            f"(v{MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION}), so replay "
+            f"refuses because the window block's category breakdown (read-only Bash "
+            f"as explore) and delegate/linked-worker counts have a different meaning "
+            f"before v{MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION}. Re-scoring "
+            f"it would stamp the live {SCORE_CONTRACT_ID!r} contract on "
+            f"v{version} inputs; the missing input breakdown cannot be inferred downstream")
+
+    if version < CHANGE_SESSION_COVERAGE_INPUTS_VERSION:
+        raise IncompatibleScoringInputs(
+            f"payload scoring_inputs_version {version} predates the change-session "
+            f"coverage inputs (v{CHANGE_SESSION_COVERAGE_INPUTS_VERSION}), so v{version} "
+            f"payloads lack review_covered_change_sessions, change-session planning "
+            f"practice with its unmeasured split, and the descriptive grounding inputs. "
+            f"Replay refuses rather than stamping the live {SCORE_CONTRACT_ID!r} contract "
+            f"on inputs that cannot reproduce these scores")
 
 
 def _require_comparable_scoring_window(payload):

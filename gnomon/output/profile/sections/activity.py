@@ -304,7 +304,7 @@ def render(ctx) -> str:
         if recovery_pct is not None else "not measured for this source")
     error_rate = behavior.get("error_rate_per_100_tools")
     error_detail = (
-        "Roughly {} per 100 tool calls — and you kept going after almost all of them.".format(
+        "Roughly {} per 100 tool calls. You kept going after almost all of them.".format(
             _number_text(error_rate))
         if error_rate is not None else "Error rate not measured for this source.")
     delegate_actions = _count(behavior.get("delegate_actions"))
@@ -323,7 +323,7 @@ def render(ctx) -> str:
         '<div class="activity-heading">'
         '<h2 class="gn-section-title" id="act-h">{heading}</h2>'
         '</div>'
-        '<p class="gn-section-hint activity-hint">Counts — none of these are graded.</p>'
+        '<p class="gn-section-hint activity-hint">Counts. These are not graded.</p>'
         '<div class="activity-grid">{counts}</div>'
     ).format(heading=_text(_period_heading(period)), counts=counts)
 

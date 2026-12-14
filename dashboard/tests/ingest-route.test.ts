@@ -39,11 +39,15 @@ describe("POST /api/gnomon/ingest", () => {
     expect((await POST(req("{not json", token))).status).toBe(400);
   });
 
-  it("200 with reportUrl on success", async () => {
+  it("200 with a reportUrl on the public upload confirmation, pointing on to the profile", async () => {
+    // The profile page needs DASHBOARD_KEY, which an uploader usually lacks, so
+    // the CLI lands on a page every uploader can open.
     const { person, token } = await authed();
     const res = await POST(req(makeSummary(), token));
     expect(res.status).toBe(200);
-    expect((await res.json()).reportUrl).toBe(`/p/${person.id}/2026-06`);
+    expect((await res.json()).reportUrl).toBe(
+      `/uploaded?next=${encodeURIComponent(`/p/${person.id}/2026-06`)}`
+    );
   });
 
   it("stores the raw request bytes verbatim", async () => {

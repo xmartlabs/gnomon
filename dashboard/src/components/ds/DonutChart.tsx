@@ -84,10 +84,11 @@ export function DonutChart({
               key={s.label}
               d={s.path}
               fill={s.color}
-              stroke="var(--surface-page)"
+              stroke="var(--surface-raised)"
               strokeWidth={0.8}
               tabIndex={0}
               focusable="true"
+              role="img"
               aria-label={`${s.label}: ${s.pct}%`}
               onMouseEnter={() => setActive(i)}
               onMouseLeave={() => setActive(-1)}
@@ -111,14 +112,14 @@ export function DonutChart({
               transform: "translate(-50%,-50%)",
               pointerEvents: "none",
               background: "var(--surface-raised)",
-              border: "var(--rule-width) solid var(--rule-strong)",
+              borderRadius: "var(--radius-sm)",
               padding: "var(--space-2) var(--space-4)",
               whiteSpace: "nowrap",
               boxShadow: "var(--shadow-overlay)",
             }}
           >
             <span style={{ font: "var(--type-body-sm)" }}>{shown.label}</span>{" "}
-            <span style={{ fontFamily: "var(--font-figure)", fontWeight: "var(--weight-medium)" }}>{shown.pct}%</span>
+            <span style={{ fontFamily: "var(--font-figure)", fontWeight: "var(--weight-bold)" }}>{shown.pct}%</span>
           </div>
         )}
       </div>
@@ -129,9 +130,9 @@ export function DonutChart({
               key={s.label}
               onMouseEnter={() => setActive(i)}
               onMouseLeave={() => setActive(-1)}
-              style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", font: "var(--type-body)" }}
+              style={{ display: "flex", alignItems: "center", gap: "var(--space-4)", font: "var(--type-body)", cursor: "default" }}
             >
-              <i style={{ width: 10, height: 10, background: s.color, flex: "none" }} />
+              <i style={{ width: 10, height: 10, background: s.color, borderRadius: 3, flex: "none" }} />
               <span>{s.label}</span>
             </div>
           ))}

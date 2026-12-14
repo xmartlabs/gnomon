@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from gnomon.cli import insights as _insights
+from gnomon.cli import upload_pipeline as _upload_pipeline
 from gnomon.cli.insights import offer_retention_config
 
 
@@ -191,10 +192,12 @@ class TestRetentionOfferWiring(unittest.TestCase):
                 _insights, "_check_latest_cli_release", return_value={"status": "current"}))
             # The --local path runs the real local main; keep its outputs out of the repo root.
             stack.enter_context(mock.patch("gnomon.cli.local.OUT_DIR", self._source_tmp.name))
+            # The --local path ends by opening profile.html; a test must never open a browser.
+            stack.enter_context(mock.patch("webbrowser.open", return_value=False))
             stack.enter_context(mock.patch.object(_insights, "_main_web"))
             stack.enter_context(mock.patch.object(_insights, "_main_console"))
             stack.enter_context(mock.patch.object(
-                _insights, "_DEFAULT_SETTINGS_PATH", self.settings_path))
+                _upload_pipeline, "_DEFAULT_SETTINGS_PATH", self.settings_path))
             if patch_sources:
                 stack.enter_context(mock.patch(
                     "gnomon.cli.local.discover_sources", return_value=sources))
@@ -209,7 +212,7 @@ class TestRetentionOfferWiring(unittest.TestCase):
             offer = None
             if stub_offer:
                 offer = stack.enter_context(
-                    mock.patch.object(_insights, "offer_retention_config"))
+                    mock.patch.object(_upload_pipeline, "offer_retention_config"))
             stack.enter_context(contextlib.redirect_stdout(stdout))
             try:
                 _insights.main(argv)
@@ -365,6 +368,28 @@ class TestRetentionOfferWiring(unittest.TestCase):
                 with mock.patch("gnomon.cli.local.main"):
                     offer, _ = self._run_main([*argv, "--quiet"], isatty=True)
                 offer.assert_not_called()
+
+    def test_already_configured_retention_skips_the_history_scan(self):
+        """The scan reads every transcript; it is wasted when no offer could follow."""
+        with open(self.settings_path, "w", encoding="utf-8") as fh:
+            json.dump({"cleanupPeriodDays": 180}, fh)
+        with mock.patch("gnomon.cli.local._claude_history_preflight") as preflight:
+            _, out = self._run_main([], isatty=True, stub_offer=False)
+        preflight.assert_not_called()
+        self.assertNotIn("Checking your Claude Code history", out)
+        with open(self.settings_path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), {"cleanupPeriodDays": 180})
+
+    def test_non_interactive_run_skips_the_history_scan(self):
+        with mock.patch("gnomon.cli.local._claude_history_preflight") as preflight:
+            _, out = self._run_main([], isatty=False, stub_offer=False)
+        preflight.assert_not_called()
+        self.assertNotIn("Checking your Claude Code history", out)
+
+    def test_history_scan_announces_itself_before_it_runs(self):
+        offer, out = self._run_main([], isatty=True)
+        offer.assert_called_once_with()
+        self.assertIn("Checking your Claude Code history", out)
 
 
 if __name__ == "__main__":

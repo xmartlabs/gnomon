@@ -2,11 +2,12 @@
 # Smoke test against a RUNNING dashboard — the deployed artifact, not a dev
 # server. Walks the CLI's own sequence: sign in, upload, read the report.
 #
-# Usage: BASE=http://localhost:3000 TEAM_TOKEN=... ./scripts/smoke-e2e.sh
+# Usage: BASE=http://localhost:3000 TEAM_TOKEN=... DASHBOARD_KEY=... ./scripts/smoke-e2e.sh
 set -euo pipefail
 
 BASE="${BASE:-http://localhost:3000}"
 TEAM_TOKEN="${TEAM_TOKEN:-dev}"
+DASHBOARD_KEY="${DASHBOARD_KEY:-dev-dashboard}"
 CB="http://127.0.0.1:9/callback"   # never connected to; we only read the query
 
 pass() { printf '  ✓ %s\n' "$1"; }
@@ -46,12 +47,38 @@ REPORT=$(curl -fsS -X POST "$BASE/api/gnomon/ingest" \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['reportUrl'])")
 pass "ingested, report at $REPORT"
 
-echo "5. the report and the board render that upload"
-curl -fsS "$BASE$REPORT" | grep -q "Smoke Tester"
-curl -fsS "$BASE/" | grep -q "Smoke Tester"
+echo "5. the pages refuse a browser that has not signed in"
+LOGIN=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/")
+case "$LOGIN" in
+  "307 "*/login\?next=*) ;;
+  *) echo "expected a 307 to /login, got: $LOGIN" >&2; exit 1 ;;
+esac
+pass "the board redirects to /login"
+
+echo "6. the team token does not open the pages"
+LOC=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$BASE/api/login" \
+  --data-urlencode "dashboard_key=$TEAM_TOKEN" --data-urlencode "next=/")
+case "$LOC" in
+  "303 "*/login\?error=invalid*) ;;
+  *) echo "expected a 303 back to /login with error=invalid, got: $LOC" >&2; exit 1 ;;
+esac
+pass "TEAM_TOKEN is refused on /login"
+
+echo "7. the report and the board render that upload once signed in with the dashboard key"
+JAR=$(mktemp)
+trap 'rm -f "$JAR"' EXIT
+LOC=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -c "$JAR" -X POST "$BASE/api/login" \
+  --data-urlencode "dashboard_key=$DASHBOARD_KEY" --data-urlencode "next=/")
+case "$LOC" in
+  "303 "*/login*) echo "page sign-in was refused: $LOC" >&2; exit 1 ;;
+  "303 "*) ;;
+  *) echo "expected 303 after page sign-in, got: $LOC" >&2; exit 1 ;;
+esac
+curl -fsS -b "$JAR" "$BASE$REPORT" | grep -q "Smoke Tester"
+curl -fsS -b "$JAR" "$BASE/" | grep -q "Smoke Tester"
 pass "profile and team board both show the new person"
 
-echo "6. an unauthenticated upload is rejected"
+echo "8. an unauthenticated upload is rejected"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE/api/gnomon/ingest" \
   -H "Content-Type: application/json" -d '{}')
 [ "$code" = "401" ] || { echo "expected 401, got $code" >&2; exit 1; }

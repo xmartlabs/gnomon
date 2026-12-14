@@ -5,6 +5,7 @@ import glob
 from datetime import datetime, timedelta
 
 from gnomon.config import BASE
+from gnomon.sources import _compressed
 
 CODEX_DIR = os.path.join(os.path.expanduser(os.environ.get("CODEX_HOME", "~/.codex")), "sessions")
 GEMINI_DIR = os.path.expanduser("~/.gemini/tmp")
@@ -138,13 +139,47 @@ def _cursor_jsonl_files():
     return sorted(result)
 
 
+def _codex_rollout_files():
+    """Codex rollouts under sessions/ and the sibling archived_sessions/.
+
+    Codex compresses older rollouts to ``*.jsonl.zst`` and moves archived threads
+    out of sessions/, so reading only ``sessions/**/*.jsonl`` loses whole months.
+    One rollout is counted once across its forms: a plain copy wins over a
+    compressed one, and sessions/ wins over archived_sessions/. Files of the same
+    form are all kept, exactly as plain sessions/ files always were.
+    """
+    roots = [CODEX_DIR]
+    sessions_dir = os.path.normpath(CODEX_DIR)
+    # archived_sessions/ is a sibling of sessions/ in a Codex home. A custom
+    # --codex-dir that is not a sessions/ folder has no archive of its own.
+    if os.path.basename(sessions_dir) == "sessions":
+        roots.append(os.path.join(os.path.dirname(sessions_dir), "archived_sessions"))
+    decoder = _compressed.zstd_decoder_available()
+    by_stem = {}
+    skipped = set()
+    for rank, root in enumerate(roots):
+        for fp in _walk_ext(root, ".jsonl") + _walk_ext(root, ".jsonl.zst"):
+            compressed = fp.endswith(_compressed.ZSTD_SUFFIX)
+            stem = os.path.basename(fp)[:-len(".jsonl.zst" if compressed else ".jsonl")]
+            if compressed and not decoder:
+                skipped.add(stem)
+                continue
+            by_stem.setdefault(stem, []).append(((rank, compressed), fp))
+    _compressed.warn_skipped_once(len(skipped - set(by_stem)), "Codex")
+    chosen = []
+    for forms in by_stem.values():
+        best = min(form for form, _fp in forms)
+        chosen.extend(fp for form, fp in forms if form == best)
+    return sorted(chosen)
+
+
 def discover_sources(selected):
     out = []
     if "claude" in selected and os.path.isdir(BASE):
         for fp in _walk_ext(BASE, ".jsonl"):
             out.append(("claude", fp, "claude"))
-    if "codex" in selected and os.path.isdir(CODEX_DIR):
-        for fp in _walk_ext(CODEX_DIR, ".jsonl"):
+    if "codex" in selected:
+        for fp in _codex_rollout_files():
             out.append(("codex", fp, "codex"))
     if "gemini" in selected and os.path.isdir(GEMINI_DIR):
         for fp in _walk_ext(GEMINI_DIR, ".json"):

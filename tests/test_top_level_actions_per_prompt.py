@@ -35,7 +35,7 @@ from gnomon.scoring.inputs import build_scoring_inputs
 from gnomon.scoring.versioning import (
     AQ_VERSION, GSTACK_VERSION, IncompatibleScoreContract, SCORE_CONTRACT_ID,
     SCORING_INPUTS_VERSION, SKILL_DEDUP_INPUTS_VERSION,
-    TOP_LEVEL_ACTIONS_INPUTS_VERSION,
+    TOP_LEVEL_ACTIONS_INPUTS_VERSION, MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION,
 )
 
 _CWD = "/Users/demo/proj"
@@ -627,11 +627,11 @@ class TestSteeringIsUnmeasuredWhereSidechainCannotBeLabelled(unittest.TestCase):
 
 
 class TestScoreContractMovesWithTheNumeratorChange(unittest.TestCase):
-    def test_contract_is_nineteen(self):
-        self.assertEqual(SCORE_CONTRACT_ID, "19:19:19")
-        self.assertEqual(SCORING_INPUTS_VERSION, 19)
-        self.assertEqual(AQ_VERSION, 19)
-        self.assertEqual(GSTACK_VERSION, 19)
+    def test_contract_is_twenty_one(self):
+        self.assertEqual(SCORE_CONTRACT_ID, "21:21:21")
+        self.assertEqual(SCORING_INPUTS_VERSION, 21)
+        self.assertEqual(AQ_VERSION, 21)
+        self.assertEqual(GSTACK_VERSION, 21)
 
     def test_the_new_contract_has_its_own_fingerprint_entry(self):
         self.assertIn(SCORE_CONTRACT_ID, CALIBRATION_FINGERPRINTS)
@@ -713,7 +713,8 @@ class TestScoreContractMovesWithTheNumeratorChange(unittest.TestCase):
                 self.assertIsInstance(caught.exception, ReplayError)
                 self.assertIsInstance(caught.exception, IncompatibleScoreContract)
 
-        # v12 onwards stays replayable: the gate narrowed, it did not close.
+        # v12-v19 lack v20's monthly category and linked-worker inputs; v20 additionally
+        # lacks v21's change-session review/planning and descriptive-grounding inputs.
         for version in range(TOP_LEVEL_ACTIONS_INPUTS_VERSION,
                              SCORING_INPUTS_VERSION + 1):
             with self.subTest(version=version, expect="past the gate"):
@@ -721,7 +722,12 @@ class TestScoreContractMovesWithTheNumeratorChange(unittest.TestCase):
                     replay(_payload(version))
                 self.assertNotIsInstance(
                     caught.exception, IncompatibleActionsPerPromptBasis)
-                self.assertIn("scoring_inputs_by_source", str(caught.exception))
+                if version < MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION:
+                    self.assertIn("monthly", str(caught.exception).lower())
+                elif version < SCORING_INPUTS_VERSION:
+                    self.assertIn("review_covered_change_sessions", str(caught.exception))
+                else:
+                    self.assertIn("scoring_inputs_by_source", str(caught.exception))
 
     def test_the_pre_dedup_refusal_still_names_the_dedup(self):
         """The v8 boundary keeps its own message. A v5 payload is inadmissible for BOTH

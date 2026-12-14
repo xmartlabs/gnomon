@@ -220,6 +220,7 @@ class TestCursorPlanModeMetrics(unittest.TestCase):
         qualified planning numerator. A dated root event must take it."""
         acc = Accumulator()
         acc.begin_file("cursor", "s.jsonl")
+        # S10: planning practice is counted only on eligible change sessions.
         acc.observe({
             "type": "assistant", "sessionId": "s-plan",
             "timestamp": "2026-05-15T12:00:00.000Z", "isSidechain": False,
@@ -227,6 +228,15 @@ class TestCursorPlanModeMetrics(unittest.TestCase):
                 {"type": "tool_use", "name": "EnterPlanMode", "input": {}},
             ]},
         }, None, None)
+        for path in ("a.py", "b.py"):
+            acc.observe({
+                "type": "assistant", "sessionId": "s-plan",
+                "timestamp": "2026-05-15T12:01:00.000Z", "isSidechain": False,
+                "message": {"role": "assistant", "content": [{
+                    "type": "tool_use", "name": "Edit",
+                    "input": {"file_path": path, "old_string": "x", "new_string": "y"},
+                }]},
+            }, None, None)
         acc.end_file()
         behavior = acc.to_source_stats("cursor", None, None)["behavior"]
         self.assertEqual(behavior["planning_skill_sessions"], 1)
@@ -348,26 +358,27 @@ class TestCursorSkillFluencyScoring(unittest.TestCase):
 
 
 class TestCursorVerificationScoring(unittest.TestCase):
-    def test_review_skills_count_for_cursor_skill_reads(self):
+    def test_cursor_review_coverage_reaches_verification(self):
         from gnomon.scoring.aq import compute_aq
 
-        # 1000 tool calls over 10 sessions (100/session, inside the 39-179 real corpora
-        # span): the review-skill rate target implies >250 tool calls before one invocation
-        # stops maxing the term, so a 100-call corpus would be dropped by aq.py's rate
-        # evidence floor and prove nothing about whether Cursor's skill READS reach scoring.
-        # The rate is unchanged in kind (10 review reads is still well above target).
+        # S8: Cursor has the skill_reads capability, so its review skill reads count
+        # toward review coverage. 10 eligible change sessions, 4 reviewed after their last
+        # code write, none test-covered: Verification = .5 * 0/10 + .5 * 4/10 = 0.2.
         stats = {
             "corpus": {"sources": {"cursor": {}}},
             "volume": {"total_sessions": 10, "tool_calls_total": 1000},
             "stack": {"top_skills": [("code-review", 10)], "skills_all": [("code-review", 10)]},
             "tools": {},
-            "behavior": {"shell_test_runs": 0},
+            "behavior": {"shell_test_runs": 0, "ordered_facts_state": "measured",
+                         "eligible_change_sessions": 10,
+                         "test_covered_change_sessions": 0,
+                         "review_covered_change_sessions": 4},
         }
         aq = compute_aq(stats)
         craft = next(p for p in aq["pillars"] if p["name"] == "Craft")
         verification = next(a for a in craft["axes"] if a["name"] == "Verification")
-        self.assertEqual(verification["signals"]["review_skills"], 10)
-        self.assertGreater(verification["score"], 0.0)
+        self.assertEqual(verification["signals"]["review_coverage"], 0.4)
+        self.assertAlmostEqual(verification["normalized_score"], 0.2)
 
 
 class TestCursorModelMixScoring(unittest.TestCase):

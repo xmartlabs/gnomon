@@ -117,6 +117,79 @@ class TestReleaseWorkflowContract(unittest.TestCase):
         self.assertIn('GITHUB_SHA', self.text)
 
 
+def _job_block(workflow_text, job_name):
+    """Return the text of one job under `jobs:`, up to the next job."""
+    lines = workflow_text.splitlines()
+    start = lines.index(f"  {job_name}:")
+    block = [lines[start]]
+    for line in lines[start + 1:]:
+        if line.startswith("  ") and not line.startswith("    ") and line.strip():
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+class TestPublishToPyPI(unittest.TestCase):
+    """Build without credentials, then upload those exact files with them."""
+
+    def setUp(self):
+        self.text = WORKFLOW.read_text(encoding="utf-8")
+        self.release = _job_block(self.text, "release")
+        self.build = _job_block(self.text, "build-dist")
+        self.publish = _job_block(self.text, "publish-pypi")
+
+    def test_builds_after_the_release_and_publishes_after_the_build(self):
+        self.assertIn("needs: release", self.build)
+        self.assertIn("needs: build-dist", self.publish)
+        for job in (self.build, self.publish):
+            self.assertIn("github.ref == 'refs/heads/main'", job)
+
+    def test_only_the_publish_job_can_mint_an_oidc_token(self):
+        # Trusted publishing needs id-token: write. Only the upload job holds
+        # it; the release job runs the test suite and the build job runs the
+        # build backend, and neither may hold a token PyPI would accept.
+        self.assertIn("id-token: write", self.publish)
+        self.assertIn("environment: pypi", self.publish)
+        for job in (self.release, self.build):
+            self.assertNotIn("id-token", job)
+        top_level = self.text.split("\njobs:", 1)[0]
+        self.assertNotIn("id-token", top_level)
+
+    def test_the_token_job_runs_no_build_and_no_checkout(self):
+        self.assertNotIn("uv build", self.publish)
+        self.assertNotIn("actions/checkout", self.publish)
+        self.assertIn("actions/download-artifact@", self.publish)
+
+    def test_builds_the_dispatched_commit_and_checks_the_version(self):
+        self.assertIn("ref: ${{ github.sha }}", self.build)
+        build = _workflow_run_block(self.build, "Build the distribution")
+        self.assertIn('SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"', build)
+        self.assertLess(build.index("SOURCE_DATE_EPOCH"), build.index("uv build"))
+        self.assertIn("REQUESTED_VERSION: ${{ inputs.version }}", self.build)
+        self.assertIn('dist/gnomon_cli-${REQUESTED_VERSION}-py3-none-any.whl', build)
+        self.assertIn('dist/gnomon_cli-${REQUESTED_VERSION}.tar.gz', build)
+        self.assertIn("actions/upload-artifact@", self.build)
+
+    def test_publish_uses_trusted_publishing_and_skips_identical_files(self):
+        # "Re-run failed jobs" reuses the build-dist artifact, so a rerun after
+        # a partial upload sends the same bytes and check-url skips them.
+        publish = _workflow_run_block(self.publish, "Publish to PyPI")
+        self.assertIn("uv publish --trusted-publishing always", publish)
+        self.assertIn("--check-url https://pypi.org/simple/", publish)
+        self.assertNotIn("PYPI_TOKEN", self.text)
+        self.assertNotIn("password", self.publish.lower())
+
+    def test_actions_in_the_build_and_publish_jobs_are_pinned_to_commits(self):
+        # A tag can be moved by whoever controls the action's repository;
+        # these jobs produce or upload what PyPI serves, so pin commit SHAs.
+        refs = [line.split("@", 1)[1].split()[0]
+                for job in (self.build, self.publish)
+                for line in job.splitlines() if "uses:" in line]
+        self.assertGreaterEqual(len(refs), 4)
+        for ref in refs:
+            self.assertRegex(ref, r"^[0-9a-f]{40}$")
+
+
 class TestReleaseWorkflowFinalVerification(unittest.TestCase):
     def setUp(self):
         text = WORKFLOW.read_text(encoding="utf-8")

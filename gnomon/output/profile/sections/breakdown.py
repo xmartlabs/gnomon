@@ -11,7 +11,7 @@ from gnomon.scoring.gstack import savvy_cursor_model_mix_note
 # intended position beside the measured axes.
 _CANONICAL_AXES = {
     "Breadth": ("Orchestration", "Skill fluency", "Tool command (MCP + CLI)", "Discipline"),
-    "Craft": ("Verification", "Grounding", "Context Intelligence", "Compounding"),
+    "Craft": ("Verification", "Context Intelligence", "Compounding"),
     "Efficiency": ("Steering leverage", "Recovery"),
     "Savvy": ("Model mix", "Token economy"),
 }

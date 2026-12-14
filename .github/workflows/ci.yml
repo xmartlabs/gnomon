@@ -83,7 +83,7 @@ jobs:
       # An unquoted variable in one of those rm/docker calls is exactly the bug
       # shellcheck catches.
       - name: Lint the deploy shell
-        run: shellcheck dashboard/deploy/deploy.sh dashboard/deploy/tests/*.sh
+        run: shellcheck dashboard/deploy/deploy.sh dashboard/deploy/tests/*.sh dashboard/scripts/docker-entrypoint.sh
 
       - name: Compose config renders
         run: ./dashboard/deploy/tests/compose_test.sh
@@ -93,3 +93,6 @@ jobs:
 
       - name: Deploy workflow invariants hold
         run: ./dashboard/deploy/tests/workflow_test.sh
+
+      - name: Entrypoint warns without a data mount
+        run: ./dashboard/deploy/tests/entrypoint_test.sh

@@ -3,18 +3,27 @@ requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "xl-ai-insights"
-version = "0.4.0"
-description = "Analyze your local paxel builder profile with mirdash and get AI-powered tips"
+name = "gnomon-cli"
+version = "0.6.0"
+description = "Score how you work with AI coding agents, locally or on a team dashboard"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "Xmartlabs", email = "mirland@xmartlabs.com" }]
+authors = [{ name = "Xmartlabs", email = "opensource@xmartlabs.com" }]
 requires-python = ">=3.8"
 dependencies = []
 
+[project.urls]
+Homepage = "https://gnomon.xmartlabs.com/"
+Documentation = "https://xmartlabs.github.io/gnomon/get-started/install/"
+Source = "https://github.com/xmartlabs/gnomon"
+Issues = "https://github.com/xmartlabs/gnomon/issues"
+
 [project.scripts]
 xl-ai-insights = "gnomon.cli.insights:main"
+gnomon = "gnomon.cli.gnomon_cli:main"
+# Same CLI under the distribution name, so `uvx gnomon-cli` works with no --from.
+gnomon-cli = "gnomon.cli.gnomon_cli:main"
 
 [tool.setuptools]
 packages = ["gnomon", "gnomon.cli", "gnomon.upload", "gnomon.sources", "gnomon.analysis", "gnomon.scoring", "gnomon.output", "gnomon.output.profile", "gnomon.output.profile.sections"]

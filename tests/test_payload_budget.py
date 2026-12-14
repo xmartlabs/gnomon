@@ -45,7 +45,7 @@ out-of-scope concern for gnomon's overall payload, not something this
 capability created or can fix alone.
   1. Real 8-source data measures the baseline (everything EXCEPT this
      capability's two blocks) at ~89% of the cap already
-     (docs/metrics-by-source.md's "Upload payload budget" section).
+     (docs/metrics/scoring-reference.md's "Upload payload budget" section).
   2. In the fully-maxed SYNTHETIC worst case this module builds (every
      documented per-source/per-month list cap hit simultaneously across all
      8 sources, `_NAME_LEN=36` throughout), the PRE-EXISTING
@@ -88,6 +88,7 @@ from gnomon.scoring.versioning import (
     SCORING_INPUTS_VERSION, AQ_VERSION, GSTACK_VERSION, SCORE_CONTRACT_ID,
 )
 from gnomon.output.source_usage import build_source_usage, build_source_usage_monthly
+from gnomon.analysis.quotes import FUN_WORDS
 from gnomon.output.summary import _build_noticed_stats
 from gnomon.cli.local import MONTHLY_SELF_HEAL_MONTHS
 from gnomon.upload.mirdash import (
@@ -344,6 +345,9 @@ def _noticed_stats_monthly():
                          "files_hammered_over_15x": 500, "tool_errors": 90000,
                          "error_rate_per_100_tools": 4.5, "error_recovery_ratio": 0.987,
                          "polite_prompts": 5000, "questions_asked": 60000,
+                         # top_words is most_common(20) over the fixed FUN_WORDS list.
+                         "top_words": [(label, 10 ** 5) for label, _ in
+                                       sorted(FUN_WORDS, key=lambda w: -len(w[0]))[:20]],
                          "delegate_actions": 40000, "background_tasks": 3000,
                          "scheduled_actions": 2000, "fanout_median": 9,
                          "longest_run_minutes": 1440.0},

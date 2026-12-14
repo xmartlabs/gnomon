@@ -101,7 +101,8 @@ class TestScoringInputsBySource(unittest.TestCase):
     _VOLUME = {"total_sessions", "total_prompts", "total_instructions",
                "tool_calls_total", "sidechain_tool_calls", "thinking_blocks"}
     _VELOCITY = {"active_hours", "tool_churn_edit_write", "shell_authored_lines_est"}
-    _BEHAVIOR = {"planning_ratio_explore_to_doing", "actions_per_prompt", "questions_asked",
+    _BEHAVIOR = {"planning_ratio_explore_to_doing", "planning_ratio_without_thinking",
+                 "actions_per_prompt", "questions_asked",
                  "error_recovery_ratio", "error_rate_per_100_tools", "api_errors_retries",
                  "fanout_median", "max_session_fanout", "shell_test_runs",
                  "plan_sessions", "planning_skill_sessions",
@@ -110,6 +111,8 @@ class TestScoringInputsBySource(unittest.TestCase):
                  "planning_skill_session_scope_state",
                  "planning_skill_session_share", "planning_skill_session_coverage",
                  "eligible_change_sessions", "test_covered_change_sessions",
+                 "review_covered_change_sessions", "browser_checked_change_sessions",
+                 "static_only_change_sessions",
                  "planned_eligible_sessions",
                  "evidence_eligible_sessions", "orchestratable_sessions",
                  "delegated_orchestratable_sessions", "ordered_facts_state",
@@ -344,16 +347,15 @@ class TestPlanCeremonyToolCounting(unittest.TestCase):
         as opposed to the legacy plan_sessions union."""
         return self._source_stats(tool)["behavior"]["planning_skill_sessions"]
 
-    def test_exit_plan_mode_is_a_qualified_planning_signal(self):
+    def test_exit_plan_mode_without_change_is_not_in_qualified_numerator(self):
         # Claude Code native plan mode (shift+tab -> present plan -> approve) produces an
         # approved plan before any code is written. That is the same construct a planning
-        # Skill expresses, so it must reach the numerator that scores, not only the dead
-        # legacy union.
-        self.assertEqual(self._qualified_count("ExitPlanMode"), 1)
+        # Skill expresses, but plan-only sessions are outside the eligible-change denominator.
+        self.assertEqual(self._qualified_count("ExitPlanMode"), 0)
 
-    def test_enter_plan_mode_is_a_qualified_planning_signal(self):
+    def test_enter_plan_mode_without_change_is_not_in_qualified_numerator(self):
         # Cursor's create_plan / switch_mode(plan) normalize to EnterPlanMode.
-        self.assertEqual(self._qualified_count("EnterPlanMode"), 1)
+        self.assertEqual(self._qualified_count("EnterPlanMode"), 0)
 
     def test_todo_write_is_not_a_qualified_planning_signal(self):
         # The todo family is execution bookkeeping the agent maintains on its own, not a
@@ -412,9 +414,9 @@ class TestPlanCeremonyToolCounting(unittest.TestCase):
         self.assertNotIn("plan", dict(st["top_skills"]))
         self.assertNotIn("plan", dict(st["skills_all"]))
         self.assertEqual(st["skills_total"], 0)
-        # ...even though the same session now credits the qualified planning numerator.
+        # Plan mode remains diagnostic, but does not count without eligible code change.
         # Proves the plan-mode marker does not route through _record_skill.
-        self.assertEqual(stats["behavior"]["planning_skill_sessions"], 1)
+        self.assertEqual(stats["behavior"]["planning_skill_sessions"], 0)
 
     def test_plan_sessions_never_exceeds_total_sessions(self):
         # Invariant: plan_sessions (numerator) must never exceed total_sessions
@@ -445,7 +447,7 @@ class TestPlanCeremonyToolCounting(unittest.TestCase):
         block = paxel.build_summary(stats)["scoring_inputs_by_source"]["claude"]
         may = next(m for m in block["monthly"] if m["month"] == "2026-05")
         self.assertEqual(may["behavior"]["plan_sessions"], 1)
-        self.assertEqual(may["behavior"]["planning_skill_sessions"], 1)
+        self.assertEqual(may["behavior"]["planning_skill_sessions"], 0)
 
 
 class TestPlanCeremonyIsNeitherExploreNorDoing(unittest.TestCase):
@@ -595,7 +597,9 @@ class TestPlanningCeremonyCallsLeaveTheDoingDenominator(unittest.TestCase):
         stats = self._stats([self._edit(), self._tool(
             "Bash", {"command": "cat /Users/me/.codex/skills/writing-plans/SKILL.md"})])
         self.assertEqual(stats["behavior"]["planning_dispatch_actions"], 0)
-        self.assertEqual(self._ratio(stats), 1.0)
+        # A read-only `cat` is exploration (S8), so it joins the numerator rather than
+        # leaving the denominator as a ceremony would: 3 explore / 1 Edit.
+        self.assertEqual(self._ratio(stats), 3.0)
 
     def test_monthly_slice_subtracts_ceremony_like_the_corpus(self):
         """The monthly ratio is a second implementation in scoring/inputs.py that rebuilds

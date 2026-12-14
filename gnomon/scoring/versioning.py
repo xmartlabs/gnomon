@@ -1,4 +1,25 @@
-# Current scoring contract (19:19:19).
+# Current scoring contract (21:21:21).
+#
+# v21 makes Grounding descriptive-only, scores Verification from test and review coverage
+# across eligible change sessions, and measures planning practice over planning-capable
+# change sessions with an explicit unmeasured-source split. These changes produce real score
+# deltas; removing REVIEW_SKILLS_PER_CALL_TARGET from the fingerprinted calibration set is
+# also a real calibration delta. v20 payloads lack review coverage, the revised planning
+# numerator/denominator, and descriptive grounding inputs, so replay must refuse them rather
+# than stamp v21 on counters that cannot reproduce these scores.
+#
+#
+# v20 corrects score inputs and attribution across S5-S9: paired Codex shell-test outcomes
+# now resolve Verification; linked codex_exec rollouts count as delegated child work and
+# their launching Bash as one dispatch; send_message is a dispatch; non-interpolated and
+# escaped template literals are parsed; read-only Bash is explore, with monthly planning
+# ratios using per-month categories; Anthropic fable is tiered above opus; performance-review
+# HR skills are not review skills; and Codex shell skill reads count once per session and
+# skill, only for visible read commands, which moves skill counts and planning. These are
+# measurement corrections, not score optimization: corpora containing these shapes have
+# real score deltas (Verification, Grounding/planning ratio, Orchestration, routing and AQ).
+# Historical v19 payloads lack monthly category counts and linked codex_exec attribution, so
+# replay must reject them rather than label v19-derived numbers with this contract.
 #
 # v19 names and fingerprints every score-affecting gstack target and five AQ targets that
 # were previously inline and unregistered. The formulas and values are unchanged; the
@@ -134,9 +155,9 @@
 #
 # Contract IDs are comparison boundaries. Calibration fingerprints are append-only:
 # a score-affecting change requires a new ID and fingerprint entry.
-SCORING_INPUTS_VERSION = 19
-AQ_VERSION = 19
-GSTACK_VERSION = 19
+SCORING_INPUTS_VERSION = 21
+AQ_VERSION = 21
+GSTACK_VERSION = 21
 # First input version with deduplicated per-session skill counters. Earlier
 # payloads use different persisted quantities and cannot be replayed against these targets.
 SKILL_DEDUP_INPUTS_VERSION = 8
@@ -144,6 +165,12 @@ SKILL_DEDUP_INPUTS_VERSION = 8
 # `total_instructions`. Earlier payloads lack the sidechain breakdown required to
 # reconstruct that ratio, so replay rejects them at this boundary.
 TOP_LEVEL_ACTIONS_INPUTS_VERSION = 12
+# First input version with per-month categories and linked Codex worker attribution, both
+# required to reproduce the v20 monthly planning ratio and delegation counters.
+MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION = 20
+# First input version with change-session review coverage, planning practice's measured /
+# unmeasured split, and descriptive grounding inputs.
+CHANGE_SESSION_COVERAGE_INPUTS_VERSION = 21
 SCORE_CONTRACT_ID = f"{SCORING_INPUTS_VERSION}:{AQ_VERSION}:{GSTACK_VERSION}"
 COMPARISON_POLICY = "same_score_contract_id_only"
 

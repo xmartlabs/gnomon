@@ -44,20 +44,17 @@ export function DataTable<T extends { id?: string | number }>({
               style={{
                 textAlign: c.align === "right" ? "right" : "left",
                 padding: "0 var(--space-5) var(--space-4) 0",
-                borderBottom: "var(--rule-width) solid var(--rule-strong)",
-                fontFamily: "var(--font-figure)",
-                fontSize: "var(--size-label)",
-                fontWeight: "var(--weight-medium)",
-                letterSpacing: "var(--tracking-label)",
-                textTransform: "uppercase",
-                color: "var(--text-tertiary)",
+                borderBottom: "var(--rule-width) solid var(--rule-default)",
+                fontSize: "var(--size-body-sm)",
+                fontWeight: "var(--weight-semibold)",
+                color: "var(--text-secondary)",
                 whiteSpace: "nowrap",
               }}
             >
               {c.header}
             </th>
           ))}
-          {clickable && <th aria-hidden="true" style={{ borderBottom: "var(--rule-width) solid var(--rule-strong)" }} />}
+          {clickable && <th aria-hidden="true" style={{ borderBottom: "var(--rule-width) solid var(--rule-default)" }} />}
         </tr>
       </thead>
       <tbody>
@@ -91,12 +88,12 @@ export function DataTable<T extends { id?: string | number }>({
                 key={c.key}
                 style={{
                   textAlign: c.align === "right" ? "right" : "left",
-                  padding: "var(--space-5) var(--space-5) var(--space-5) 0",
+                  padding: "var(--space-6) var(--space-5) var(--space-6) 0",
                   borderBottom: "var(--rule-width) solid var(--rule-subtle)",
                   font: c.figure ? undefined : "var(--type-body)",
                   fontFamily: c.figure ? "var(--font-figure)" : "var(--font-ui)",
-                  fontSize: c.figure ? "var(--size-metric-xs)" : c.muted ? "var(--size-body-sm)" : "var(--size-body)",
-                  fontWeight: c.figure ? "var(--weight-medium)" : "var(--weight-regular)",
+                  fontSize: c.figure ? "var(--size-body-lg)" : c.muted ? "var(--size-body-sm)" : "var(--size-body)",
+                  fontWeight: c.figure ? "var(--weight-semibold)" : "var(--weight-regular)",
                   fontVariantNumeric: c.figure ? "tabular-nums" : undefined,
                   color: c.muted ? "var(--text-secondary)" : "var(--text-primary)",
                   whiteSpace: c.wrap ? "normal" : "nowrap",
@@ -106,7 +103,7 @@ export function DataTable<T extends { id?: string | number }>({
               </td>
             ))}
             {clickable && (
-              <td style={{ padding: "var(--space-5) 0", textAlign: "right", borderBottom: "var(--rule-width) solid var(--rule-subtle)" }}>
+              <td style={{ padding: "var(--space-6) 0", textAlign: "right", borderBottom: "var(--rule-width) solid var(--rule-subtle)" }}>
                 <span
                   style={{
                     font: "var(--type-body-sm)",
@@ -115,7 +112,7 @@ export function DataTable<T extends { id?: string | number }>({
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {actionLabel} ›
+                  {actionLabel} →
                 </span>
               </td>
             )}

@@ -22,7 +22,7 @@ export async function SuggestionsCard({ db, profile }: { db: Db; profile: Person
           }}
         >
           {s.text}
-          <span className="sr-only"> — eje: {s.axis}</span>
+          <span className="sr-only"> (axis: {s.axis})</span>
         </p>
       ))}
     </>

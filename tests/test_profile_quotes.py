@@ -43,13 +43,13 @@ class TestProfileQuotes(unittest.TestCase):
         self.assertEqual(page.count('class="quote-card"'), 3)
         self.assertEqual(page.count('class="gn-empty"'), 3)
         self.assertIn(
-            "No go-to prompt this month — nothing you typed repeated 3+ times "
+            "No go-to prompt this month. Nothing you typed repeated 3+ times "
             "across 2+ sessions.", page)
         self.assertIn(
-            "No crash-out this month — none of your 17 prompts read as heated. "
+            "No crash-out this month. None of your 17 prompts read as heated. "
             "It shows up once one does.", page)
         self.assertIn(
-            "No off-the-cuff line this month — none of your 17 prompts made it "
+            "No off-the-cuff line this month. None of your 17 prompts made it "
             "through the secrets/PII filter as a short, unfiltered ask.", page)
 
     def test_quotes_are_escaped_in_html_and_script_json(self):

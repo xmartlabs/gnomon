@@ -37,7 +37,7 @@ LINKED_ROUTING_SUCCESS_RATE_TARGET = 0.40
 # PER_CALL_TARGET was removed because the Discipline task-tool term saturated for virtually
 # everyone (~3.2x target) and was dropped as non-discriminating todo-tool ceremony.
 SKILLS_TOTAL_PER_CALL_TARGET = 0.009
-REVIEW_SKILLS_PER_CALL_TARGET = 0.004
+REVIEW_SKILLS_PER_CALL_TARGET = 0.004  # retained for non-scoring diagnostics in cli/local.py
 COMPOUNDING_WRITES_PER_CALL_TARGET = 0.0018
 API_RETRIES_PER_100_TOOLS_TARGET = 2.0
 
@@ -50,8 +50,13 @@ RATE_MIN_EXPECTED_AT_TARGET = 1.0
 # ---- Ordered-planning calibration -------------------------------------------------
 # These constants define eligibility and ordered-plan evidence. Recalibrate them
 # together because each changes the population used by the others.
+STATIC_CHECK_CREDIT = 0.5    # a change session verified only by a typecheck or lint
 CHURN_MIN = 80              # net changed lines (C2): single-file eligibility via churn
 WINDOW = 72 * 3600           # seconds (C4): cross-session plan-credit lookback window
+# seconds (#125): a review after, or a plan before, a change session's first code write
+# links to it from another session on the same git branch only within this span, so a
+# branch name reused in another repository or months later does not link.
+BRANCH_LINK_WINDOW = 14 * 24 * 3600
 PLAN_MIN_LINES = 8          # net lines (C6): minimum substantive plan-file size
 PLAN_MIN_STEPS = 3          # distinct todo/task steps (C6): raised from 2 (anti-theater)
 MIN_ELIGIBLE_SESSIONS = 5   # sessions (C7): below this, drop+renormalize (noise floor)
@@ -103,7 +108,7 @@ STEERING_LEVERAGE_DECAY_SPAN = 40
 STEERING_LEVERAGE_BAND_VALIDATED = False
 
 _MODEL_TIERS = {
-    "anthropic": (("opus", 3), ("sonnet", 2), ("haiku", 1)),
+    "anthropic": (("fable", 4), ("opus", 3), ("sonnet", 2), ("haiku", 1)),
     "openai": (("pro", 4), ("mini", 2), ("nano", 1), ("gpt-", 3), ("codex", 3)),
 }
 
@@ -448,11 +453,12 @@ def compute_aq(stats):
     # shell_test_runs / tool_calls density was confounded by delegation (sidechain tool calls
     # inflate the denominator), so it did not measure whether the developer verified their
     # changes. coverage = (eligible change-sessions that also ran a shell test) /
-    # eligible_change_sessions, scored as a PURE FRACTION with NO fitted target (sat(_, 1.0),
-    # exactly like Grounding) so it needs no calibration band. It is N/A (None -> wsum
-    # renormalizes onto review_skills) when ordered facts are not measured -- the same
+    # eligible_change_sessions, scored as a PURE FRACTION with NO fitted target (sat(_, 1.0)),
+    # so it needs no calibration band. It is N/A (None -> wsum renormalizes onto the
+    # remaining measured coverage term, or drops the axis when both are absent) when ordered
+    # facts are not measured -- the same
     # fail-closed guard Context Intelligence applies on ordered_facts_state and
-    # eligible_change_sessions. review skills stays a per-tool-call rate.
+    # eligible_change_sessions. Review skills remain a raw diagnostic only.
     #
     # ABSENT vs MEASURED ZERO. `inputs.py` no longer defaults a missing key to 0 (it
     # projects absence as None), so a legacy/foreign payload that never measured coverage
@@ -475,36 +481,28 @@ def compute_aq(stats):
     # also floor it at 0 here — otherwise the ratio (and, since sat(x, 1.0) =
     # min(1.0, x/target) does not bound from below either, the SCORED term
     # too) goes negative and unfairly lowers Verification.
-    _test_covered_clamped = (max(0, min(_test_covered, eligible))
-                             if _test_covered_measured and eligible else _test_covered)
-    _verif_coverage = (_test_covered_clamped / eligible
-                       if _test_covered_measured and eligible else None)
-    # F8 — same C7 significance floor as ordered_planning/planning_habit below:
-    # a coverage ratio over fewer than MIN_ELIGIBLE_SESSIONS eligible sessions
-    # is noise (e.g. 100% over 1 session), so drop the term (None ->
-    # renormalized onto review_skills) instead of scoring it.
-    verification_coverage = (None if (ordered_state != "measured" or not eligible
-                                      or not _test_covered_measured
-                                      or eligible < MIN_ELIGIBLE_SESSIONS)
-                             # OBS 2 — belt-and-suspenders: the numerator clamp above
-                             # already guarantees _verif_coverage is in [0, 1] here, but
-                             # clamp both bounds explicitly so the SCORED term can never
-                             # go negative even if the numerator clamp is bypassed.
-                             else max(0.0, min(1.0, _verif_coverage)))
-    verification = wsum((.5, verification_coverage, None),
-                        (.5, rate(review_n, REVIEW_SKILLS_PER_CALL_TARGET), "skill_reads"),
-                        axis="Verification")
-    # Grounding is a PURE FRACTION with no fitted target: parity (one explore-or-reason
-    # action per doing action) is full marks, and the ratio is saturated there because
-    # exploring MORE than you build is not a further virtue to reward.
-    #
-    # KNOWN LIMITATION (issue #72, five corpora): observed ratios spanned 0.974-1.469 and
-    # every corpus scored at or within half a point of this ceiling, so above 1.0 the term
-    # carries no information and does not separate people IN THAT RANGE. Whether it
-    # discriminates below parity is unmeasured. Raising the ceiling would be a genuine
-    # recalibration -- it needs a production distribution, not a re-read of the formula --
-    # so the target stays 1.0 and the limitation is published instead of quietly carried.
-    grounding = sat(b.get("planning_ratio_explore_to_doing", 0), 1.0)
+    def _session_coverage(covered):
+        """(raw ratio, scored term) for a per-change-session coverage numerator.
+
+        The raw ratio is None when the numerator is absent or there is no denominator; the
+        numerator is clamped into [0, eligible] first (F9, OBS 2), so the ratio is in [0, 1].
+        The scored term is also None below the C7 significance floor (F8) or when ordered
+        facts are not measured, so wsum renormalizes onto the other term."""
+        if covered is None or not eligible:
+            return None, None
+        raw = max(0, min(covered, eligible)) / eligible
+        if ordered_state != "measured" or eligible < MIN_ELIGIBLE_SESSIONS:
+            return raw, None
+        return raw, raw
+
+    # A session verified only by a typecheck or lint counts half: it proves the code
+    # compiles and follows its rules, not that it behaves. An older payload without the
+    # field scores test runs alone.
+    _static_only = b.get("static_only_change_sessions")
+    _verification_numerator = (None if _test_covered is None
+                               else _test_covered + STATIC_CHECK_CREDIT * (_static_only or 0))
+    _verif_coverage, verification_coverage = _session_coverage(_verification_numerator)
+    # Grounding is descriptive rather than scored because the ratio includes model thinking.
     # Context Intelligence: PURE per-session grounding COVERAGE, not knowledge-MCP call/
     # server volume (the old `<50 calls` gate was gameable by auto-fired knowledge-MCP
     # calls with zero relationship to authored output). A session is "grounded" when a
@@ -539,16 +537,20 @@ def compute_aq(stats):
                                  COMPOUNDING_WRITES_PER_CALL_TARGET), None),
                        (.4, (1.0 if _compounding_skills_matched else 0.6), "skill_reads"),
                        axis="Compounding")
+    _review_covered = b.get("review_covered_change_sessions")
+    _, review_coverage = _session_coverage(_review_covered)
+    # Test and review coverage are both per-change-session fractions. A missing review
+    # numerator remains unmeasured and is dropped by wsum rather than scored as zero.
     _review_skills_applicable = "skill_reads" in caps
-    # v17 — disclose per-session COVERAGE (numerator / denominator / ratio) in place of the
-    # dropped test-run density rate_facts. coverage is None whenever the term was NOT scored
-    # (ordered facts unmeasured or no eligible change-sessions), so a consumer never reads a
-    # ratio off a term the scorer refused. The raw shell_test_runs count stays a published
-    # diagnostic (still emitted, still fed to gstack/insights) without the *_per_call rate.
     verification_signals = {
         "tool_calls": tool_calls,
         "shell_test_runs": b.get("shell_test_runs", 0),
         "test_covered_change_sessions": _test_covered,
+        "review_covered_change_sessions": _review_covered,
+        # Diagnostic: change sessions a browser or simulator check covered (already in
+        # test_covered_change_sessions).
+        "browser_checked_change_sessions": b.get("browser_checked_change_sessions"),
+        "static_only_change_sessions": _static_only,
         "eligible_change_sessions": eligible,
         # None whenever the coverage term was NOT scored (ordered facts unmeasured or no
         # eligible change-sessions), so a consumer never reads a ratio off a refused term.
@@ -559,15 +561,22 @@ def compute_aq(stats):
         # — the SCORED term already clamps the same way.
         "test_coverage": (round(max(0.0, min(_verif_coverage, 1.0)), 4)
                           if verification_coverage is not None else None),
+        "review_coverage": (round(review_coverage, 4)
+                            if review_coverage is not None else None),
+        "review_skills": review_n,
     }
+    # Preserve the per-call reading for diagnostics (`--tools`); only per-session coverage
+    # participates in the Verification score.
     if _review_skills_applicable:
         verification_signals.update(
             rate_facts("review_skills", review_n, REVIEW_SKILLS_PER_CALL_TARGET))
     else:
         verification_signals["review_skills_applicable"] = False
+    verification = wsum((.5, verification_coverage, None),
+                        # A source that cannot observe skill use cannot show a review either.
+                        (.5, review_coverage, "skill_reads"), axis="Verification")
     craft_axes = [
         ("Verification", 35, verification, verification_signals),
-        ("Grounding", 25, grounding, {"planning_ratio": b.get("planning_ratio_explore_to_doing", 0)}),
         ("Context Intelligence", 20, context_intel,
          {"grounded_sessions": grounded, "write_sessions": ci_denom,
           "total_sessions": sessions,
@@ -707,6 +716,10 @@ def compute_aq(stats):
         # `linked_model_routing_state`, `sidechain_label_state`) applied to the OUTPUT rather
         # than the input: "scored", or which of the two absences applies.
         "steering_leverage": {"state": steering_state, "actions_per_prompt": app},
+        "descriptive": {"grounding": {
+            "planning_ratio": b.get("planning_ratio_explore_to_doing", 0),
+            "planning_ratio_without_thinking": b.get("planning_ratio_without_thinking"),
+        }},
         "mcp_vs_cli": {"cli_calls": cli_calls, "cli_distinct": t.get("clis_distinct", 0),
                        "mcp_calls": mcp_calls, "mcp_distinct": t.get("mcp_servers_distinct", 0),
                        "ratio": round(cli_calls / mcp_calls, 1) if mcp_calls else None},

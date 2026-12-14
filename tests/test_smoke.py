@@ -178,7 +178,7 @@ class TestPipeline(unittest.TestCase):
         self.assertNotIn("Execution", card_json)
 
     def test_summary_flag(self):
-        # --summary writes the shareable subset of docs/metrics-evaluation.md: the 8
+        # --summary writes the shareable subset of docs/get-started/usage.md: the 8
         # measured metrics + monthly progression + profile + noticed_stats, and NOTHING
         # verbatim (prompts / quotes / skill names) — safe-to-share by construction.
         _, out = _run(self, ["--summary"])
@@ -206,7 +206,10 @@ class TestPipeline(unittest.TestCase):
             # block bought only exactness and was dropped entirely), and no
             # `bucket_scoring_inputs` block ships either since v11 removed the recency
             # blend that produced it. payload_features.omitted names both.
-            "payload_features"})
+            "payload_features",
+            # Design AQ (gnomon/scoring/design.py): designers' habits across the design
+            # process, numbers and tool names only. Deliberate ceremony edit for this pin.
+            "design"})
         # profile must have the expected sub-keys
         prof = summary["profile"]
         self.assertEqual(set(prof), {"aq", "archetype", "scores", "steering",

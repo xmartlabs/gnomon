@@ -20,6 +20,8 @@ const toNum = (v: unknown): number => Number(v) || 0;
 export type ModelUsage = { modelId: string; model: string; tokens: number; cost: number };
 export type MonthUsage = { monthKey: string; byModel: ModelUsage[] };
 export type AqPoint = { monthKey: string; aq: number };
+/** A team month on the trend: `aq` is null when nobody was scored that month. */
+export type TeamAqPoint = { monthKey: string; aq: number | null };
 
 export function monthEntry(summary: any, monthKey: string): any | null {
   return arr(summary?.progression_monthly).find((e: any) => e?.month === monthKey) ?? null;
@@ -172,9 +174,10 @@ export function personRow(
   const cur = summaries.find((s) => s.monthKey === monthKey)?.summary;
   const { trend, aq, delta } = aqAt(summaries, monthKey);
 
-  // Top pillar = best score relative to its own weight, so a heavy pillar
-  // doesn't win purely by carrying more points.
-  const rank = (p: any) => toNum(p?.score) / (toNum(p?.weight) || 1);
+  // Top pillar = best pillar score. Each pillar is already scored 0-100; its
+  // weight is only its share of AQ, so dividing by it would crown the
+  // lightest pillar (Savvy, 15%) instead of the strongest one.
+  const rank = (p: any) => toNum(p?.score);
   const best = arr(cur?.profile?.aq?.pillars).reduce(
     (a: any, b: any) => (a === null || rank(b) > rank(a) ? b : a),
     null
@@ -201,6 +204,8 @@ export type TeamOverview = {
   avgAq: number | null;
   avgAqDelta: number | null;
   currentMonth: string | null;
+  /** The uploaded month just before `currentMonth`, which "vs <month>" names; null when there is none. */
+  previousMonth: string | null;
   coverage: { withCurrentMonth: number; total: number };
   tokensCurrentMonth: number;
   costCurrentMonth: number;
@@ -213,7 +218,7 @@ export type TeamOverview = {
   pillarAverages: { name: string; weight: number; avgScore: number }[];
   tierDistribution: { tier: string; count: number }[];
   modelMix: ModelShare[];
-  teamAqTrend: AqPoint[];
+  teamAqTrend: TeamAqPoint[];
 };
 
 const TIER_ORDER = ["Elite", "Advanced", "Proficient", "Adequate", "Apprentice", "Novice"] as const;
@@ -394,6 +399,7 @@ export function buildTeamOverview(db: Db, month?: string): TeamOverview {
     avgAq: avg(covered.map((c) => c.aq)),
     avgAqDelta: avg(covered.map((c) => c.delta).filter((x): x is number => x !== null)),
     currentMonth: selectedMonth,
+    previousMonth: prevMonth ?? null,
     coverage: { withCurrentMonth: covered.length, total: people.length },
     tokensCurrentMonth: sumTokens(monthByModel),
     costCurrentMonth: sumCost(monthByModel),
@@ -408,7 +414,7 @@ export function buildTeamOverview(db: Db, month?: string): TeamOverview {
     modelMix: teamModelMix(monthByModel),
     teamAqTrend: [...availableMonths].reverse().map((mk) => ({
       monthKey: mk,
-      aq: avg((coveredByMonth.get(mk) ?? []).map((c) => c.aq)) ?? 0,
+      aq: avg((coveredByMonth.get(mk) ?? []).map((c) => c.aq)),
     })),
   };
 }
@@ -422,7 +428,7 @@ export type PersonProfile = {
   aq: number; tier: string; delta: number | null;
   levelOverTime: AqPoint[];
   pillars: { name: string; weight: number; score: number;
-             axes: { name: string; weight: number; score: number }[] }[];
+             axes: { name: string; weight: number; score: number; signals: Record<string, unknown> }[] }[];
   // `value` is null when the summary carries no score for that key — printing
   // 0.0 would read as a real, very low score rather than missing data.
   scorecard: { key: "execution" | "planning" | "engineering"; value: number | null; gloss: string;
@@ -492,6 +498,7 @@ export function buildPersonProfile(db: Db, personId: number, monthKey: string): 
       name: String(p?.name ?? ""), weight: toNum(p?.weight), score: toNum(p?.score),
       axes: arr(p?.axes).map((a: any) => ({
         name: String(a?.name ?? ""), weight: toNum(a?.weight), score: toNum(a?.score),
+        signals: a?.signals && typeof a.signals === "object" && !Array.isArray(a.signals) ? a.signals : {},
       })),
     })),
     scorecard,

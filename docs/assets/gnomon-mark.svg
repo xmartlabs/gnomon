@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="32" height="32" role="img" aria-label="gnomon">
+  <style>
+    .ink { stroke: #222831; }
+    .reading { stroke: #EE1A64; }
+    @media (prefers-color-scheme: dark) {
+      .ink { stroke: #E3E5E8; }
+      .reading { stroke: #F4508A; }
+    }
+  </style>
+  <path class="ink" d="M32 13.6L11 50H53" fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="reading" d="M37.2 43.5A27 27 0 0 0 29.8 30.6" fill="none" stroke-width="4.5" stroke-linecap="round"/>
+</svg>
