@@ -5,8 +5,10 @@ import copy
 import importlib.util
 import io
 import json
+import math
 import os
 import random
+import re
 import shutil
 import tempfile
 import unittest
@@ -192,6 +194,55 @@ class CalibrationKitTests(unittest.TestCase):
             kit.bootstrap(payload, 40, random.Random(1))
         self.assertEqual(len(seen), 40)
         self.assertNotIn(True, seen)
+
+    def test_bootstrap_leaves_static_only_alone_when_tested_is_absent(self):
+        # The scorer ignores static-only sessions without a test-covered count, so there is
+        # nothing to resample and the counter must reach the score unchanged.
+        payload = copy.deepcopy(self.covered)
+        _behavior(payload).pop("test_covered_change_sessions")
+        _behavior(payload)["static_only_change_sessions"] = 40
+        _behavior(payload)["review_covered_change_sessions"] = 30
+        seen = []
+        real = kit.score
+
+        def spy(p):
+            b = _behavior(p)
+            seen.append((b.get("test_covered_change_sessions"), b["static_only_change_sessions"]))
+            return real(p)
+
+        with mock.patch.object(kit, "score", spy):
+            kit.bootstrap(payload, 40, random.Random(1))
+        self.assertEqual(set(seen), {(None, 40)})
+
+    def test_bootstrap_caps_static_only_at_the_sessions_tested_leaves(self):
+        # Malformed counts (tested + static-only above eligible) cannot both be drawn from one
+        # set of sessions: static-only gets what tested leaves, like the scorer's clamp.
+        payload = copy.deepcopy(self.covered)
+        b = _behavior(payload)
+        b["test_covered_change_sessions"], b["static_only_change_sessions"] = 80, 40
+        seen = []
+        real = kit.score
+
+        def spy(p):
+            c = _behavior(p)
+            seen.append((c["test_covered_change_sessions"], c["static_only_change_sessions"]))
+            return real(p)
+
+        with mock.patch.object(kit, "score", spy):
+            kit.bootstrap(payload, 200, random.Random(1))
+        self.assertTrue(all(t + s <= 100 for t, s in seen))
+        self.assertAlmostEqual(sum(s for _, s in seen) / len(seen), 20, delta=2)
+
+    def test_the_month_to_month_ratio_is_the_95_percent_bound_of_a_difference(self):
+        # A 95% range is 3.92 sd wide; two independent months differ by under 1.96 * sqrt(2) sd.
+        self.assertAlmostEqual(kit.MONTH_DIFF_RATIO, 1.96 * math.sqrt(2) / 3.92)
+
+    def test_the_workflow_doc_counts_the_targets_the_kit_moves(self):
+        path = os.path.join(_ROOT, "skills", "metrics-research", "references", "workflow.md")
+        with open(path) as fh:
+            counts = [int(n) for n in re.findall(r"(\d+) targets", fh.read())]
+        self.assertTrue(counts)
+        self.assertEqual(set(counts), {len([t for t in NAMES if hasattr(aq, t)])})
 
     def test_bootstrap_has_no_range_without_session_shares(self):
         self.assertIsNone(kit.bootstrap(self.single, 40, random.Random(1)))
