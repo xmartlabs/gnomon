@@ -579,6 +579,8 @@ def _git_runs_tests(words):
     for i, word in enumerate(words):
         if word == "run" and "bisect" in words[1:i]:
             return _test_run_segment(words[i + 1:])
+        if "rebase" not in words[1:i]:
+            continue
         if word in ("-x", "--exec") and i + 1 < len(words):
             return bash_runs_tests(words[i + 1])
         if word.startswith("--exec="):
