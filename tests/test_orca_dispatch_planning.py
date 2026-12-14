@@ -108,6 +108,20 @@ class TestOrcaDispatchPlanning(unittest.TestCase):
         reader = _coordinator(command="orca orchestration check --wait --types worker_done --json")
         self.assertEqual(self._practice(reader, _worker()), [(0, 1)] * 4)
 
+    def test_a_dispatch_id_in_a_later_prompt_does_not_link(self):
+        # Pasting a worker's instructions into a session that started on its own.
+        worker = _worker()
+        worker.insert(0, _event(WORKER, "2026-06-01T12:00:09Z", "fix the export", role="user"))
+        self.assertEqual(self._practice(_coordinator(), worker), [(0, 1)] * 4)
+
+    def test_a_command_that_only_prints_worker_start_is_no_dispatch(self):
+        printer = _coordinator(command='echo "orca orchestration worker-start --task task_1"')
+        self.assertEqual(self._practice(printer, _worker()), [(0, 1)] * 4)
+
+    def test_a_dispatch_after_cd_counts(self):
+        self.assertEqual(self._practice(_coordinator(command="cd /repo && " + WORKER_START),
+                                        _worker()), [(1, 1)] * 4)
+
     def test_the_worker_used_no_planning_skill(self):
         stats, _narrative = self._run(_coordinator(), _worker())
         self.assertEqual(dict(stats["stack"]["skills_all"]), {"sdd-propose": 1})

@@ -67,7 +67,10 @@ _KNOWLEDGE_NATIVE_TOOLS = frozenset({"WebFetch", "WebSearch"})
 
 # Orca (#125). A coordinator dispatches a worker with `orca orchestration worker-start`,
 # whose JSON result names the dispatch; the worker's first prompt carries the same id.
-_ORCA_WORKER_START_RE = re.compile(r"\borca\s+orchestration\s+worker-start\b")
+# The call must start a command (the line, or after `;`, `&`, `|` or `(`), so a command that
+# only prints or greps the words is no dispatch.
+_ORCA_WORKER_START_RE = re.compile(
+    r"(?:^|[;&|(])\s*orca\s+orchestration\s+worker-start\b", re.MULTILINE)
 _ORCA_DISPATCH_RESULT_RE = re.compile(r'"dispatchId"\s*:\s*"(ctx_[0-9a-f]+)"')
 _ORCA_WORKER_PROMPT_RE = re.compile(r"--dispatch-id[= ]+(ctx_[0-9a-f]+)")
 
@@ -304,6 +307,7 @@ class Accumulator:
         self.orca_dispatches = {}
         self.orca_dispatched_workers = {}
         self._orca_worker_start_calls = set()
+        self._orca_prompted_sessions = set()
         self._cur_event_order = None
         self.session_ordered_tools = defaultdict(list)
         self.month_session_ordered_tools = defaultdict(lambda: defaultdict(list))
@@ -1165,12 +1169,14 @@ class Accumulator:
                              if isinstance(b, dict) and b.get("type") == "text"]
                     if parts:
                         text = "\n".join(parts)
-                if text is not None and sid:
-                    # An Orca worker's first prompt names the dispatch that started it.
+                if (text is not None and sid
+                        and (self._cur_src, sid) not in self._orca_prompted_sessions):
+                    # An Orca worker's FIRST prompt names the dispatch that started it; the
+                    # same words pasted into a later prompt link nothing.
+                    self._orca_prompted_sessions.add((self._cur_src, sid))
                     _dispatch = _ORCA_WORKER_PROMPT_RE.search(text)
                     if _dispatch:
-                        self.orca_dispatched_workers.setdefault(
-                            (self._cur_src, sid), _dispatch.group(1))
+                        self.orca_dispatched_workers[(self._cur_src, sid)] = _dispatch.group(1)
                 if text is not None:
                     is_command = ("<command-name>" in text or
                                   text.lstrip().startswith("<local-command"))
@@ -1312,7 +1318,8 @@ class Accumulator:
                         _bash_cmd = (_normalize_bash_command(inp.get("command"))
                                     if name in SHELL_TOOLS else "")
                         self.tool_use_total += 1
-                        if sid and _bash_cmd and _ORCA_WORKER_START_RE.search(_bash_cmd):
+                        if (sid and b.get("id") and _bash_cmd
+                                and _ORCA_WORKER_START_RE.search(_bash_cmd)):
                             self._orca_worker_start_calls.add((self._cur_src, sid, b.get("id")))
                         # Identity is an EVENT fact, so it is read here rather than derived
                         # from the session: a parent transcript and its subagent turns share
