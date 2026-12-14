@@ -51,7 +51,7 @@ Write `.context/metrics-proposal-v<N>.md` using `assets/proposal-template.md`: a
 
 - `references/workflow.md` — commands, the drift run, the simulation method and the blind-agent briefs.
 - `references/lessons.md` — failure modes seen in earlier research rounds.
-- `scripts/field_probe.py`: run by each person on their own machine, it counts the change sessions whose test credit has no test runner behind it and the unreviewed sessions whose pull request was reviewed later. A payload cannot answer either.
+- `scripts/field_probe.py`: run by each person on their own machine, it counts the unreviewed change sessions whose pull request was reviewed later, in another session. A payload cannot answer that.
 - `assets/vendor-researcher-prompt.md` — the per-vendor research brief.
 - `assets/proposal-template.md` — the proposal file layout.
 - `docs/metrics/scoring-reference.md` — contract versions and replay rules.

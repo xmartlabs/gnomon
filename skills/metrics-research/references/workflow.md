@@ -60,10 +60,7 @@ Before committing a fix, measure it on a real month: count the affected records 
 
 ## Questions a payload cannot answer
 
-A `summary.json` holds per-session counts, not the sessions behind them. Two checks need the transcripts themselves, so they can only run on each person's machine:
-
-- **test detection**: of the change sessions credited with a test, how many never ran a test runner. Their credit comes from a match elsewhere in a command, such as a commit message or a grep that names `pytest`.
-- **review link**: of the change sessions with no review, how many had their pull request reviewed later in another session. Review credit is per session today.
+A `summary.json` holds per-session counts, not the sessions behind them. The review link check needs the transcripts themselves, so it can only run on each person's machine: of the change sessions with no review, how many had their pull request reviewed later in another session. Review credit is per session today.
 
 Ask people to run, from a gnomon checkout, and send back the JSON it writes:
 
@@ -71,7 +68,7 @@ Ask people to run, from a gnomon checkout, and send back the JSON it writes:
 python3 skills/metrics-research/scripts/field_probe.py --since=2026-11-01 --until=2026-11-30
 ```
 
-It reads only Claude Code transcripts, writes counts under fixed keys and refuses to write the file if any text got in. Add the counts across people before reading them: one person's month says little about either check.
+It reads only Claude Code transcripts, writes counts under fixed keys and refuses to write the file if any text got in. Add the counts across people before reading them: one person's month says little.
 
 ## Versioning
 

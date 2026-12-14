@@ -58,7 +58,7 @@ def _writes(*names):
 
 def _corpus(root):
     t = _Transcripts(root)
-    # Opens PR 7; its only "test" is a commit message that names pytest.
+    # Opens PR 7.
     t.session("s-opens", "feat/cart", 0, _writes("cart.py", "price.py") + [
         ("Bash", {"command": 'git commit -am "make pytest happy"'}, "1 file changed", False),
         ("Bash", {"command": "gh pr create --fill"}, PR + "\n", False)])
@@ -82,29 +82,20 @@ class EndToEnd(unittest.TestCase):
         cls.work = os.path.join(cls.root, "gnomon-out")
         os.makedirs(cls.work)
         cls.hooks = [acc.Accumulator.__dict__["to_corpus_stats"]]
-        with mock.patch.object(probe.tempfile, "mkdtemp", return_value=cls.work), \
-                mock.patch.object(probe, "credited_tests", wraps=probe.credited_tests) as cls.credited:
+        with mock.patch.object(probe.tempfile, "mkdtemp", return_value=cls.work):
             cls.result = _probe(cls.root, out=cls.out)
         cls.hooks.append(acc.Accumulator.__dict__["to_corpus_stats"])
 
     def test_gnomon_scored_the_change_sessions(self):
         self.assertEqual(self.result["sessions_scored"], 4)
         self.assertEqual(self.result["claude_sessions_scanned"], 4)
-        self.assertEqual(self.result["test_detection"]["test_covered_change_sessions"], 2)
         self.assertEqual(self.result["review_link"]["unreviewed_change_sessions"], 3)
-
-    def test_a_commit_message_is_a_suspect_test_and_pytest_is_not(self):
-        self.assertEqual(self.result["test_detection"]["only_suspect_matches"], 1)
-        self.assertEqual(self.result["test_detection"]["covered_without_bash_test"], 0)
 
     def test_a_later_review_links_by_pr_and_by_branch(self):
         link = self.result["review_link"]
         self.assertEqual(link["reviewed_later_one_hop"], 1)
         self.assertEqual(link["reviewed_later_two_hop"], 2)
         self.assertEqual(link["no_pr_found"], 1)
-
-    def test_credit_is_traced_only_for_the_window_not_the_trend_months(self):
-        self.assertEqual(self.credited.call_count, 2)
 
     def test_gnomon_is_left_as_it_was(self):
         self.assertIs(self.hooks[1], self.hooks[0])
@@ -118,20 +109,11 @@ class EndToEnd(unittest.TestCase):
             self.assertNotIn(name, text)
 
 
-
-
-class WhichCallEarnedTheCredit(unittest.TestCase):
+class Subagents(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="probe-credit-")
+        self.root = tempfile.mkdtemp(prefix="probe-subagent-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.t = _Transcripts(self.root)
-
-    def test_a_runner_before_the_change_does_not_clear_a_commit_message_credit(self):
-        self.t.session("s", "feat/a", 0, [("Bash", {"command": "pytest -q"}, "3 passed", False)]
-                       + _writes("a.py", "b.py")
-                       + [("Bash", {"command": 'git commit -am "make pytest happy"'}, "ok", False)])
-        result = _probe(self.root)["test_detection"]
-        self.assertEqual((result["test_covered_change_sessions"], result["only_suspect_matches"]), (1, 1))
 
     def test_work_done_in_a_subagent_counts_for_its_session(self):
         self.t.session("s", "feat/a", 0, _writes("a.py", "b.py"))
@@ -140,8 +122,6 @@ class WhichCallEarnedTheCredit(unittest.TestCase):
                        agent="a1")
         self.t.session("r", "feat/a", 9, [("Bash", {"command": f"gh pr review {PR}"}, "ok", False)])
         result = _probe(self.root)
-        self.assertEqual(result["test_detection"]["test_covered_change_sessions"], 1)
-        self.assertEqual(result["test_detection"]["covered_without_bash_test"], 0)
         self.assertEqual(result["review_link"]["reviewed_later_one_hop"], 1)
 
 
@@ -250,18 +230,6 @@ class Scan(unittest.TestCase):
         self.assertNotIn("next-day", info)
 
 
-class TestDetection(unittest.TestCase):
-    def test_a_line_that_cannot_be_split_is_undetermined_not_suspect(self):
-        import gnomon.cli.accumulator as acc
-        from gnomon.taxonomy import bash_runs_tests
-        self.assertIsNone(probe.runs_a_test(acc, bash_runs_tests, "pytest tests/ && cat > notes <<'EOF'\ndon't\nEOF"))
-        rows = {"a": (True, False, True, {"t1"}), "b": (True, False, True, {"t2"})}
-        info = {"a": {**_info("x"), "test_calls": {"t1"}, "unknown_calls": {"t1"}},
-                "b": {**_info("x"), "test_calls": {"t2"}}}
-        result = probe.test_detection(rows, info)
-        self.assertEqual((result["only_suspect_matches"], result["undetermined_matches"]), (1, 1))
-
-
 class RepoName(unittest.TestCase):
     def test_the_origin_remote_names_the_repo_from_any_directory_inside_it(self):
         import subprocess
@@ -280,36 +248,14 @@ class RepoName(unittest.TestCase):
         self.assertEqual(probe.repo_name("", {}), "")
 
 
-class RunsATest(unittest.TestCase):
-    def check(self, cmd):
-        import gnomon.cli.accumulator as acc
-        from gnomon.taxonomy import bash_runs_tests
-        self.assertTrue(bash_runs_tests(cmd), cmd)
-        return probe.runs_a_test(acc, bash_runs_tests, cmd)
-
-    def test_test_runs_in_any_form(self):
-        for cmd in ("pytest -q", "npm test", "FOO=1 pytest -q", "./manage.py test", "sudo pytest",
-                    "docker compose run web pytest", "cd api && go test ./...", 'bash -c "cd app && pytest -q"',
-                    'docker compose run app sh -c "cd /app && pytest tests"',
-                    'python3 - <<< "x" && pytest tests'):
-            self.assertTrue(self.check(cmd), cmd)
-
-    def test_a_test_name_inside_text_is_not_a_run(self):
-        for cmd in ('git commit -am "make pytest happy"', "grep -rn pytest .", 'echo "run pytest later"',
-                    "cat <<EOF\npytest\nEOF", "cat <<'EOF' > notes.md\nnpm test\nEOF",
-                    './release.sh "after pytest passes"', "cat << EOF > run.md\npytest -q\nEOF",
-                    'bash -c "echo run pytest later"'):
-            self.assertFalse(self.check(cmd), cmd)
-
-
 def _info(last, created=(), reviewed=(), branches=()):
     """A session whose last event is at `last`."""
     return {"created": set(created), "reviewed": list(reviewed), "last": last,
-            "branches": set(branches), "test_calls": set(), "runner_calls": set(), "unknown_calls": set()}
+            "branches": set(branches)}
 
 
 class ReviewLink(unittest.TestCase):
-    rows = {"a": (True, False, False, set())}
+    rows = {"a": (True, False)}
 
     def test_a_review_before_the_session_ended_does_not_count(self):
         info = {"a": _info("2026-06-10T10", created=[("shop", "7")]),
@@ -343,7 +289,7 @@ class ReviewLink(unittest.TestCase):
 
     def test_a_session_on_two_branches_does_not_lend_its_prs(self):
         x, y = ("shop", "feat/x"), ("shop", "feat/y")
-        rows = {"a": (True, False, False, set()), "b": (True, False, False, set())}
+        rows = {"a": (True, False), "b": (True, False)}
         info = {"a": _info("2026-06-10T10", branches=[x]), "b": _info("2026-06-10T10", branches=[y]),
                 "o": _info("2026-06-10T09", created=[("shop", "7")], branches=[x, y]),
                 "r": _info("2026-06-11T10", reviewed=[(("shop", "7"), "2026-06-11T10")])}
