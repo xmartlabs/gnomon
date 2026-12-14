@@ -53,7 +53,7 @@ export default async function CliAuthPage({
         </h1>
 
         {validCallback && oidc.mode === "misconfigured" ? (
-          <p className="my-6 max-w-[38ch] rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
+          <p className="my-6 rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
             Sign-in is not configured: some of the <span className="num text-ink">OIDC_*</span> settings
             are missing. Ask whoever runs this dashboard to finish setting them.
           </p>
@@ -76,7 +76,7 @@ export default async function CliAuthPage({
             </div>
 
             {demo && (
-              <p role="note" className="mb-6 max-w-[38ch] rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
+              <p role="note" className="mb-6 rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
                 This is a demo. What you upload here is <strong className="font-semibold">only visible in this
                 browser</strong>, next to the fictional team: other visitors never see it. Clearing your cookies
                 or switching browsers hides it.
@@ -85,26 +85,17 @@ export default async function CliAuthPage({
 
             {message && <p className="mb-5 text-[13px] font-medium text-accent">{message}</p>}
 
+            {/* The token field sits in each form that needs it, so each way in is
+                complete on its own and none points back up the page. */}
             <form method="POST" action="/api/cli-auth">
-              <input type="hidden" name="redirect_uri" value={redirect_uri} />
-              <input type="hidden" name="count" value={count} />
+              <CallbackFields redirectUri={redirect_uri} count={count} />
               {oidc.mode === "off" && (
                 <>
                   <Field name="name" label="Name" type="text" placeholder="Grace Hopper" />
                   <Field name="email" label="Email" type="email" placeholder="grace@company.com" />
                 </>
               )}
-              {askToken && (
-                <Field
-                  name="team_token"
-                  label="Team token"
-                  type={demo ? "text" : "password"}
-                  placeholder="••••••••••••"
-                  // The demo's token is public, so the field comes filled in.
-                  defaultValue={team_token || (demo ? process.env.TEAM_TOKEN : undefined) || undefined}
-                  inputClassName="num tracking-[.18em]"
-                />
-              )}
+              {askToken && <TokenField demo={demo} prefilled={team_token} />}
               <button
                 type="submit"
                 name="method"
@@ -113,30 +104,32 @@ export default async function CliAuthPage({
               >
                 {oidc.mode === "on" ? `Sign in with ${oidc.settings.providerName}` : "Authorize"}
               </button>
-              {oidc.mode === "on" && outsiders && (
-                <div className="mt-8 border-t border-hairline pt-6">
-                  <p className="mb-1 text-sm font-semibold text-ink">No {oidc.settings.providerName} account?</p>
-                  <p className="mb-5 max-w-[38ch] text-[13px] text-ink-60">
-                    {demo
-                      ? "Enter the team token above with your name and email instead."
-                      : "Enter the team token above with your name and an email outside your company's domain."}
-                  </p>
-                  <Field name="name" label="Name" type="text" placeholder="Grace Hopper" required={false} />
-                  <Field name="email" label="Email" type="email" placeholder="grace@gmail.com" required={false} />
-                  <button
-                    type="submit"
-                    name="method"
-                    value="token"
-                    className="min-h-[52px] w-full cursor-pointer rounded-[10px] border border-[var(--slate-400)] bg-paper text-base font-bold text-ink transition-colors hover:border-accent"
-                  >
-                    Authorize with the team token
-                  </button>
-                </div>
-              )}
             </form>
+            {oidc.mode === "on" && outsiders && (
+              <form method="POST" action="/api/cli-auth" className="mt-8 border-t border-hairline pt-6">
+                <CallbackFields redirectUri={redirect_uri} count={count} />
+                <p className="mb-1 text-sm font-semibold text-ink">No {oidc.settings.providerName} account?</p>
+                <p className="mb-5 max-w-[38ch] text-[13px] text-ink-60">
+                  {demo
+                    ? "Sign in with your name, any email and the team token instead."
+                    : "Sign in with your name, an email outside your company's domain and the team token instead."}
+                </p>
+                <Field id="outsider_name" name="name" label="Name" type="text" placeholder="Grace Hopper" />
+                <Field id="outsider_email" name="email" label="Email" type="email" placeholder="grace@gmail.com" />
+                <TokenField id="outsider_team_token" demo={demo} prefilled={team_token} />
+                <button
+                  type="submit"
+                  name="method"
+                  value="token"
+                  className="mt-2 min-h-[52px] w-full cursor-pointer rounded-[10px] border border-[var(--slate-400)] bg-paper text-base font-bold text-ink transition-colors hover:border-accent"
+                >
+                  Authorize with the team token
+                </button>
+              </form>
+            )}
           </>
         ) : (
-          <p className="my-6 max-w-[38ch] rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
+          <p className="my-6 rounded-[12px] bg-paper-2 px-4 py-3.5 text-sm text-ink-60">
             To sign in the gnomon CLI, run <span className="num text-ink">xl-ai-insights</span> in your
             terminal. It opens this page with a local callback attached.
           </p>
@@ -151,37 +144,63 @@ export default async function CliAuthPage({
   );
 }
 
+/** What the route needs to answer the CLI; every form on the page posts it. */
+function CallbackFields({ redirectUri, count }: { redirectUri: string; count: string }) {
+  return (
+    <>
+      <input type="hidden" name="redirect_uri" value={redirectUri} />
+      <input type="hidden" name="count" value={count} />
+    </>
+  );
+}
+
+/** The team token input; the demo's token is public, so it comes filled in. */
+function TokenField({ id, demo, prefilled }: { id?: string; demo: boolean; prefilled: string }) {
+  return (
+    <Field
+      id={id}
+      name="team_token"
+      label="Team token"
+      type={demo ? "text" : "password"}
+      placeholder="••••••••••••"
+      defaultValue={prefilled || (demo ? process.env.TEAM_TOKEN : undefined) || undefined}
+      inputClassName="num tracking-[.18em]"
+    />
+  );
+}
+
 function Field({
+  id,
   name,
   label,
   type,
   placeholder,
   defaultValue,
   inputClassName = "",
-  required = true,
 }: {
+  /** Defaults to name; set it when two forms on the page share a field name. */
+  id?: string;
   name: string;
   label: string;
   type: string;
   placeholder: string;
   defaultValue?: string;
   inputClassName?: string;
-  /** Off for fields only one of the form's two buttons needs; the route still checks them. */
-  required?: boolean;
 }) {
+  const inputId = id ?? name;
   return (
     <div className="mb-5">
       <label
-        htmlFor={name}
+        htmlFor={inputId}
         className="mb-[7px] block text-[12px] font-semibold tracking-[.12em] text-ink-60 uppercase"
       >
         {label}
       </label>
       <input
-        id={name}
+        id={inputId}
         name={name}
         type={type}
-        required={required}
+        required
         placeholder={placeholder}
         defaultValue={defaultValue}
         // Filled, rounded input whose border turns pink on focus — the

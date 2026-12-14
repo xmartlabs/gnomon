@@ -5,6 +5,7 @@ import { canSeeProfile, headerLinks, memberHome, resolveViewer, uploadSignIn } f
 import { AppHeader } from "@/components/AppHeader";
 import { UploadSteps } from "@/components/UploadSteps";
 import { UploadMetricsDialog } from "@/components/UploadMetrics";
+import { CopyFailure } from "@/components/CopyWithToken";
 import { POST as teamToken } from "@/app/api/team-token/route";
 import LoginPage from "@/app/login/page";
 import { issueMemberSession, issueViewerSession, SESSION_COOKIE } from "@/lib/session";
@@ -202,16 +203,33 @@ describe("UploadSteps", () => {
       expect(html).toContain("Run this in a terminal, or share it with your team");
       expect(html).toContain("The copied command includes the team token. Share it only with your team.");
       expect(html).toContain("Enter your name and email");
-      expect(html).toContain("already filled in");
-      expect(html).toContain("Reveal");
+      expect(html).toContain("The command opens a browser tab with the team token filled in.");
+      // The copied command already carries the token, so no second place shows it.
+      expect(html).not.toContain("Reveal");
+      expect(html).not.toContain("on its own");
       expect(html).not.toContain(TEST_TEAM_TOKEN);
     }
+  });
+
+  it("offers the token on its own only when the browser blocked the copy", () => {
+    // The guide no longer shows the token apart, so a blocked clipboard (plain
+    // HTTP has none) would leave the manager without it but for this Reveal.
+    const blocked = renderToStaticMarkup(CopyFailure({ failure: { kind: "clipboard" } }));
+    expect(blocked).toContain('role="alert"');
+    expect(blocked).toContain("Select the command and put the team token after --team-token=:");
+    expect(blocked).toContain("Reveal");
+    expect(blocked).not.toContain(TEST_TEAM_TOKEN);
+    // A failure to get the token (an expired session) says why; Reveal would only fail the same way.
+    const expired = renderToStaticMarkup(CopyFailure({ failure: { kind: "token", message: "Your session expired. Sign in again." } }));
+    expect(expired).toContain("Your session expired. Sign in again.");
+    expect(expired).not.toContain("Reveal");
   });
 
   it("with the provider, the manager's sign-in step names it and keeps the token prefilled", () => {
     const html = render({ provider: "Google", token: "in-command" });
     expect(html).toContain("Sign in with Google");
-    expect(html).toContain("already filled in");
+    expect(html).toContain("The command opens a browser tab with the team token filled in. Sign in with Google there.");
+    expect(html).not.toContain("Reveal");
   });
 
   it("gives the manager with COPY_COMMAND_WITH_TOKEN=0, a member and a tokenless server only the bare command", () => {

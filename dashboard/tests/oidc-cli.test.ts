@@ -400,6 +400,16 @@ describe("/cli-auth page", () => {
       expect(html).toContain('name="email"');
       expect(html).toContain('value="token"');
       expect(html).toContain("No Google account?");
+      // Each way in is a form of its own, with its own team token field, so
+      // neither points the reader back up the page.
+      expect(html.split("<form").length - 1).toBe(2);
+      const outsiderForm = html.slice(html.lastIndexOf("<form"));
+      // Its own copy of the callback, or a typed sign-in would lose the CLI's port.
+      for (const field of ['name="name"', 'name="email"', 'name="team_token"', 'value="token"', 'name="redirect_uri"', 'name="count"']) {
+        expect(outsiderForm).toContain(field);
+      }
+      expect(outsiderForm).not.toContain("Sign in with Google");
+      expect(html).not.toContain("token above");
     } finally {
       delete process.env.OIDC_ALLOW_TEAM_TOKEN;
     }
@@ -519,6 +529,9 @@ describe("DEMO_MODE=1 with OIDC on: the provider's sign-in keeps the upload in t
     expect(html).toContain('name="email"');
     expect(html).toContain("Authorize with the team token");
     expect(html).not.toContain("outside your company");
+    // The demo's public token comes filled in on both ways in.
+    expect(html.split(`value="${process.env.TEAM_TOKEN}"`).length - 1).toBe(2);
+    expect(html).not.toContain("token above");
   });
 
   it("takes a typed sign-in with the team token whatever the email's domain", async () => {
