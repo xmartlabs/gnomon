@@ -216,7 +216,9 @@ describe("UploadSteps", () => {
     // HTTP has none) would leave the manager without it but for this Reveal.
     const blocked = renderToStaticMarkup(CopyFailure({ failure: { kind: "clipboard" } }));
     expect(blocked).toContain('role="alert"');
-    expect(blocked).toContain("Select the command and put the team token after --team-token=:");
+    expect(blocked).toContain("Select the command and add the team token, revealed below, after --team-token=.");
+    // No colon after the flag: it would read as part of the token.
+    expect(blocked).not.toContain("--team-token=:");
     expect(blocked).toContain("Reveal");
     expect(blocked).not.toContain(TEST_TEAM_TOKEN);
     // A failure to get the token (an expired session) says why; Reveal would only fail the same way.

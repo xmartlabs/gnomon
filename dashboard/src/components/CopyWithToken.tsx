@@ -8,8 +8,8 @@ import { commandWithToken, fetchTeamToken } from "@/lib/team-token-client";
 /** Stands in for the token in the command on screen. */
 export const TOKEN_MASK = "••••••••";
 
-/** Ends in a colon: CopyFailure puts the Reveal right after it. */
-const COPY_FAILED = "Couldn't copy. Select the command and put the team token after --team-token=:";
+/** CopyFailure puts the Reveal right under it, hence "below". */
+const COPY_FAILED = "Couldn't copy. Select the command and add the team token, revealed below, after --team-token=.";
 
 /**
  * The upload command, copied with the team token in it so the browser tab it
