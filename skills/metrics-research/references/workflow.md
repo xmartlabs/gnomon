@@ -65,7 +65,7 @@ python3 skills/metrics-research/scripts/calibration_kit.py <payload-dir>
 It replays each payload with `gnomon.scoring.replay` and prints three tables:
 
 - **Population vs target**: p25, p50 and p75 of the signal each target is compared with, and how many people already clear it. The signals are the published values, rounded like the profile shows them, so someone just under a target can count as clearing it. Use it to set a target from real mass (for example the p40-50 the comment on `CONTEXT_INTELLIGENCE_TARGET` asks for) and to spot targets that everyone clears, which measure nothing.
-- **Sensitivity**: each target's share of the AQ variance when all targets move between x0.5 and x2 at once. Calibrate first the targets that move scores. A control row that moves nothing shows what no effect looks like, and a target only counts in a person's top 3 when its share clears the 95% noise threshold the script prints. Every registered calibration constant is either moved or listed in `NOT_MOVED` with the reason, and a test keeps it that way.
+- **Sensitivity**: each target's share of the AQ variance when all targets move between x0.5 and x2 at once. Calibrate first the targets that move scores. A control row that moves nothing shows what no effect looks like, and a target only counts in a person's top 3 when its share clears the noise threshold the script prints. The threshold covers all targets at once: a person whose targets have no effect has any of them above it in only 5% of cases (a per-target 95% cut would let one through for most people, since about 18 targets are tested). Every registered calibration constant is either moved or listed in `NOT_MOVED` with the reason, and a test keeps it that way.
 - **Sampling noise**: each person's 95% AQ range from resampling their change sessions (tested and static-only sessions together, since both feed Verification). Two months of the same practice differ by less than about 0.7 times its width in 95% of cases, so a smaller move is not evidence of a change in practice. A payload with no session shares to resample gets no range and stays out of the median.
 
 How to read them, with example rows:
@@ -82,9 +82,9 @@ Half the people delegate in 56% of their orchestratable sessions and one in five
 | OFFLOAD_SHARE_TARGET | 26.8% | 5/5 |
 | PLANNING_PRACTICE_TARGET | 2.3% | 0/5 |
 
-At 600 draws a target with no effect shows about 1.2% on average and stays under 2.3% in 95% of people; the control row shows the first number on real payloads.
+At 600 draws a target with no effect shows about 1.2% on average, and with 18 targets the threshold is about 3.6%; the control row shows the first number on real payloads.
 
-The offload target moves everyone's AQ most, so it is the first to calibrate; the planning target sits at the noise threshold for these people, so it is not distinguishable from no effect.
+The offload target moves everyone's AQ most, so it is the first to calibrate; the planning target sits under the noise threshold for these people, so it is not distinguishable from no effect.
 
 | payload | AQ | 95% range |
 |---|---|---|

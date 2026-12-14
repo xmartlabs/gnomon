@@ -10,7 +10,8 @@ each one with gnomon.scoring.replay, and prints three tables:
   2. Sensitivity: how much of each person's AQ variance comes from each target when all targets
      move together between x0.5 and x2 (Monte Carlo, first-order variance share). A control
      row that moves nothing shows what no effect looks like, and a target only counts in a
-     person's top 3 when its share clears the 95% noise threshold.
+     person's top 3 when its share clears a noise threshold that a person with no effect
+     anywhere passes for any target in only 5% of cases.
   3. Sampling noise: per person, the AQ range (95%) from resampling their change sessions. Two
      months of the same practice differ by less than about 0.7 times that width (95%), so a
      smaller month-over-month change is not evidence of anything.
@@ -73,9 +74,7 @@ SESSION_SHARES = [("review_covered_change_sessions", "eligible_change_sessions")
                   ("delegated_orchestratable_sessions", "orchestratable_sessions")]
 BINS = 8
 CONTROL = "(control: moves nothing)"
-# Under no effect, N draws times a target's share is about chi-squared with BINS - 1 degrees
-# of freedom; 14.07 is its 95th percentile for 7.
-NULL_CHI2_95 = 14.07
+FAMILY_RATE = 0.05
 
 
 def score(payload):
@@ -102,9 +101,25 @@ def pct(xs, q):
     return xs[lo] + (xs[hi] - xs[lo]) * (i - lo)
 
 
-def noise_threshold(n):
-    """Share a target with no effect stays under in 95% of people, at n draws."""
-    return NULL_CHI2_95 / n
+def _chi2_7_cdf(x):
+    # closed form for 7 degrees of freedom (odd), so the kit needs no scipy
+    return math.erf(math.sqrt(x / 2)) - math.sqrt(2 * x / math.pi) * math.exp(-x / 2) * (1 + x / 3 + x * x / 15)
+
+
+def chi2_7_quantile(p):
+    lo, hi = 0.0, 200.0
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _chi2_7_cdf(mid) < p else (lo, mid)
+    return lo
+
+
+def noise_threshold(n, targets):
+    """Share that, at n draws, a person whose targets all have no effect exceeds with any of
+    them in only FAMILY_RATE of cases. Under no effect, n times a target's share is about
+    chi-squared with BINS - 1 = 7 degrees of freedom; testing every target at once needs its
+    (1 - FAMILY_RATE) ** (1 / targets) quantile, not the 95th."""
+    return chi2_7_quantile((1 - FAMILY_RATE) ** (1 / targets)) / n
 
 
 def sensitivity(payload, names, n, rng):
@@ -235,7 +250,7 @@ def main():
             continue
         for t in shares:
             shares[t].append(s[t])
-        above = [t for t in names if s[t] > noise_threshold(args.mc)]
+        above = [t for t in names if s[t] > noise_threshold(args.mc, len(names))]
         for t in sorted(above, key=lambda k: -s[k])[:3]:
             top3[t] += 1
     print("| target | mean share of AQ variance | in a person's top 3, above noise |")
@@ -248,9 +263,9 @@ def main():
     if moved < len(people):
         print(f"\n{len(people) - moved} payload(s) left out: no target moved their AQ.")
     print(f"\nNoise: a target with no effect shows about {100 * (BINS - 1) / args.mc:.1f}% on average "
-          f"(the control row is one such target), and stays under {100 * noise_threshold(args.mc):.1f}% "
-          f"in 95% of people at {args.mc} draws. A target counts in a person's top 3 only above that; "
-          "raise --mc to lower both.")
+          f"(the control row is one such target). With no effect anywhere, all {len(names)} of a person's "
+          f"targets stay under {100 * noise_threshold(args.mc, len(names)):.1f}% together in 95% of people "
+          f"at {args.mc} draws. A target counts in a person's top 3 only above that; raise --mc to lower both.")
 
     print(f"\n## 3. Sampling noise per person ({args.boot} resamples of change sessions)\n")
     widths = []

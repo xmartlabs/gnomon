@@ -120,16 +120,22 @@ class CalibrationKitTests(unittest.TestCase):
         self.assertLess(min(seen), aq.STATIC_CHECK_CREDIT)
         self.assertGreater(max(seen), aq.STATIC_CHECK_CREDIT)
 
-    def test_a_target_with_no_effect_stays_under_the_threshold_in_95_percent(self):
-        n, runs, over, total = 200, 300, 0, 0.0
+    def test_the_threshold_is_the_chi_squared_quantile_for_all_targets_at_once(self):
+        self.assertAlmostEqual(kit.chi2_7_quantile(0.95), 14.067, places=2)
+        self.assertAlmostEqual(kit.noise_threshold(600, 1), 14.067 / 600, places=5)
+        self.assertAlmostEqual(kit.noise_threshold(600, 18) * 600, kit.chi2_7_quantile(0.95 ** (1 / 18)), places=9)
+        self.assertGreater(kit.noise_threshold(600, 18), kit.noise_threshold(600, 1))
+
+    def test_a_person_with_no_effect_has_no_target_above_the_threshold_in_95_percent(self):
+        n, runs, any_over, total = 200, 300, 0, 0.0
         noise = random.Random(3)
         with mock.patch.object(kit, "score", lambda p: (noise.gauss(0, 1), {})):
             for seed in range(runs):
-                share = kit.sensitivity(self.single, NAMES, n, random.Random(seed))[kit.CONTROL]
-                over += share > kit.noise_threshold(n)
-                total += share
+                s = kit.sensitivity(self.single, NAMES, n, random.Random(seed))
+                any_over += any(s[t] > kit.noise_threshold(n, len(NAMES)) for t in NAMES)
+                total += s[kit.CONTROL]
         self.assertAlmostEqual(total / runs, (kit.BINS - 1) / n, delta=0.25 * (kit.BINS - 1) / n)
-        self.assertLess(over / runs, 0.1)
+        self.assertLess(any_over / runs, 0.1)
 
     def test_sensitivity_skips_a_payload_no_target_moves(self):
         with mock.patch.object(kit, "score", return_value=(50.0, {})):
@@ -208,8 +214,9 @@ class CalibrationKitTests(unittest.TestCase):
     def test_main_prints_the_control_row_and_the_month_to_month_threshold(self):
         out, _ = self.run_main({"a.json": self.covered})
         self.assertIn(f"| {kit.CONTROL} |", out)
-        self.assertIn("in 95% of people at 50 draws", out)
+        self.assertIn(f"all {len(NAMES)} of a person's targets stay under", out)
         self.assertIn("less than about 0.7 times that width", out)
+        self.assertIn("together in 95% of people at 50 draws", out)
         self.assertNotIn("1.4 times", out)
 
     def test_main_rejects_a_directory_with_no_payloads(self):
