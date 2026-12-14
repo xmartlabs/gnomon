@@ -275,6 +275,40 @@ class TestLowVolumeUploadReporting(unittest.TestCase):
         self.assertEqual(sent["context"]["total_sessions"], 12)
         self.assertIn("_low_volume", summary)  # the caller's dict is left alone
 
+    def _fake_paxel(self, sidecar):
+        """A stand-in paxel.py that writes an empty summary.json and, when given, the
+        sidecar, under the same file name local.main uses."""
+        root = tempfile.mkdtemp(prefix="gnomon-fake-paxel-")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        path = os.path.join(root, "paxel.py")
+        lines = ["import json",
+                 f"json.dump({self._summary(0)!r}, open('summary.json', 'w'))"]
+        if sidecar is not None:
+            lines.append(f"json.dump({sidecar!r}, open({local.LOW_VOLUME_FILE!r}, 'w'))")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        return path
+
+    def test_run_paxel_reads_the_sidecar_paxel_writes(self):
+        # Pins the producer/consumer contract through the real file read, which every
+        # other upload test mocks away.
+        summary = mirdash._run_paxel(self._fake_paxel(self.LOW), [], False, quiet=True)
+        self.assertEqual(summary[mirdash._LOW_VOLUME_KEY], self.LOW)
+        stdout = io.StringIO()
+        with mock.patch.object(mirdash, "_upload_summary") as upload, \
+                mock.patch.object(mirdash, "_run_paxel", return_value=summary), \
+                contextlib.redirect_stdout(stdout):
+            result, _ = mirdash._upload_window(
+                "https://mirdash", "token", "/tmp/paxel.py", [],
+                WINDOW_SINCE, "2026-07-01", "2026-06", False, False,
+            )
+        self.assertTrue(mirdash._is_low_volume(result))
+        upload.assert_not_called()
+
+    def test_run_paxel_without_sidecar_leaves_summary_untouched(self):
+        summary = mirdash._run_paxel(self._fake_paxel(None), [], False, quiet=True)
+        self.assertEqual(summary, self._summary(0))
+
     def test_malformed_sidecar_reads_as_no_activity(self):
         for bad in ({"threshold": 10, "dropped": ["claude"]},
                     {"threshold": 10, "dropped": {"claude": "four"}},

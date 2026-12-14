@@ -600,7 +600,7 @@ class TestCurrentMonthOrchestration(unittest.TestCase):
                               "threshold (sessions: claude 4); re-run with "
                               "--include-low-volume to include it", out)
 
-    def test_console_mixed_upload_and_empty_month_lists_skipped_month(self):
+    def test_console_mixed_upload_and_empty_month_reports_skip_once(self):
         history = TestWebContractBridgeOrchestration._bridge_history()
         labels = [w[2] for w in month_windows(2, datetime.date.today())]
         # Same exits as the low-volume case: the current month uploading returns
@@ -620,7 +620,10 @@ class TestCurrentMonthOrchestration(unittest.TestCase):
                 self.assertEqual(exit_code, expected_exit)
                 self.assertNotIn("nothing to share", out)
                 self.assertIn("  uploaded 1/2 months", out)
-                self.assertIn(f"  skipped {labels[1 - uploaded_index]} -- no activity\n", out)
+                # The per-window line already reports the empty month; the end-of-run
+                # summary must not repeat it.
+                self.assertEqual(out.count(f"{labels[1 - uploaded_index]} -- no activity"), 1)
+                self.assertIn(f"  skip {labels[1 - uploaded_index]} -- no activity\n", out)
 
     def test_skipped_months_lists_empty_and_low_volume_in_month_order(self):
         low = {"outcome": "low_volume", "threshold": 10, "dropped": {"claude": 4}}
