@@ -33,7 +33,7 @@ from gnomon.upload.mirdash import (
 
 
 _HELP_TEXT = """Usage:
-    xl-ai-insights [source ...] [--local] [--include-low-volume] [--allow-stale-cli] [--mirdash-base=URL] [--window=N] [--no-open] [--quiet] [--verbose] [--console] [--output-dir=PATH]
+    xl-ai-insights [source ...] [--local] [--include-low-volume] [--allow-stale-cli] [--dashboard-url=URL] [--window=N] [--no-open] [--quiet] [--verbose] [--console] [--output-dir=PATH]
     xl-ai-insights --force
     xl-ai-insights --dry-run
     xl-ai-insights --help
@@ -50,8 +50,8 @@ _HELP_TEXT = """Usage:
                   continue network/upload flows after a confirmed stale CLI warning
     --force       re-upload all months (ignores what has already been uploaded)
     --dry-run     show what would be uploaded (and why) without uploading anything
-    --mirdash-base=URL  override the mirdash server URL
-    --dashboard-url=URL same as --mirdash-base; wins when both are given
+    --dashboard-url=URL upload to this server instead of mirdash
+    --mirdash-base=URL  deprecated; use --dashboard-url, which wins when both are given
     --window=N    trailing window size in months for each scored point (default 1)
     --no-open     skip redirecting to the mirdash report at the end
     --quiet       only print errors and the final report URL

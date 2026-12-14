@@ -109,6 +109,25 @@ def _clean_dashboard_url(value):
     return value.rstrip("/") if value else None
 
 
+# Each pre-dashboard_url name, mapped to how its warning names it and its
+# replacement. They still resolve, below their replacement, but warn so users
+# move before they go.
+_LEGACY_URL_NAMES = {
+    "--mirdash-base": ("--mirdash-base", "--dashboard-url"),
+    "GNOMON_MIRDASH_BASE": ("GNOMON_MIRDASH_BASE", "GNOMON_DASHBOARD_URL"),
+    "mirdash_base": ('"mirdash_base" in ~/.config/gnomon/config.json', '"dashboard_url"'),
+}
+
+
+def _warn_legacy_url_name(name):
+    """Tell the user on stderr that a legacy URL name is deprecated."""
+    old, new = _LEGACY_URL_NAMES[name]
+    print(
+        f"  ! {old} is deprecated and will be removed in a future release; use {new} instead.",
+        file=sys.stderr,
+    )
+
+
 def resolve_dashboard_url(argv, default=None):
     """Resolve the dashboard URL from CLI, environment, config, or default.
 
@@ -116,27 +135,36 @@ def resolve_dashboard_url(argv, default=None):
     variable, so an explicit --mirdash-base is never overridden by an exported
     GNOMON_DASHBOARD_URL:
       1. --dashboard-url[=URL]
-      2. --mirdash-base[=URL] (backward compatibility)
+      2. --mirdash-base[=URL] (deprecated)
       3. GNOMON_DASHBOARD_URL
-      4. GNOMON_MIRDASH_BASE (backward compatibility)
+      4. GNOMON_MIRDASH_BASE (deprecated)
       5. config ``dashboard_url``
-      6. config ``mirdash_base`` (backward compatibility)
+      6. config ``mirdash_base`` (deprecated)
       7. ``default``
+
+    A deprecated name prints one warning on stderr, only when its value is the
+    one used.
     """
     for option in ("--dashboard-url", "--mirdash-base"):
         value = _cli_option_value(argv, option)
         if value:
+            if option in _LEGACY_URL_NAMES:
+                _warn_legacy_url_name(option)
             return _clean_dashboard_url(value)
 
     for name in ("GNOMON_DASHBOARD_URL", "GNOMON_MIRDASH_BASE"):
         value = os.environ.get(name, "")
         if str(value).strip():
+            if name in _LEGACY_URL_NAMES:
+                _warn_legacy_url_name(name)
             return _clean_dashboard_url(value)
 
     cfg = _gnomon_config()
     for key in ("dashboard_url", "mirdash_base"):
         value = cfg.get(key) if isinstance(cfg, dict) else None
         if value is not None and str(value).strip():
+            if key in _LEGACY_URL_NAMES:
+                _warn_legacy_url_name(key)
             return _clean_dashboard_url(value)
 
     return _clean_dashboard_url(default)

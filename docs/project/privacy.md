@@ -14,7 +14,7 @@ All analysis runs on your machine. gnomon reads your agent transcripts read-only
 
 Running `xl-ai-insights` without `--local` is opt-in, and it does two things over the network:
 
-1. When you upload to the default server, it first makes one GET request to GitHub Releases to check that your CLI is the latest release. Uploading to another server with `--mirdash-base` skips this check.
+1. When you upload to the default server, it first makes one GET request to GitHub Releases to check that your CLI is the latest release. Uploading to another server, set with `--dashboard-url` or its environment variable or config entry, skips this check.
 2. After you sign in, it POSTs `summary.json` to the server you chose.
 
 The server ties the upload to your account through your sign-in. `xl-ai-insights` itself sends no email address. See [Sharing a profile](../teams/sharing.md) for the full flow.
