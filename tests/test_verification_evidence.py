@@ -312,6 +312,38 @@ class BrowserCheckFromTheShellTest(unittest.TestCase):
             self.assertFalse(bash_inspects_result(cmd), cmd)
 
 
+class BrowserCheckBehindWrappersTest(unittest.TestCase):
+    def test_a_check_inside_a_container_or_a_shell_script_counts(self):
+        for cmd in ("docker exec web agent-browser screenshot /tmp/a.png",
+                    "docker exec -it -w /app -e DEBUG=1 web agent-browser snapshot -i",
+                    "docker exec --user node web agent-browser --session s get text body",
+                    "docker container exec web agent-browser eval 'document.title'",
+                    "podman exec web agent-browser screenshot",
+                    "docker compose exec -T app agent-browser console",
+                    "docker-compose exec app agent-browser errors",
+                    "kubectl exec -it web-0 -c app -- agent-browser screenshot",
+                    "docker exec web sh -c 'agent-browser open http://x && agent-browser snapshot'",
+                    "docker exec web bash -lc \"cd /app && agent-browser get url\"",
+                    "timeout 30 agent-browser screenshot /tmp/a.png",
+                    "rtk proxy agent-browser snapshot",
+                    "docker exec -i web bash <<EOF\nagent-browser screenshot /tmp/a.png\nEOF",
+                    "URL=$(docker exec web agent-browser get url)"):
+            self.assertTrue(bash_inspects_result(cmd), cmd)
+
+    def test_acting_or_looking_up_inside_a_container_does_not(self):
+        for cmd in ("docker exec web agent-browser open http://localhost:3000",
+                    "docker exec web agent-browser click @e2",
+                    "docker exec -it web agent-browser fill @e1 hello",
+                    "docker exec web agent-browser press Enter",
+                    "docker exec web which agent-browser",
+                    "docker exec web echo agent-browser screenshot",
+                    "docker exec web sh -c 'echo agent-browser screenshot'",
+                    "kubectl exec web-0 -- agent-browser open http://x",
+                    "docker exec web",
+                    "docker ps", "docker compose up -d"):
+            self.assertFalse(bash_inspects_result(cmd), cmd)
+
+
 class BrowserCheckFromTheShellThroughTheAccumulatorTest(unittest.TestCase):
     def _session(self, command, is_error):
         acc = Accumulator()

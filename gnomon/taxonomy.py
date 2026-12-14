@@ -1015,11 +1015,82 @@ def _is_inspect_command(words):
     return head == "playwright" and words[1:2] == ["screenshot"]
 
 
+# Container runtimes whose `exec` runs a command inside a container, with the `exec` flags
+# that take a value. The container (or compose service) name follows the flags.
+_CONTAINER_EXEC_VALUE_FLAGS = frozenset({"-e", "--env", "--env-file", "-u", "--user", "-w",
+                                         "--workdir", "--detach-keys", "--index"})
+
+
+# Every shell browser check names one of these tools.
+_INSPECT_TOOL_RE = re.compile(r"agent-browser|simctl|screencap|playwright")
+
+
+def _container_exec_command(words):
+    """The command a container exec runs (`docker exec -w /app web <cmd>`, `docker compose
+    exec app <cmd>`, `kubectl exec pod -- <cmd>`), or None when the words are not one."""
+    name = os.path.basename(words[0])
+    rest = words[1:]
+    if name == "kubectl":
+        if rest[:1] != ["exec"] or "--" not in rest:
+            return None
+        return rest[rest.index("--") + 1:]
+    if name == "docker" and rest[:1] in (["container"], ["compose"]):
+        rest = rest[1:]
+    elif name not in ("docker", "podman", "docker-compose"):
+        return None
+    if rest[:1] != ["exec"]:
+        return None
+    rest = _skip_flags(rest[1:], _CONTAINER_EXEC_VALUE_FLAGS)
+    return rest[1:]   # past the container or service name
+
+
+def _inspect_segment(words):
+    """Whether a segment runs a browser check, directly or behind the wrappers a shell test
+    may sit behind: launchers, `timeout`, `rtk`, a container exec or a shell's `-c` script."""
+    while words and _ASSIGNMENT_RE.match(words[0]):
+        words = words[1:]
+    while words:
+        if _is_inspect_command(words):
+            return True
+        name = os.path.basename(words[0])
+        if name in _SHELL_KEYWORDS:
+            words = words[1:]
+            continue
+        if name == "rtk":
+            words = words[2:] if words[1:2] == ["proxy"] else words[1:]
+            continue
+        if name in _WRAPPERS:
+            words = _skip_wrapper_args(words[1:], _WRAPPERS[name])
+            if name == "timeout":
+                words = words[1:]   # the duration
+            continue
+        inner = _container_exec_command(words)
+        if inner is not None:
+            words = inner
+            continue
+        if name == "command" and words[1:2] in (["-v"], ["-V"]):
+            return False   # `command -v agent-browser` looks the tool up
+        launcher = _LAUNCHERS.get(name)
+        if launcher == 1:
+            words = _skip_launcher_args(words[1:], name)
+        elif launcher and len(words) > 1 and words[1] in launcher:
+            words = _skip_launcher_args(words[2:], name)
+        else:
+            script = _shell_script(words)
+            return script is not None and bash_inspects_result(script)
+    return False
+
+
 def bash_inspects_result(cmd):
     """Whether a shell command reads a browser or simulator back (Verification evidence,
     like `mcp_inspects_result`): opening, clicking or waiting changes the page and does
-    not count, and neither does a command that only names the tool in its text."""
-    return any(_segment_runs(words, _is_inspect_command) for words in _command_segments(cmd))
+    not count, and neither does a command that only names the tool in its text. The check
+    may run inside a container or a script handed to a shell, as a shell test may."""
+    if not _INSPECT_TOOL_RE.search(cmd or ""):
+        return False   # most Bash calls: skip the parsing
+    return (any(_inspect_segment(words) for words in _command_segments(cmd))
+            or any(bash_inspects_result(body) for body in _heredoc_scripts(cmd))
+            or any(bash_inspects_result(inner) for inner in _substitutions(cmd)))
 
 # A browser or simulator tool that looks at the result (Verification evidence). Navigating,
 # clicking or typing changes the page; these read it back.
