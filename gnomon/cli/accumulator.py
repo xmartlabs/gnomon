@@ -52,7 +52,7 @@ from gnomon.analysis.metrics import (
     _token_usage_block, _usage_int, _is_review_skill_name,
 )
 from gnomon.scoring.aq import (
-    compute_aq, CHURN_MIN, WINDOW, PLAN_MIN_LINES, PLAN_MIN_STEPS,
+    compute_aq, CHURN_MIN, WINDOW, BRANCH_LINK_WINDOW, PLAN_MIN_LINES, PLAN_MIN_STEPS,
     MIN_ELIGIBLE_SESSIONS, ORCHESTRATABLE_CODE_FILES, ORCHESTRATABLE_SUBSTANTIVE,
 )
 from gnomon.scoring.inputs import build_monthly_scoring_stats
@@ -2872,7 +2872,8 @@ def branch_linked_sessions(buckets, signals=None):
 
     A change session's branch is the one on its first code write that names one. It is
     reviewed when a review on that branch came after its first code write, and planned
-    when a planning signal on that branch came at or before it. `signals` is
+    when a planning signal on that branch came at or before it, both within
+    BRANCH_LINK_WINDOW of that write, since a branch name alone does not name a repository. `signals` is
     _branch_signals over the sessions a run read (default: `buckets` itself), so a month
     bucket can be linked to a review in a later month. Facts without a timestamp never
     link. Only Claude Code records the branch, so only its sessions link."""
@@ -2881,9 +2882,11 @@ def branch_linked_sessions(buckets, signals=None):
     for key, (branch, written_at) in _first_code_writes(buckets).items():
         if branch is None:
             continue
-        if any(at > written_at and other != key for at, other in reviews.get(branch, ())):
+        if any(written_at < at <= written_at + BRANCH_LINK_WINDOW and other != key
+               for at, other in reviews.get(branch, ())):
             reviewed.add(key)
-        if any(at <= written_at and other != key for at, other in plans.get(branch, ())):
+        if any(written_at - BRANCH_LINK_WINDOW <= at <= written_at and other != key
+               for at, other in plans.get(branch, ())):
             planned.add(key)
     return reviewed, planned
 

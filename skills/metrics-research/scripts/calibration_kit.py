@@ -54,6 +54,7 @@ NOT_MOVED = {
     "DEFAULT_SCORING_WINDOW_MONTHS": "selects the corpus; a stored payload cannot be re-windowed",
     "CHURN_MIN": "applied while reading transcripts; the payload already holds the counts",
     "WINDOW": "applied while reading transcripts; the payload already holds the counts",
+    "BRANCH_LINK_WINDOW": "applied while reading transcripts; the payload already holds the counts",
     "PLAN_MIN_LINES": "applied while reading transcripts; the payload already holds the counts",
     "PLAN_MIN_STEPS": "applied while reading transcripts; the payload already holds the counts",
     "ORCHESTRATABLE_CODE_FILES": "applied while reading transcripts; the payload already holds the counts",

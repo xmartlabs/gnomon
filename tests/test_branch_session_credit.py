@@ -177,6 +177,15 @@ class BranchSessionCreditTests(unittest.TestCase):
                   {"file_path": "/repo/src/c.py", "content": "z = 3\n"})]
         self.assertEqual(self._reviewed(_change(), fixer), [(1, 2)] * 4)
 
+    def test_a_review_more_than_two_weeks_after_the_first_code_write_does_not(self):
+        # A branch name such as fix/typo is reused across repositories and months.
+        self.assertEqual(self._reviewed(_change(), _review("2026-06-24T12:00:11Z")),
+                         [(0, 1)] * 4)
+
+    def test_a_review_two_weeks_after_the_first_code_write_still_counts(self):
+        self.assertEqual(self._reviewed(_change(), _review("2026-06-24T12:00:09Z")),
+                         [(1, 1)] * 4)
+
     def test_a_review_in_the_same_session_still_counts(self):
         own = _change() + [_tool("change", "2026-06-10T12:30:00Z", "Bash",
                                  {"command": "gh pr review 12 --approve"})]
@@ -197,6 +206,14 @@ class BranchSessionCreditTests(unittest.TestCase):
                    _tool("planner", "2026-06-09T09:00:01Z", "ExitPlanMode",
                          {"plan": "1. add the export\n2. test it"})]
         self.assertEqual(self._planned(planner, _change()), [(1, 1)] * 4)
+
+    def test_a_plan_more_than_two_weeks_before_the_first_code_write_does_not(self):
+        self.assertEqual(self._planned(_plan("2026-05-27T12:00:09Z"), _change()),
+                         [(0, 1)] * 4)
+
+    def test_a_plan_two_weeks_before_the_first_code_write_still_counts(self):
+        self.assertEqual(self._planned(_plan("2026-05-27T12:00:10Z"), _change()),
+                         [(1, 1)] * 4)
 
     def test_a_plan_after_the_first_code_write_does_not(self):
         self.assertEqual(self._planned(_plan("2026-06-10T13:00:00Z"), _change()),

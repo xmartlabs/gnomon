@@ -47,6 +47,7 @@ CALIBRATION_CONSTANT_NAMES = (
     "CHURN_MIN",
     "STATIC_CHECK_CREDIT",
     "WINDOW",
+    "BRANCH_LINK_WINDOW",
     "PLAN_MIN_LINES",
     "PLAN_MIN_STEPS",
     "MIN_ELIGIBLE_SESSIONS",
@@ -185,8 +186,10 @@ CALIBRATION_FINGERPRINTS = {
     "20:20:20": "8359e20e5f0fce17",
     # v21 changes Verification to per-change-session review coverage; this target no longer
     # affects a score and leaves the registered calibration surface. STATIC_CHECK_CREDIT
-    # (a typecheck- or lint-only change session counts half) joins it before 21 ships.
-    "21:21:21": "5c64ab879810f6e1",
+    # (a typecheck- or lint-only change session counts half) joins it before 21 ships, and
+    # so does BRANCH_LINK_WINDOW (review and plan credit from another session on the same
+    # branch, #125).
+    "21:21:21": "e3d11b03a38349bf",
 }
 
 # Contract IDs whose fingerprint is a DOCUMENTED, deliberate duplicate of the contract

@@ -53,6 +53,10 @@ RATE_MIN_EXPECTED_AT_TARGET = 1.0
 STATIC_CHECK_CREDIT = 0.5    # a change session verified only by a typecheck or lint
 CHURN_MIN = 80              # net changed lines (C2): single-file eligibility via churn
 WINDOW = 72 * 3600           # seconds (C4): cross-session plan-credit lookback window
+# seconds (#125): a review after, or a plan before, a change session's first code write
+# links to it from another session on the same git branch only within this span, so a
+# branch name reused in another repository or months later does not link.
+BRANCH_LINK_WINDOW = 14 * 24 * 3600
 PLAN_MIN_LINES = 8          # net lines (C6): minimum substantive plan-file size
 PLAN_MIN_STEPS = 3          # distinct todo/task steps (C6): raised from 2 (anti-theater)
 MIN_ELIGIBLE_SESSIONS = 5   # sessions (C7): below this, drop+renormalize (noise floor)
