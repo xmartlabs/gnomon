@@ -243,6 +243,9 @@ class TestPreflightMatchesScoringSessions(unittest.TestCase):
             _preflight, stats = _scored(_write_codex_rollouts(
                 tmp, {"root": root, "forked": forked, "leaf": leaf}))
         self.assertEqual(stats["behavior"]["eligible_change_sessions"], 1)
+        self.assertEqual(
+            [m["stats_full"]["behavior"]["eligible_change_sessions"]
+             for m in stats["_scoring_monthly_full"]], [1])
 
     def test_a_native_subagent_test_run_covers_its_parent_change(self):
         # The parent writes the code; the agent it spawned runs the tests afterwards.
