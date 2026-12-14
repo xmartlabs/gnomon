@@ -121,6 +121,22 @@ class TestOrcaDispatchVerification(planning.TestOrcaDispatchPlanning):
         acc.observe(test_result, None, None)
         self.assertEqual(acc._verified_session_keys(), {("claude", "orca-worker")})
 
+    def test_a_repeated_result_that_fails_drops_the_credit_after_a_read(self):
+        # An error is sticky for a repeated tool id; the cached link must see it even
+        # though the result map keeps the same size.
+        acc = Accumulator()
+        test_call, test_result = _shell("2026-06-01T12:01:00Z", "t-1", "pnpm test")
+        _call, failed_result = _shell("2026-06-01T12:02:00Z", "t-1", "pnpm test", is_error=True)
+        acc.begin_file("claude", "worker.jsonl")
+        for event in _worker():
+            acc.observe(event, None, None)
+        acc.begin_file("claude", "coord.jsonl")
+        for event in _coordinator() + [test_call, test_result]:
+            acc.observe(event, None, None)
+        self.assertEqual(acc._verified_session_keys(), {("claude", "orca-worker")})
+        acc.observe(failed_result, None, None)
+        self.assertEqual(acc._verified_session_keys(), set())
+
 
 # The inherited planning tests already run from their own module.
 for _name in [n for n in vars(planning.TestOrcaDispatchPlanning) if n.startswith("test_")]:

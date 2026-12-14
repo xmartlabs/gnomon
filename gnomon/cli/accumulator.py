@@ -438,6 +438,9 @@ class Accumulator:
         # per file like _pending_error, or results from earlier files would be
         # lost before derive time.
         self._tool_result_is_error = {}
+        # Counts every write to the map above, so a cache can tell when a result
+        # changed, including a repeated tool id that turns into an error.
+        self._tool_result_writes = 0
 
     # ---- file lifecycle ----------------------------------------------------
     def begin_file(self, cur_src, fp):
@@ -702,7 +705,7 @@ class Accumulator:
         _orca_checked_workers, cached until another fact or tool result arrives (every
         aggregate of a run asks for it; a check's credit depends on its result)."""
         size = (sum(len(facts) for facts in self.session_ordered_tools.values()),
-                len(self._tool_result_is_error))
+                self._tool_result_writes)
         cached = self._orca_links_cache
         if cached is None or cached[0] != size:
             links = {"corpus": self._orca_checked_workers(self.session_ordered_tools)}
@@ -951,6 +954,7 @@ class Accumulator:
                     self._tool_result_is_error.setdefault(result_key, None)
                 elif self._tool_result_is_error.get(result_key) is not True:
                     self._tool_result_is_error[result_key] = is_error
+                self._tool_result_writes += 1
 
     def record_routing_link(self, ev, dt):
         """Store one delegated-child routing link for the snapshot join."""
@@ -1345,6 +1349,7 @@ class Accumulator:
                                 self._tool_result_is_error.setdefault(_result_key, None)
                             elif self._tool_result_is_error.get(_result_key) is not True:
                                 self._tool_result_is_error[_result_key] = _is_error
+                            self._tool_result_writes += 1
                         if b.get("is_error"):
                             self.tool_errors += 1
                             if mkey:
