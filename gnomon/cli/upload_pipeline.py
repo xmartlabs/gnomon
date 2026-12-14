@@ -271,6 +271,8 @@ def _require_pipeline_inputs(mirdash_base, dashboard_url, mode, token_count):
     The keyword defaults exist so callers can pass ``dashboard_url`` instead of the
     legacy positional ``mirdash_base``; they are not optional inputs.
     """
+    from gnomon.cli.local import refuse_upload_in_window_only
+    refuse_upload_in_window_only()
     base = dashboard_url if dashboard_url is not None else mirdash_base
     if not base:
         raise ValueError("dashboard_url (or mirdash_base) is required")
