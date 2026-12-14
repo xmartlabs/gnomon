@@ -46,13 +46,25 @@ Uploads larger than 900 KiB are refused before they are sent, because the server
 
 ## Release check
 
-Uploading to the default server requires the installed CLI to match the latest published release exactly. Before signing in, gnomon makes one request to GitHub Releases to check. If your version differs, including a newer build from `main`, it stops and prints the refresh command:
+Both commands check that the installed CLI matches the latest published release exactly, with one request to GitHub Releases. If your version differs, including a newer build from `main`, they stop and print the refresh command. If the request fails or times out, the run continues.
+
+`gnomon` checks every run, `--local` included, and prints:
+
+```bash
+uvx --refresh gnomon-cli
+```
+
+It skips the check for `--help` and when it runs from a checkout (no installed package, or a `pip install -e .` / `pip install .` of a local directory).
+
+`xl-ai-insights` checks only uploads to the default server, and prints:
 
 ```bash
 uvx --refresh --from gnomon-cli xl-ai-insights
 ```
 
-Pass `--allow-stale-cli` to continue anyway. The check is skipped for `--local`, for `--help`, and when you upload to another server.
+It skips the check for `--local`, for `--help`, and when you upload to another server.
+
+Pass `--allow-stale-cli` to either command to continue anyway.
 
 ## Where the files go
 

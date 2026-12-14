@@ -89,7 +89,7 @@ These apply when a run uploads your profile: `gnomon --dashboard-url=URL` sends 
 | `--team-token=TOKEN` | `gnomon` only: the team token to sign in with (or `GNOMON_TEAM_TOKEN`). With `--name` and `--email` it uploads without a browser; alone it prefills the sign-in form. See [Sign in without the browser form](../teams/dashboard.md#sign-in-without-the-browser-form) |
 | `--name=NAME` | `gnomon` only: your name for that sign-in (or `GNOMON_NAME`) |
 | `--email=EMAIL` | `gnomon` only: your email for that sign-in (or `GNOMON_EMAIL`) |
-| `--allow-stale-cli` | `xl-ai-insights` only: continue after a confirmed out-of-date CLI warning |
+| `--allow-stale-cli` | continue after a confirmed out-of-date CLI warning (see [Release check](../teams/sharing.md#release-check)) |
 | `--console` | Show progress in the terminal instead of the browser |
 | `--quiet` | Print only errors and the final report URL |
 | `--verbose` | Also print the analysis engine's full output |
