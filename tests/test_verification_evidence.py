@@ -353,6 +353,13 @@ class BrowserCheckBehindWrappersTest(unittest.TestCase):
                     "docker ps", "docker compose up -d"):
             self.assertFalse(bash_inspects_result(cmd), cmd)
 
+    def test_a_shell_script_quoted_by_a_text_command_does_not(self):
+        # echo and grep only print or search the words; nothing runs the script.
+        for cmd in ('echo bash -c "agent-browser screenshot"',
+                    'grep -r bash -c "agent-browser screenshot" .',
+                    'docker exec web echo sh -c "agent-browser snapshot"'):
+            self.assertFalse(bash_inspects_result(cmd), cmd)
+
 
 class BrowserCheckFromTheShellThroughTheAccumulatorTest(unittest.TestCase):
     def _session(self, command, is_error):

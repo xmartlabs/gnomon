@@ -18,3 +18,5 @@ Branch `dhaka/browser-check-wrappers` off main 6bfc5ae. Delivery: one PR. Runner
 
 - L1 (2026-12-14) Nico (#177): 36 of 119 untested change sessions verify with agent-browser through Bash, "casi siempre adentro de docker exec". #175 counts agent-browser but not behind docker exec (tribunal nit N1 on #175, wontfixed then). User: "Listo, las atacas con ODD".
 - L2 (2026-12-14) Differential of bash_inspects_result main vs branch over 101,614 local Bash commands (60 days): 1 difference, a `bash -c` agent-browser script now counted; no regressions. Added a fast path (no inspect tool named -> False) for #176.
+- L3 (2026-12-14) RDD fixes: global flags before exec, compose flag test, docs aligned. PR #179.
+- L4 (2026-12-14) Tribunal on 7faf3aa: 2 nits. Fixed N1: a text command (`echo bash -c "agent-browser screenshot"`) no longer counts its quoted script; RED test `test_a_shell_script_quoted_by_a_text_command_does_not`, suite OK. N2 (partial global flag list) kept: the list is hand-kept like the exec flags.

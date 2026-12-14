@@ -1076,6 +1076,8 @@ def _inspect_segment(words):
             continue
         if name == "command" and words[1:2] in (["-v"], ["-V"]):
             return False   # `command -v agent-browser` looks the tool up
+        if name in _NOT_RUNNERS:
+            return False   # `echo bash -c "agent-browser screenshot"` only prints it
         launcher = _LAUNCHERS.get(name)
         if launcher == 1:
             words = _skip_launcher_args(words[1:], name)
