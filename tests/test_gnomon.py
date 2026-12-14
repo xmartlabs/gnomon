@@ -2015,7 +2015,8 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
         for cmd in ('OUT="$(npm test 2>&1)"', 'echo "result: $(pytest -q)"', "x=`pytest`", "out=$(pytest -q)",
                     "if pytest -q; then echo ok; fi", "for f in a b; do pytest $f; done",
                     "timeout 600 uv run pytest -q", "timeout -k 5 60 npm test", "nohup pytest &",
-                    "watch -n 5 pytest", "watch -d pytest", "echo \"don't\" && echo \"$(pytest)\" && echo 'a'"):
+                    "watch -n 5 pytest", "watch -d pytest", "cat > /tmp/a.ts <<'EOF'\nEOF\nnpx vitest run",
+                    "pnpm --filter list test", "yarn workspace info test", "echo \"don't\" && echo \"$(pytest)\" && echo 'a'"):
             self.assertTrue(bash_runs_tests(cmd), cmd)
         for cmd in ("if grep -q pytest pyproject.toml; then pip install pytest; fi",
                     "! grep -q vitest package.json", "then grep -r jest .", "for f in tests/pytest_*; do cat $f; done",

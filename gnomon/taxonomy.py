@@ -577,6 +577,7 @@ _WRAPPERS = {"timeout": {"-s", "--signal", "-k", "--kill-after"}, "nohup": set()
              "stdbuf": set(), "watch": {"-n", "--interval"}}
 # `$(cmd)` and backquoted commands run even inside double quotes.
 _SUBSTITUTION_RE = re.compile(r"\$\(([^()]*(?:\([^()]*\)[^()]*)*)\)|`([^`]*)`")
+_PM_VALUE_FLAGS = frozenset({"--filter", "-F", "-C", "--dir", "--prefix", "-w", "--workspace", "--cwd"})
 _REDIRECT_RE = re.compile(r"\d*[<>]")
 
 
@@ -686,6 +687,18 @@ def _runner_tail(words):
     return match.group(1).lower(), [w for w, start in zip(words, starts) if start >= match.end(1)]
 
 
+def _package_subcommand(args):
+    """A package manager's subcommand, past the flags and the workspace or filter they name
+    (`pnpm --filter list test` runs the `test` script)."""
+    args = iter(args)
+    for arg in args:
+        if arg in _PM_VALUE_FLAGS or arg == "workspace":
+            next(args, None)
+        elif not arg.startswith("-"):
+            return arg
+    return None
+
+
 def _skip_wrapper_args(words, value_flags):
     while words and words[0].startswith("-"):
         words = words[2:] if words[0] in value_flags else words[1:]
@@ -719,8 +732,7 @@ def _test_run_segment(words):
         if name == "ssh":
             remote = _ssh_remote_command(inner)
             return bool(remote) and bash_runs_tests(" ".join(remote))
-        if name in _PACKAGE_MANAGERS and next(
-                (arg for arg in inner[1:] if not arg.startswith("-")), None) in _PACKAGE_SUBCOMMANDS:
+        if name in _PACKAGE_MANAGERS and _package_subcommand(inner[1:]) in _PACKAGE_SUBCOMMANDS:
             return False
         if name == "command" and inner[1:2] in (["-v"], ["-V"]):
             return False
@@ -845,7 +857,7 @@ _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # rest of the opener line stays (`cat <<EOF | mypy -`); `<<<` here-strings and `1 << 3`
 # shifts are not heredocs, and `<<-` allows a tab-indented terminator.
 _HEREDOC_RE = re.compile(
-    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n(.*?))?(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
+    r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n(.*?))??(?:\n[ \t]*\2[ \t]*(?=\n|\Z)|\Z)",
     re.S)
 # Outside quotes, a `#` that starts a word comments out the rest of its line and a
 # newline ends a command. Quoted strings and escapes match first, so a `#` or a newline
