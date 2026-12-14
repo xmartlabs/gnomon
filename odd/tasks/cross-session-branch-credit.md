@@ -16,9 +16,9 @@ Branch: `dhaka/cross-session-credit`. Delivery: single PR (`ask-on-risk`). Tests
 
 | ID | Specs | Route | Status | Evidence |
 |---|---|---|---|---|
-| T1 | S1-S4 | inline | pending | |
-| T2 | S5-S6 | inline | pending | |
-| T3 | S2-S4 | inline | pending | corpus differential |
+| T1 | S1-S4 | inline | done | d6d998f; RED 5/14 then GREEN 14/14; suite 2263 OK |
+| T2 | S5-S6 | inline | done | d6d998f (whats-new, scoring reference, classification, metrics.json x2) |
+| T3 | S2-S4 | inline | done | corpus differential, see L4 |
 
 Route evidence: one behavior in one module (`gnomon/cli/accumulator.py`) plus its threading into `gnomon/scoring/inputs.py`; no parallel units, so no writer trigger.
 
@@ -27,3 +27,4 @@ Route evidence: one behavior in one module (`gnomon/cli/accumulator.py`) plus it
 - **L1 (2026-12-14, user):** "Ya mergie, sigamos con todo lo que falta usando odd"
 - **L2 (2026-12-14, user answers):** link key "Branch, Claude only (Recommended)"; credit "Review and planning (Recommended)"; contract "Same contract 21".
 - **L3 (2026-12-14, evidence):** the last 400 local Claude sessions all carry `gitBranch` (752 feature-branch values, 125 base; 156 sessions switch branch). Explorer: no other source exposes a branch; `aggregate_ordered` decides `reviewed` per session (accumulator.py:2721) and planning practice from `planning_session_keys` (accumulator.py:2834), which the Orca link already extends.
+- **L4 (2026-12-14, evidence):** local corpus, main 420c3de vs head d6d998f (compare.py). November: review_covered 33 -> 34 of 61, planning practice 24 -> 25 of 61, Verification 33.9 -> 34.3, AQ 92 -> 92. August: review_covered 59 -> 61 of 255, planning practice 109 -> 115 of 255, Verification 12.3 -> 12.5, AQ 84 -> 84. Sessions, change sessions and every other axis unchanged. RDD assess on d6d998f: medium, under_budget (not auto-reviewed). Risk: none.
