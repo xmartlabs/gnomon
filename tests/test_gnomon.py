@@ -1995,8 +1995,26 @@ class TestTestRunsAreCommandsNotText(unittest.TestCase):
                     "bash <<'EOF'\necho pytest done\nEOF", "cat <<'EOF' | bash\nls\nEOF",
                     "find . -name '*.py' -exec grep -l pytest {} +", "find . -name pytest.ini",
                     "bash deploy.sh <<EOF\npytest\nEOF", "ssh ci-host 'cat > run.sh' <<EOF\npytest\nEOF",
-                    "find . -okdir grep -l jest {} +", "find . -exec jest -v {} +"):
+                    "find . -okdir grep -l jest {} +", "find . -exec jest -v {} +",
+                    'bash --login -c "echo pytest"', 'bash -o pipefail -c "echo pytest"'):
             self.assertFalse(bash_runs_tests(cmd), cmd)
+
+    def test_installing_or_inspecting_a_runner_is_not_a_test_run(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ("pip install pytest", "uv add --dev pytest", "uv pip install pytest",
+                    "npm install --save-dev vitest", "npm i -D jest", "pnpm add -D vitest", "npm view jest",
+                    "yarn add --dev jest", "poetry add --group dev pytest", "ssh host 'echo pytest'"):
+            self.assertFalse(bash_runs_tests(cmd), cmd)
+        for cmd in ("npm test", "pnpm -s test", "pnpm --filter web test", "uv run pytest",
+                    "ssh ci-host 'cd app && npm test'", "ssh -p 2222 ci-host pytest -q"):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+
+    def test_every_command_git_runs_is_checked(self):
+        from gnomon.taxonomy import bash_runs_tests
+        for cmd in ('git rebase -x "echo a" -x pytest main', 'git rebase --exec="echo a" --exec=pytest main',
+                    'git submodule foreach "npm test"'):
+            self.assertTrue(bash_runs_tests(cmd), cmd)
+        self.assertFalse(bash_runs_tests('git submodule foreach "echo pytest"'))
 
     def test_only_the_runner_s_own_flags_make_it_a_version_check(self):
         from gnomon.taxonomy import bash_runs_tests

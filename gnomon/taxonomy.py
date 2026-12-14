@@ -577,21 +577,56 @@ _FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 # ssh options that take the next word as their value (`ssh -p 2222 host`).
 _SSH_VALUE_FLAGS = frozenset({"-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L",
                               "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"})
+# Package-manager subcommands that install, remove or look up a package: `pip install
+# pytest` names the runner without running it.
+_PACKAGE_MANAGERS = frozenset({"npm", "yarn", "pnpm", "bun", "pip", "pip3", "uv", "poetry", "pipx",
+                               "pdm", "conda", "brew", "gem", "cargo", "go", "apt", "apt-get"})
+_PACKAGE_SUBCOMMANDS = frozenset({"install", "i", "add", "remove", "rm", "uninstall", "un", "view",
+                                  "info", "show", "update", "upgrade", "outdated", "why", "list",
+                                  "ls", "get", "pip"})
 
 
 def _git_runs_tests(words):
     """git carries text (`git commit -m "fix jest"`) except where it runs a command:
-    `git bisect run <cmd>` and `git rebase -x/--exec <cmd>`."""
+    `git bisect run <cmd>`, each `git rebase -x/--exec <cmd>` and
+    `git submodule foreach <cmd>`."""
     for i, word in enumerate(words):
         if word == "run" and "bisect" in words[1:i]:
             return _test_run_segment(words[i + 1:])
+        if word == "foreach" and "submodule" in words[1:i]:
+            command = [arg for arg in words[i + 1:] if not arg.startswith("-")]
+            return bash_runs_tests(" ".join(command))
         if "rebase" not in words[1:i]:
             continue
-        if word in ("-x", "--exec") and i + 1 < len(words):
-            return bash_runs_tests(words[i + 1])
-        if word.startswith("--exec="):
-            return bash_runs_tests(word[len("--exec="):])
+        if word in ("-x", "--exec") and i + 1 < len(words) and bash_runs_tests(words[i + 1]):
+            return True
+        if word.startswith("--exec=") and bash_runs_tests(word[len("--exec="):]):
+            return True
     return False
+
+
+def _ssh_remote_command(words):
+    """The words of the remote command after `ssh [options] host`, or None without a host."""
+    args = iter(range(1, len(words)))
+    for i in args:
+        if words[i] in _SSH_VALUE_FLAGS:
+            next(args, None)
+        elif not words[i].startswith("-"):
+            return words[i + 1:]
+    return None
+
+
+def _shell_operand(args):
+    """The index of the first non-option argument of a shell (`-o pipefail` takes a value)."""
+    j = 0
+    while j < len(args):
+        if args[j] in ("-o", "+o"):
+            j += 2
+        elif args[j][:1] in ("-", "+") and len(args[j]) > 1:
+            j += 1
+        else:
+            break
+    return min(j, len(args))
 
 
 def _find_runs_tests(words):
@@ -616,13 +651,11 @@ def _shell_script(words):
         # A shell after the runner is the runner's argument (`pytest -k bash -c pytest.ini`).
         if os.path.basename(word) not in _SHELLS or _SHELL_TEST_RE.search(" ".join(words[:i])):
             continue
-        flags = words[i + 1:]
-        for j, flag in enumerate(flags):
-            if not flag.startswith("-") or flag.startswith("--"):
-                break
-            if "c" in flag[1:]:
-                rest = [arg for arg in flags[j + 1:] if not arg.startswith("-")]
-                return rest[0] if rest else ""
+        args = words[i + 1:]
+        operand = _shell_operand(args)
+        if any(arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:]
+               for arg in args[:operand] if arg not in ("-o", "+o")):
+            return args[operand] if operand < len(args) else ""
     return None
 
 
@@ -652,6 +685,12 @@ def _test_run_segment(words):
         if name == "find":
             return _find_runs_tests(inner)
         if name in _NOT_RUNNERS:
+            return False
+        if name == "ssh":
+            remote = _ssh_remote_command(inner)
+            return bool(remote) and bash_runs_tests(" ".join(remote))
+        if name in _PACKAGE_MANAGERS and next(
+                (arg for arg in inner[1:] if not arg.startswith("-")), None) in _PACKAGE_SUBCOMMANDS:
             return False
         if name == "command" and inner[1:2] in (["-v"], ["-V"]):
             return False
@@ -685,16 +724,10 @@ def _reads_script_from_stdin(words):
         name = os.path.basename(words[i])
         if name in _SHELLS:
             args = words[i + 1:]
-            operand = next((j for j, arg in enumerate(args) if not arg.startswith("-")), len(args))
+            operand = _shell_operand(args)
             return operand == len(args) or "-s" in args[:operand]
         if name == "ssh":
-            operands, args = [], iter(words[i + 1:])
-            for arg in args:
-                if arg in _SSH_VALUE_FLAGS:
-                    next(args, None)
-                elif not arg.startswith("-"):
-                    operands.append(arg)
-            return len(operands) == 1
+            return _ssh_remote_command(words[i:]) == []
     return False
 
 
