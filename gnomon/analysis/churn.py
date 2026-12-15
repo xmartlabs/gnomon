@@ -1,5 +1,6 @@
 import os
 import subprocess
+from datetime import date, timedelta
 
 
 def _git(cwd, args, timeout=30):
@@ -10,6 +11,23 @@ def _git(cwd, args, timeout=30):
         return p.stdout if p.returncode == 0 else ""
     except Exception:
         return ""
+
+
+def _git_bounds(since_iso, until_iso):
+    """Explicit local-time bounds for `git log`. Git completes a bare date with the
+    current time of day, so `--until=2026-12-01` would move every commit made that day
+    before the run's clock time into the previous month. `until_iso` is exclusive, and
+    `--until` is inclusive, so it ends one second before that day starts."""
+    try:
+        since = f"{date.fromisoformat(since_iso).isoformat()} 00:00:00"
+    except (TypeError, ValueError):
+        since = since_iso
+    try:
+        last = date.fromisoformat(until_iso) - timedelta(days=1)
+        until = f"{last.isoformat()} 23:59:59"
+    except (TypeError, ValueError):
+        until = until_iso
+    return since, until
 
 
 def git_churn(cwds, since_iso, until_iso):
@@ -38,8 +56,9 @@ def git_churn(cwds, since_iso, until_iso):
     per_repo, ins_tot, del_tot, commits_tot = [], 0, 0, 0
     for top in sorted(tops.values()):
         email = _git(top, ["config", "user.email"]).strip()
+        since_bound, until_bound = _git_bounds(since_iso, until_iso)
         args = ["log", "--numstat", "--no-merges",
-                f"--since={since_iso}", f"--until={until_iso}",
+                f"--since={since_bound}", f"--until={until_bound}",
                 "--pretty=tformat:__C__"]
         if email:
             args.append(f"--author={email}")
