@@ -39,7 +39,7 @@ from gnomon.taxonomy import (
     bash_writes_file, bash_runs_tests, bash_runs_knowledge, classify_bash_tool, _extract_clis,
     mcp_inspects_result, bash_inspects_result, bash_runs_static_check,
     _is_compounding_path, _norm_path_seps, _SKILL_MD_RX,
-    extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write,
+    extract_skill_name_from_path, _canon_mcp_server, is_mcp_knowledge_write, memoize_text,
 )
 from gnomon.sources.codex import CodexSessionRoles, is_native_codex_subagent
 from gnomon.sources.discovery import _AGENT_UNSUPPORTED_SOURCES
@@ -93,6 +93,15 @@ def _tool_result_text(content):
 
 def _shell_skill_reads(command):
     """Yield skill names only from visible file-reading shell commands."""
+    yield from _shell_skill_read_names(command)
+
+
+@memoize_text()
+def _shell_skill_read_names(command):
+    return tuple(_parse_shell_skill_reads(command))
+
+
+def _parse_shell_skill_reads(command):
     # `&` next to `>` belongs to a redirect (`&>`, `2>&1`), not a command separator.
     for segment in re.split(r"[\n;|]+|&&|(?<![>&])&(?![>&])", command or ""):
         # Skip only stdout redirects (`>`, `>>`, `1>`, `&>`); `2>/dev/null` keeps the read visible.
@@ -2724,7 +2733,13 @@ def _is_review_call(name, inp, command=""):
         return _is_review_skill_name(extract_skill_name_from_path(inp.get("file_path")))
     if name != "Bash":
         return False
-    command = command or str(inp.get("command") or "")
+    return _is_review_command(command or str(inp.get("command") or ""))
+
+
+@memoize_text()
+def _is_review_command(command):
+    """Whether a shell command is a code review: a review skill's SKILL.md read or a
+    review lifecycle command. Cached per command (#176)."""
     # Codex and Cursor invoke a skill by reading its SKILL.md; the same visible-read
     # filter as skill counting keeps `git diff` or `grep` on the file out.
     if any(_is_review_skill_name(skill) for skill in _shell_skill_reads(command)):

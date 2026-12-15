@@ -10,6 +10,7 @@ from types import MappingProxyType
 
 from gnomon.sources._compressed import open_text
 from gnomon.sources.codex import _SHELL_NAMES, _codex_is_injected, _shell_name
+from gnomon.taxonomy import memoize_text
 
 
 def _notification_tag(text, tag):
@@ -78,6 +79,18 @@ def _shell_tokens(command):
 
 
 def _commands(command):
+    """The token lists of each command in a shell line. Each call gets fresh lists; the
+    parse itself is cached per command (#176)."""
+    for segment in _command_tuples(command):
+        yield list(segment)
+
+
+@memoize_text()
+def _command_tuples(command):
+    return tuple(tuple(segment) for segment in _parse_commands(command))
+
+
+def _parse_commands(command):
     tokens = _shell_tokens(command)
     segment = []
     for token in tokens + ["\n"]:
@@ -356,7 +369,10 @@ def _scan_claude(fp, calls):
 
 def _scan_codex(fp):
     """The launch facts of a codex_exec rollout from its FIRST session_meta, else None."""
-    for row in _rows(fp):
+    # One read of the file: the prompt scan continues the same row stream (#176). A
+    # compressed rollout costs a decoder process per open.
+    rows = _rows(fp)
+    for row in rows:
         if row.get("type") != "session_meta":
             return None
         p = _dict(row.get("payload"))
@@ -366,7 +382,7 @@ def _scan_codex(fp):
         cwd = p.get("cwd") if isinstance(p.get("cwd"), str) else None
         first_prompt = ""
         user_messages = 0
-        for candidate in _rows(fp):
+        for candidate in rows:
             payload = _dict(candidate.get("payload"))
             if candidate.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user":
                 content = payload.get("content")
@@ -399,6 +415,7 @@ def build_codex_exec_link_index(sources, file_scan_since=None):
     never aborts the run (its events still flow through the main pass unchanged)."""
     calls = []
     rollouts = []
+    claude_files = []
     for src, fp, fmt in sources:
         if file_scan_since is not None:
             try:
@@ -406,15 +423,23 @@ def build_codex_exec_link_index(sources, file_scan_since=None):
                     continue
             except OSError:
                 pass
+        if fmt == "claude":
+            claude_files.append(fp)
+            continue
         try:
-            if fmt == "claude":
-                file_calls = []
-                _scan_claude(fp, file_calls)
-                calls.extend(file_calls)
-            elif fmt == "codex":
+            if fmt == "codex":
                 meta = _scan_codex(fp)
                 if meta:
                     rollouts.append(meta)
+        except Exception:
+            continue
+    # Claude calls only matter as parents of a codex_exec rollout: with none in range the
+    # index is empty either way, so the full re-read of every Claude file is skipped (#176).
+    for fp in claude_files if rollouts else ():
+        try:
+            file_calls = []
+            _scan_claude(fp, file_calls)
+            calls.extend(file_calls)
         except Exception:
             continue
 

@@ -1,6 +1,23 @@
+import functools
 import os
 import re
 import shlex
+
+
+def memoize_text(maxsize=2048):
+    """Cache a pure function of one shell command string (#176). Every event is folded
+    into two or three accumulators, and each asks the same command several questions, so
+    the shell parse behind them runs once per command instead of once per question and per
+    accumulator. A non-string argument skips the cache. Results must be immutable."""
+    def decorate(fn):
+        cached = functools.lru_cache(maxsize=maxsize)(fn)
+
+        @functools.wraps(fn)
+        def wrapper(text):
+            return cached(text) if text is None or isinstance(text, str) else fn(text)
+        wrapper.cache_clear = cached.cache_clear
+        return wrapper
+    return decorate
 
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
@@ -432,14 +449,21 @@ _READ_ONLY_GIT_COMMANDS = frozenset({
 
 
 def classify_bash_tool(name: str, command: str) -> str:
+    """Classify a Bash command as exploration only when every segment is read-only; the
+    answer is cached per command (#176)."""
+    if name != "Bash":
+        return classify_tool(name)
+    return _classify_bash_command(command)
+
+
+@memoize_text()
+def _classify_bash_command(command):
     """Classify a Bash command as exploration only when every segment is read-only.
 
     Unknown syntax and commands fail closed to ``execute``. Segmentation is shared with
     codex_exec link parsing so this classifier does not maintain a second shell splitter.
     """
-    category = classify_tool(name)
-    if name != "Bash":
-        return category
+    category = classify_tool("Bash")
 
     # Import lazily: importing this source module executes gnomon.sources.__init__,
     # which imports Codex adapters that themselves depend on taxonomy.
@@ -813,6 +837,7 @@ def _heredoc_scripts(cmd):
             yield match.group(4) or ""
 
 
+@memoize_text()
 def bash_runs_tests(cmd):
     """Whether a shell command runs a test suite. Each command of the line is checked on its
     own words, so a runner named in a commit message, an echo, a search, a heredoc body or a
@@ -892,7 +917,17 @@ def _shell_text_part(match):
 
 def _command_segments(cmd):
     """The word lists of each command in a shell line, split on separators outside
-    quotes; heredoc bodies and comments are skipped."""
+    quotes; heredoc bodies and comments are skipped. Each call gets fresh lists."""
+    for segment in _command_segment_tuples(cmd):
+        yield list(segment)
+
+
+@memoize_text()
+def _command_segment_tuples(cmd):
+    return tuple(tuple(segment) for segment in _parse_command_segments(cmd))
+
+
+def _parse_command_segments(cmd):
     text = _SHELL_TEXT_RE.sub(_shell_text_part, _HEREDOC_RE.sub(r"\3", cmd or ""))
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
     lexer.commenters = ""
@@ -970,6 +1005,7 @@ def _segment_runs(words, is_command):
     return False
 
 
+@memoize_text()
 def bash_runs_static_check(cmd):
     """Whether a shell command runs a typecheck or a linter. The tool must be the command a
     segment runs, directly or through a launcher: installing it or looking it up is not."""
@@ -1089,6 +1125,7 @@ def _inspect_segment(words):
     return False
 
 
+@memoize_text()
 def bash_inspects_result(cmd):
     """Whether a shell command reads a browser or simulator back (Verification evidence,
     like `mcp_inspects_result`): opening, clicking or waiting changes the page and does
