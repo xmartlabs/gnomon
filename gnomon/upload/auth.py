@@ -37,8 +37,8 @@ _SHARE_AUTH_TIMEOUT = 120
 # close a stray tab, and sign in again without the callback landing on a dead
 # port. The user can always Ctrl-C to abort sooner.
 _WEB_AUTH_TIMEOUT = 600
-# Force and backfill runs sign in only after analysing every month, which can take
-# long enough for the user to walk away. Wait an hour rather than throw that work out.
+# Expired upload tokens may need a browser round-trip after a long analysis.
+# An active browser session completes it automatically; allow time to sign back in.
 _DEFERRED_AUTH_TIMEOUT = 3600
 
 
@@ -125,7 +125,8 @@ def _render_success_page(brand="xl-ai-insights"):
     )
 
 
-def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-insights"):
+def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-insights",
+                       expected_state=None, on_listening=None):
     """Start a one-shot HTTP server on 127.0.0.1:<port>.
 
     Waits up to *timeout* seconds for a single GET /callback?token=<JWT>
@@ -144,7 +145,8 @@ def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-i
             parsed = urllib.parse.urlparse(self.path)
             params = urllib.parse.parse_qs(parsed.query)
             tokens = _tokens_from_query(params)
-            if parsed.path == "/callback" and tokens:
+            if (parsed.path == "/callback" and tokens
+                    and (expected_state is None or params.get("state") == [expected_state])):
                 captured["tokens"] = tokens
                 captured["history"] = _history_from_query(params)
                 body = _render_success_page(brand)
@@ -169,6 +171,8 @@ def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-i
 
     deadline = time.time() + timeout
     try:
+        if on_listening is not None:
+            on_listening()
         while "tokens" not in captured:
             if time.time() > deadline:
                 print(f"  warning: timed out waiting for auth callback after {timeout}s")

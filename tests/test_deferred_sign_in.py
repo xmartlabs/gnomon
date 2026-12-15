@@ -1,104 +1,202 @@
-"""Force and backfill sign in only after every month is analysed.
+"""Renew expired upload tokens without repeating analysis or delaying initial login."""
 
-Upload tokens expire 15 minutes after sign-in, and a busy user's months can take
-longer than that to analyse, so signing in first made every upload fail with 401.
-"""
-
+import base64
 import contextlib
 import io
+import http.server
+import json
+import time
+import threading
 import unittest
+import urllib.parse
+import urllib.error
+import urllib.request
 from unittest.mock import MagicMock, patch
 
 from gnomon.cli import upload_pipeline
-from gnomon.upload.auth import _DEFERRED_AUTH_TIMEOUT
-from gnomon.upload.mirdash import _Analyzed
+from gnomon.upload import auth, mirdash
+from gnomon.upload.progress_server import ProgressServer
 
 CREDS = {"team_token": "T0K", "name": "Ada", "email": "ada@example.com"}
-SUMMARY = {"window": {"since": "2026-12-01"}}
+SUMMARY = {"context": {"total_sessions": 1, "date_range": ["2026-12-01", "2026-12-02"]}}
 
 
-class TestConsoleForceSignsInAfterAnalysis(unittest.TestCase):
-    def _run(self, credentials=None):
+def token(exp, email="ada@example.com"):
+    payload = base64.urlsafe_b64encode(json.dumps({"exp": exp, "email": email}).encode()).decode().rstrip("=")
+    return "e30." + payload + ".signature"
+
+
+class TestTokenRenewal(unittest.TestCase):
+    def run_pipeline(self, *, web=False, expires=False, credentials=None, renewed=None,
+                     mode="backfill", upload_error=None):
         calls = []
-
-        def analyse(mirdash_base, token, *a, **k):
-            calls.append(("analyse", token))
-            return (_Analyzed(dict(SUMMARY)), None)
-
-        def request(*a, **k):
-            calls.append(("sign_in",))
-            return (["tok"], {"state": "legacy", "months": []})
-
-        def post(mirdash_base, token, label, summary):
-            calls.append(("upload", token))
-            return ("/uploaded?next=x", summary)
-
-        out = io.StringIO()
-        with patch.object(upload_pipeline, "_upload_window", side_effect=analyse), \
-                patch.object(upload_pipeline, "_post_window", side_effect=post), \
-                patch.object(upload_pipeline, "_request_cli_tokens", side_effect=request), \
-                patch.object(upload_pipeline, "_capture_cli_token", side_effect=request) as capture, \
-                patch.object(upload_pipeline, "webbrowser") as wb, \
-                patch.object(upload_pipeline.os.path, "isfile", return_value=True), \
-                contextlib.redirect_stdout(out):
-            wb.open.return_value = True
-            upload_pipeline._main_console(
-                [], "https://dashboard.example", "backfill", 1, [], True, False, False,
-                credentials=credentials, brand="gnomon",
-            )
-        return calls, capture, out.getvalue()
-
-    def test_team_token_signs_in_after_analysis(self):
-        calls, _, out = self._run(CREDS)
-        self.assertEqual(calls, [("analyse", None), ("sign_in",), ("upload", "tok")])
-        self.assertIn("uploaded 1/1 months", out)
-
-    def test_browser_sign_in_waits_an_hour_after_analysis(self):
-        calls, capture, out = self._run()
-        self.assertEqual(calls, [("analyse", None), ("sign_in",), ("upload", "tok")])
-        self.assertEqual(capture.call_args.kwargs["timeout"], _DEFERRED_AUTH_TIMEOUT)
-        self.assertIn("Sign in to upload: https://dashboard.example/cli-auth", out)
-
-
-class TestWebForceSignsInAfterAnalysis(unittest.TestCase):
-    def test_progress_page_first_sign_in_after_analysis(self):
-        calls = []
+        clock = [1000]
+        initial, fresh = token(1100), token(3000) if renewed is None else renewed
+        tokens = iter([[initial], [fresh] if fresh else None])
         server = MagicMock()
-        server.url = "http://localhost:8799"
-        server.push_event.side_effect = lambda kind, data: calls.append(("event", kind))
+        server.history = {"state": "legacy", "months": []}
 
-        def analyse(mirdash_base, token, *a, **k):
-            calls.append(("analyse", token))
-            return _Analyzed(dict(SUMMARY))
+        def signin(*a, **kw):
+            calls.append("signin")
+            answer = next(tokens)
+            return answer if web else (answer, server.history)
 
-        def wait(server, port, timeout=None):
-            calls.append(("sign_in", timeout))
-            return ["tok"]
+        def analyze(*a, **kw):
+            calls.append("analyze")
+            clock[0] = 1200 if expires else 1050
+            return json.loads(json.dumps(SUMMARY))
 
-        def post(mirdash_base, token, label, summary, server, index, total):
-            calls.append(("upload", token))
+        def upload(base, jwt, summary):
+            calls.append(("upload", jwt))
+            if upload_error:
+                raise upload_error
             return "/uploaded?next=x"
 
         with patch.object(upload_pipeline, "ProgressServer", return_value=server), \
-                patch.object(upload_pipeline, "_upload_window_web", side_effect=analyse), \
-                patch.object(upload_pipeline, "_post_window_web", side_effect=post), \
-                patch.object(upload_pipeline, "_wait_for_auth_tokens", side_effect=wait), \
-                patch.object(upload_pipeline, "webbrowser") as wb, \
+                patch.object(upload_pipeline, "_wait_for_auth_tokens", side_effect=signin), \
+                patch.object(upload_pipeline, "_capture_cli_token", side_effect=signin), \
+                patch.object(upload_pipeline, "_request_cli_tokens", side_effect=signin), \
+                patch.object(upload_pipeline, "webbrowser") as browser, \
                 patch.object(upload_pipeline.os.path, "isfile", return_value=True), \
+                patch.object(upload_pipeline, "plan_upload", return_value=[("2026-12-01", "force")]), \
+                patch.object(upload_pipeline, "windows_for_anchors", return_value=[("2026-12-01", "2027-01-01", "2026-12")]), \
+                patch.object(mirdash, "_run_paxel", side_effect=analyze), \
+                patch.object(mirdash, "_upload_summary", side_effect=upload), \
+                patch.object(time, "time", side_effect=lambda: clock[0]), \
                 contextlib.redirect_stdout(io.StringIO()):
-            wb.open.return_value = True
-            upload_pipeline._main_web(
-                [], "https://dashboard.example", "backfill", 1, [], True, True, False,
-                brand="gnomon",
-            )
+            browser.open.return_value = True
+            main = upload_pipeline._main_web if web else upload_pipeline._main_console
+            try:
+                main([], "https://dashboard.example", mode, 1, [], True, True, False,
+                     credentials=credentials)
+                exit_code = 0
+            except SystemExit as exc:
+                exit_code = exc.code
+        return calls, browser, server, exit_code
 
-        self.assertEqual(wb.open.call_args_list[0].args[0], "http://localhost:8799")
-        self.assertIn("/cli-auth", wb.open.call_args_list[1].args[0])
-        steps = [c for c in calls if c[0] != "event" or c[1] in ("plan", "signin_needed", "signed_in")]
-        self.assertEqual(steps, [
-            ("event", "plan"), ("analyse", None), ("event", "signin_needed"),
-            ("sign_in", _DEFERRED_AUTH_TIMEOUT), ("event", "signed_in"), ("upload", "tok"),
-        ])
+    def test_valid_tokens_keep_initial_login_and_upload_without_reopening(self):
+        for web in (False, True):
+            with self.subTest(web=web):
+                calls, browser, _, code = self.run_pipeline(web=web)
+                self.assertEqual(calls, ["signin", "analyze", ("upload", token(1100))])
+                self.assertEqual(browser.open.call_count, 1)
+                self.assertEqual(code, 0)
+
+    def test_expired_tokens_reauthenticate_without_reanalyzing(self):
+        for web, credentials in ((False, None), (True, None), (False, CREDS)):
+            with self.subTest(web=web, team=bool(credentials)):
+                calls, browser, server, code = self.run_pipeline(web=web, expires=True, credentials=credentials)
+                self.assertEqual(calls, ["signin", "analyze", "signin", ("upload", token(3000))])
+                self.assertEqual(code, 0)
+                if web:
+                    server.begin_auth.assert_called_once()
+                    url = browser.open.call_args.args[0]
+                    callback = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["redirect_uri"][0]
+                    self.assertIn("state=", callback)
+
+    def test_changed_identity_or_timeout_never_uploads(self):
+        for web in (False, True):
+            for fresh in (token(3000, "other@example.com"), "", token(900)):
+                with self.subTest(web=web, fresh=fresh):
+                    calls, _, _, code = self.run_pipeline(web=web, expires=True, renewed=fresh)
+                    self.assertEqual(calls, ["signin", "analyze", "signin"])
+                    self.assertNotEqual(code, 0)
+
+    def test_expiry_is_advisory_and_unknown_tokens_are_not_renewed(self):
+        self.assertTrue(callable(getattr(mirdash, "_token_expired", None)))
+        with patch.object(time, "time", return_value=1000):
+            self.assertFalse(mirdash._token_expired("opaque"))
+            self.assertFalse(mirdash._token_expired(token(1001)))
+            self.assertTrue(mirdash._token_expired(token(1000)))
+            for exp in (None, "900", True, float("nan"), float("inf")):
+                self.assertFalse(mirdash._token_expired(token(exp)))
+            self.assertFalse(mirdash._token_expired("x.!not-base64!.z"))
+
+    def test_force_and_auto_also_renew_after_initial_login(self):
+        for mode in ("force", "auto"):
+            for web in (False, True):
+                with self.subTest(mode=mode, web=web):
+                    calls, _, _, code = self.run_pipeline(mode=mode, web=web, expires=True)
+                    self.assertEqual(calls, ["signin", "analyze", "signin", ("upload", token(3000))])
+                    self.assertEqual(code, 0)
+
+    def test_generic_401_does_not_trigger_renewal(self):
+        for web in (False, True):
+            with self.subTest(web=web):
+                error = urllib.error.HTTPError("https://dashboard.example", 401, "Invalid token", {}, None)
+                calls, _, _, code = self.run_pipeline(web=web, upload_error=error)
+                self.assertEqual(calls, ["signin", "analyze", ("upload", token(1100))])
+                self.assertNotEqual(code, 0)
+
+
+class TestRenewalCallback(unittest.TestCase):
+    def test_console_renewal_listens_before_opening_browser_and_rejects_stale_callback(self):
+        events = []
+        listener = []
+        threads = []
+        factory = http.server.HTTPServer
+
+        def bind(*args, **kwargs):
+            server = factory(*args, **kwargs)
+            listener.append(server)
+            events.append("bound")
+            return server
+
+        def open_browser(url):
+            events.append("opened")
+            if not listener:
+                return False
+            callback = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["redirect_uri"][0]
+            state = urllib.parse.parse_qs(urllib.parse.urlsplit(callback).query)["state"][0]
+            base = "http://127.0.0.1:" + str(listener[0].server_port)
+
+            def send():
+                for query in ({"token": "stale"}, {"token": token(3000), "state": state}):
+                    try:
+                        with urllib.request.urlopen(base + "/callback?" + urllib.parse.urlencode(query)) as response:
+                            response.read()
+                    except urllib.error.HTTPError:
+                        pass
+            thread = threading.Thread(target=send)
+            threads.append(thread)
+            thread.start()
+            return True
+
+        with patch.object(auth.http.server, "HTTPServer", side_effect=bind), \
+                patch.object(upload_pipeline.webbrowser, "open", side_effect=open_browser), \
+                patch.object(upload_pipeline, "_DEFERRED_AUTH_TIMEOUT", 1), \
+                contextlib.redirect_stdout(io.StringIO()):
+            try:
+                answer = upload_pipeline._console_sign_in("https://dashboard.example", 0, 1, None,
+                                                         True, "gnomon", True)
+            except SystemExit:
+                answer = None
+        for thread in threads:
+            thread.join(timeout=2)
+        self.assertEqual(events, ["bound", "opened"])
+        self.assertEqual(answer[0], [token(3000)])
+
+    def test_old_callback_cannot_satisfy_second_authentication(self):
+        server = ProgressServer(port=0)
+        base = "http://127.0.0.1:" + str(server._server.server_port)
+
+        def callback(jwt, state=None):
+            query = {"token": jwt}
+            if state:
+                query["state"] = state
+            with urllib.request.urlopen(base + "/callback?" + urllib.parse.urlencode(query)) as response:
+                response.read()
+
+        try:
+            callback("old")
+            self.assertEqual(server.wait_for_auth(timeout=0), ["old"])
+            server.begin_auth("new-state", "https://dashboard.example/cli-auth")
+            callback("stale")
+            self.assertIsNone(server.wait_for_auth(timeout=0))
+            callback("fresh", "new-state")
+            self.assertEqual(server.wait_for_auth(timeout=0), ["fresh"])
+        finally:
+            server.shutdown(delay=0)
 
 
 if __name__ == "__main__":

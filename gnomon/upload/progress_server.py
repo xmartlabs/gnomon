@@ -413,8 +413,10 @@ h1{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:22px;
   });
 
   es.addEventListener('signin_needed', function(e) {
+    var data = JSON.parse(e.data);
+    if (data.authUrl) document.getElementById('signin').setAttribute('href', data.authUrl);
     document.getElementById('title').textContent = 'Sign in to upload';
-    document.getElementById('subtitle').textContent = 'Analysis done. Nothing is uploaded until you sign in.';
+    document.getElementById('subtitle').textContent = 'Upload tokens expired. Pending uploads will resume after sign-in.';
     var btn = document.getElementById('signin');
     if (btn && btn.getAttribute('href') && btn.getAttribute('href') !== '__AUTH_URL__') {
       btn.classList.remove('hidden');
@@ -603,6 +605,8 @@ class ProgressServer:
         self._auth_url = auth_url
         self._brand = brand or "xl-ai-insights"
         self._auth_event = threading.Event()
+        self._auth_lock = threading.Lock()
+        self._auth_state = None
         self._tokens = None
         self._upload_history = {"state": "legacy", "months": []}
         self._uploaded = []
@@ -638,11 +642,13 @@ class ProgressServer:
             def _handle_callback(self, parsed):
                 params = urllib.parse.parse_qs(parsed.query)
                 tokens = _tokens_from_query(params)
-                if tokens and not parent._auth_event.is_set():
-                    parent._tokens = tokens
-                    parent._upload_history = _history_from_query(params)
-                    parent._uploaded = _uploaded_from_query(params)
-                    parent._auth_event.set()
+                with parent._auth_lock:
+                    matches = parent._auth_state is None or params.get("state") == [parent._auth_state]
+                    if tokens and matches and not parent._auth_event.is_set():
+                        parent._tokens = tokens
+                        parent._upload_history = _history_from_query(params)
+                        parent._uploaded = _uploaded_from_query(params)
+                        parent._auth_event.set()
                 page = _render_progress_page(parent._brand, parent._auth_url)
                 body = page.encode("utf-8")
                 self.send_response(200)
@@ -719,6 +725,14 @@ class ProgressServer:
     def history(self):
         """Return explicit uploaded-history state captured during authentication."""
         return self._upload_history
+
+    def begin_auth(self, state, auth_url):
+        """Await a new, correlated callback rather than reusing the first login."""
+        with self._auth_lock:
+            self._auth_state = state
+            self._auth_url = auth_url
+            self._tokens = None
+            self._auth_event.clear()
 
     def wait_for_auth(self, timeout=120):
         """Block until auth callback arrives. Returns token list or None."""

@@ -3,6 +3,7 @@
 import datetime
 import json
 import os
+import secrets
 import sys
 import time
 import urllib.parse
@@ -39,6 +40,7 @@ from gnomon.upload.mirdash import (
     _post_window,
     _post_window_web,
     _Analyzed,
+    _renewed_tokens_match,
     _is_low_volume,
     _format_low_volume_notice,
     _format_skipped_months,
@@ -296,7 +298,7 @@ def _has_full_credentials(credentials):
     )
 
 
-def _auth_url(base, port, token_count, credentials=None):
+def _auth_url(base, port, token_count, credentials=None, *, state=None):
     """The /cli-auth URL the browser sign-in opens.
 
     A known team token (``gnomon --team-token`` without a name and email) goes
@@ -304,6 +306,8 @@ def _auth_url(base, port, token_count, credentials=None):
     to type.
     """
     redirect_uri = f"http://127.0.0.1:{port}/callback"
+    if state:
+        redirect_uri += "?" + urllib.parse.urlencode({"state": state})
     auth_url = f"{base}/cli-auth?redirect_uri={urllib.parse.quote(redirect_uri, safe='')}"
     if token_count > 1:
         auth_url += f"&count={token_count}"
@@ -336,11 +340,8 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
     if not quiet:
         print(f"\n  -> See progress at {server.url}")
 
-    # Force and backfill plans do not depend on the upload history, so they
-    # analyse every month first and sign in only to upload (see _Analyzed).
-    deferred = mode in ("force", "backfill")
     try:
-        opened = webbrowser.open(server.url if deferred else auth_url)
+        opened = webbrowser.open(auth_url)
     except Exception as exc:
         print(f"  warning: could not open a browser ({exc}) -- nothing was analysed or shared.")
         server.shutdown(delay=0)
@@ -350,9 +351,9 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
         server.shutdown(delay=0)
         sys.exit(0)
 
-    tokens = None if deferred else _wait_for_auth_tokens(server, port)
+    tokens = _wait_for_auth_tokens(server, port)
     history = server.history
-    if not deferred and not tokens:
+    if not tokens:
         print("  Authentication cancelled or timed out -- nothing was analysed or shared.")
         # Tell any open progress page the truth instead of leaving it spinning.
         server.push_event("auth_timeout", {})
@@ -411,7 +412,7 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
         server.shutdown()
         sys.exit(0)
 
-    server.push_event("plan" if deferred else "auth_ok", {
+    server.push_event("auth_ok", {
         "message": "Authenticated",
         "mirdashBase": mirdash_base,
         "months": month_labels,
@@ -470,18 +471,22 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
 
     pending = [i for i in sorted(results) if isinstance(results[i], _Analyzed)]
     if pending:
-        server.push_event("signin_needed", {})
-        print(f"  Analysis done. Sign in to upload: {auth_url}")
+        original_tokens = tokens
+        state = secrets.token_urlsafe(24)
+        auth_url = _auth_url(mirdash_base, port, token_count, credentials, state=state)
+        server.begin_auth(state, auth_url)
+        server.push_event("signin_needed", {"authUrl": auth_url})
+        print(f"  Upload tokens expired. Renewing sign-in: {auth_url}")
         try:
             webbrowser.open(auth_url)
         except Exception:
             pass  # the progress page and the terminal both show the sign-in link
         tokens = _wait_for_auth_tokens(server, port, timeout=_DEFERRED_AUTH_TIMEOUT)
-        if not tokens:
-            print("  Authentication cancelled or timed out -- the analysis is done but nothing was shared.")
+        if not _renewed_tokens_match(original_tokens, tokens):
+            print("  Upload authentication renewal failed or changed account; pending months were not shared.")
             server.push_event("auth_timeout", {})
             server.shutdown(delay=1.0)
-            sys.exit(0)
+            sys.exit(1)
         server.push_event("signed_in", {})
         for i in pending[len(tokens):]:
             server.push_event("error_msg", {"month": windows[i][2], "label": windows[i][2],
@@ -569,7 +574,7 @@ def _console_sign_in(mirdash_base, port, token_count, credentials, quiet, brand,
     ``deferred``: the months are already analysed, so wait up to an hour instead of
     two minutes and print the sign-in URL in case no browser opens.
     """
-    lost = ("the analysis is done but nothing was shared" if deferred
+    lost = ("pending months were not shared" if deferred
             else "nothing was analysed or shared")
     if _has_full_credentials(credentials):
         tokens, history = _request_cli_tokens(mirdash_base, credentials, token_count)
@@ -579,27 +584,35 @@ def _console_sign_in(mirdash_base, port, token_count, credentials, quiet, brand,
         return tokens, history
 
     timeout = _DEFERRED_AUTH_TIMEOUT if deferred else _SHARE_AUTH_TIMEOUT
-    auth_url = _auth_url(mirdash_base, port, token_count, credentials)
+    state = secrets.token_urlsafe(24) if deferred else None
+    auth_url = _auth_url(mirdash_base, port, token_count, credentials, state=state)
     if not quiet:
         print(f"\n  {_brand_cfg(brand)['opening']}... (close the browser or wait {timeout}s to skip)")
     if deferred:
         print(f"  Sign in to upload: {auth_url}")
 
-    try:
-        opened = webbrowser.open(auth_url)
-    except Exception as exc:
-        if not deferred:
-            print(f"  warning: could not open a browser for auth ({exc}) -- {lost}.")
+    def open_browser():
+        try:
+            opened = webbrowser.open(auth_url)
+        except Exception as exc:
+            if not deferred:
+                print(f"  warning: could not open a browser for auth ({exc}) -- {lost}.")
+                sys.exit(0)
+            return  # URL is printed above; still allow a manual browser callback.
+        if not opened and not deferred:
+            print(f"  warning: no browser available (headless/CI) -- {lost}.")
             sys.exit(0)
-        opened = True  # the URL is printed above; keep waiting for the callback
-    if not opened and not deferred:
-        print(f"  warning: no browser available (headless/CI) -- {lost}.")
-        sys.exit(0)
 
-    tokens, history = _capture_cli_token(port=port, timeout=timeout, brand=brand)
+    if deferred:
+        # A live browser session can redirect immediately. Bind before opening it.
+        capture_options = {"expected_state": state, "on_listening": open_browser}
+    else:
+        open_browser()
+        capture_options = {}
+    tokens, history = _capture_cli_token(port=port, timeout=timeout, brand=brand, **capture_options)
     if not tokens:
         print(f"  Authentication cancelled or timed out -- {lost}.")
-        sys.exit(0)
+        sys.exit(1 if deferred else 0)
     return tokens, history
 
 
@@ -620,13 +633,7 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
         return _console_sign_in(mirdash_base, port, token_count, credentials, quiet, brand,
                                 deferred)
 
-    # Force and backfill plans do not depend on the upload history, so they
-    # analyse every month first and sign in only to upload (see _Analyzed).
-    deferred = mode in ("force", "backfill")
-    if deferred:
-        tokens, history = None, {"state": "legacy", "months": []}
-    else:
-        tokens, history = sign_in(False)
+    tokens, history = sign_in(False)
 
     paxel_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "paxel.py")
     paxel_src = os.path.normpath(paxel_src)
@@ -667,7 +674,7 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
         _print_dry_run_plan(mode, windows, plan_pairs)
         sys.exit(0)
 
-    if not deferred and len(windows) > len(tokens):
+    if len(windows) > len(tokens):
         if mode == "auto":
             print("  error: authentication returned fewer tokens than the automatic upload plan")
             sys.exit(1)
@@ -722,7 +729,11 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
 
     pending = [i for i in sorted(results) if isinstance(results[i][0], _Analyzed)]
     if pending:
+        original_tokens = tokens
         tokens, _ = sign_in(True)
+        if not _renewed_tokens_match(original_tokens, tokens):
+            print("  Upload authentication renewal failed or changed account; pending months were not shared.")
+            sys.exit(1)
         if len(pending) > len(tokens):
             print("  warning: ran out of tokens before all months were uploaded -- stopping")
         for i in pending[len(tokens):]:
