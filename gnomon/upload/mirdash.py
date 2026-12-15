@@ -1,3 +1,4 @@
+import base64
 import calendar
 import datetime
 import json
@@ -8,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 
 from gnomon.config import LOW_VOLUME_FILE
@@ -190,6 +193,54 @@ _UPLOAD_CONCURRENCY = 4
 # apart from the two distinct failure modes (paxel run failed vs. upload POST failed).
 _PAXEL_ERROR = "PAXEL_ERROR"
 _UPLOAD_ERROR = "UPLOAD_ERROR"
+
+
+def _token_claims(token):
+    """Read unverified JWT metadata, never authorization; the server verifies it."""
+    try:
+        part = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return claims if isinstance(claims, dict) else {}
+    except (AttributeError, IndexError, ValueError, UnicodeError):
+        return {}
+
+
+# Cover the upload request's 30-second timeout before starting a POST.
+_UPLOAD_TOKEN_MARGIN = 30
+
+
+def _token_expired(token, *, margin=0):
+    """Expiry is advisory. Opaque/legacy tokens still go to the server normally."""
+    exp = _token_claims(token).get("exp")
+    return (isinstance(exp, (int, float)) and not isinstance(exp, bool)
+            and math.isfinite(exp) and exp <= time.time() + margin)
+
+
+def _expired_upload_rejected(exc, token):
+    """Only an HTTP 401 after actual expiry permits the bounded renewal path."""
+    cause = exc if isinstance(exc, urllib.error.HTTPError) else exc.__cause__
+    return isinstance(cause, urllib.error.HTTPError) and cause.code == 401 and _token_expired(token)
+
+
+def _renewed_tokens_match(original, renewed):
+    """Never upload a completed analysis to a different browser account."""
+    emails = {str(_token_claims(t).get("email", "")).strip().lower() for t in original}
+    return (bool(renewed) and len(emails) == 1 and "" not in emails
+            and all(str(_token_claims(t).get("email", "")).strip().lower() in emails
+                    and not _token_expired(t) for t in renewed))
+
+
+class _Analyzed:
+    """A window paxel scored and stamped, held until there is an upload token.
+
+    Returned when a window finishes after its upload token has expired.
+    The caller can renew credentials and upload without repeating the analysis.
+    """
+
+    __slots__ = ("summary",)
+
+    def __init__(self, summary):
+        self.summary = summary
 
 
 def _is_report_url(value):
@@ -1091,7 +1142,8 @@ def _upload_window(mirdash_base, token, paxel_src, paxel_args_base, since, until
       - ``result``: a tagged stored/archive-only response (or a legacy
         reportUrl string) | ``None`` when the window is genuinely empty (a
         normal skip) | ``_PAXEL_ERROR`` if the paxel run failed |
-        ``_UPLOAD_ERROR`` if the upload POST failed.
+        ``_UPLOAD_ERROR`` if the upload POST failed | ``_Analyzed`` when
+        ``token`` is None or near expiry (analysed, not uploaded).
       - ``summary``: the paxel summary dict on a successful upload; ``None``
         otherwise (enables the caller to print ``_format_summary``).
 
@@ -1129,6 +1181,13 @@ def _upload_window(mirdash_base, token, paxel_src, paxel_args_base, since, until
 
     _stamp_window_months(summary, window_months)
     _stamp_force_directive(summary, force)
+    return _post_window(mirdash_base, token, label, summary)
+
+
+def _post_window(mirdash_base, token, label, summary):
+    """Upload one analysed window, or retain it for one bounded token renewal."""
+    if token is None or _token_expired(token, margin=_UPLOAD_TOKEN_MARGIN):
+        return (_Analyzed(summary), None)
     try:
         return (_upload_summary(mirdash_base, token, summary), summary)
     except PayloadTooLarge:
@@ -1138,6 +1197,8 @@ def _upload_window(mirdash_base, token, paxel_src, paxel_args_base, since, until
         # (which some exit-code paths treat as a normal, ignorable skip).
         raise
     except Exception as exc:
+        if _expired_upload_rejected(exc, token):
+            return (_Analyzed(summary), None)
         print(f"  warning: {label} upload failed: {exc}")
         return (_UPLOAD_ERROR, None)
 
@@ -1150,6 +1211,7 @@ def _upload_window_web(mirdash_base, token, paxel_src, paxel_args_base, since, u
     Returns a tagged stored/archive-only response (or a legacy reportUrl
     string), one of the failure sentinels (`_PAXEL_ERROR` or `_UPLOAD_ERROR`),
     or None when the window is genuinely empty (no activity — a normal skip).
+    With a missing or near-expiry token it returns ``_Analyzed`` without uploading.
 
     ``force``: True only when THIS month's plan reason is 'force'; stamps the
     top-level ``force`` upload directive on the payload (see
@@ -1184,6 +1246,13 @@ def _upload_window_web(mirdash_base, token, paxel_src, paxel_args_base, since, u
 
     _stamp_window_months(summary, window_months)
     _stamp_force_directive(summary, force)
+    return _post_window_web(mirdash_base, token, label, summary, server, index, total)
+
+
+def _post_window_web(mirdash_base, token, label, summary, server, index, total):
+    """Upload one analysed window, checking expiry immediately before every POST."""
+    if token is None or _token_expired(token, margin=_UPLOAD_TOKEN_MARGIN):
+        return _Analyzed(summary)
     server.push_event("uploading", {"month": label, "label": label, "index": index, "total": total})
 
     try:
@@ -1198,5 +1267,7 @@ def _upload_window_web(mirdash_base, token, paxel_src, paxel_args_base, since, u
         server.push_event("error_msg", {"month": label, "label": label, "message": str(exc)})
         raise
     except Exception as exc:
+        if _expired_upload_rejected(exc, token):
+            return _Analyzed(summary)
         server.push_event("error_msg", {"month": label, "label": label, "message": str(exc)})
         return _UPLOAD_ERROR

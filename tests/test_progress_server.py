@@ -122,9 +122,9 @@ class TestDryRunDone(unittest.TestCase):
 
 
 class TestAuthUrlInjection(unittest.TestCase):
-    """The served page must embed the real auth_url so the sign-in button works."""
+    """The served page uses a local link rather than exposing the private auth URL."""
 
-    def test_callback_page_injects_auth_url(self):
+    def test_callback_page_injects_local_signin_link(self):
         auth_url = "https://mirdash.example.com/cli-auth?redirect_uri=x"
         server = progress_server.ProgressServer(port=8811, auth_url=auth_url)
         try:
@@ -132,7 +132,8 @@ class TestAuthUrlInjection(unittest.TestCase):
                 body = resp.read().decode("utf-8")
         finally:
             server.shutdown(delay=0)
-        self.assertIn(auth_url, body)
+        self.assertNotIn(auth_url, body)
+        self.assertIn('href="/signin"', body)
         self.assertNotIn("__AUTH_URL__", body)
 
 

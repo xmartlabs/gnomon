@@ -495,8 +495,14 @@ class TestParallelAggregation(unittest.TestCase):
         argv = (argv or [f"--backfill={len(tokens)}"]) + ["--no-open", "--console"]
         buf = io.StringIO()
 
-        def _fake_upload_window(mirdash_base, token, *a, **k):
-            return per_token_result[token]
+        # Backfill analyses before sign-in, so the windows run without a token:
+        # pin each result to its window by label instead (token[i] -> window[i]).
+        labels = [label for _, _, label in _mirdash.month_windows(len(tokens), datetime.date.today())]
+        by_label = {label: per_token_result[tok] for label, tok in zip(labels, tokens)}
+
+        def _fake_upload_window(mirdash_base, token, paxel_src, paxel_forward, since, until,
+                                label, *a, **k):
+            return by_label[label]
 
         with (
             patch.object(_upload_pipeline, "_capture_cli_token", return_value=(tokens, [])),

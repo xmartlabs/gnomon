@@ -18,6 +18,7 @@ import time
 import urllib.parse
 
 from gnomon.upload.mirdash import _history_from_query, _uploaded_from_query
+from gnomon.upload.auth import _loopback_request_allowed
 
 
 def _tokens_from_query(parsed_qs):
@@ -403,8 +404,41 @@ h1{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:22px;
 
   const es = new EventSource('/events');
 
+  // Force/backfill runs analyse before sign-in: 'plan' starts the months view
+  // without a login, 'signin_needed' asks for one to upload, 'signed_in' clears it.
+  es.addEventListener('plan', function(e) {
+    startProcessing(JSON.parse(e.data));
+    setStep('step-auth', 'pending');
+    var lbl = document.querySelector('#step-auth .label');
+    if (lbl) lbl.textContent = 'Sign in to upload';
+  });
+
+  es.addEventListener('signin_needed', function(e) {
+    var data = JSON.parse(e.data);
+    if (data.authUrl) document.getElementById('signin').setAttribute('href', data.authUrl);
+    document.getElementById('title').textContent = 'Sign in to upload';
+    document.getElementById('subtitle').textContent = 'Upload tokens expired. Pending uploads will resume after sign-in.';
+    var btn = document.getElementById('signin');
+    if (btn && btn.getAttribute('href') && btn.getAttribute('href') !== '__AUTH_URL__') {
+      btn.classList.remove('hidden');
+    }
+  });
+
+  es.addEventListener('signed_in', function(e) {
+    var btn = document.getElementById('signin');
+    if (btn) btn.classList.add('hidden');
+    setStep('step-auth', 'done');
+    var lbl = document.querySelector('#step-auth .label');
+    if (lbl) lbl.textContent = 'Authenticated';
+    document.getElementById('title').textContent = 'Uploading\\u2026';
+    document.getElementById('subtitle').textContent = '';
+  });
+
   es.addEventListener('auth_ok', function(e) {
-    const data = JSON.parse(e.data);
+    startProcessing(JSON.parse(e.data));
+  });
+
+  function startProcessing(data) {
     authed = true;
     mirdashBase = data.mirdashBase || '';
     var btn = document.getElementById('signin');
@@ -417,7 +451,7 @@ h1{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:22px;
       // Reveal the steps only now that auth actually happened.
       document.getElementById('single').classList.remove('hidden');
     }
-  });
+  }
 
   es.addEventListener('analyzing', function(e) {
     const d = JSON.parse(e.data);
@@ -572,6 +606,8 @@ class ProgressServer:
         self._auth_url = auth_url
         self._brand = brand or "xl-ai-insights"
         self._auth_event = threading.Event()
+        self._auth_lock = threading.Lock()
+        self._auth_state = None
         self._tokens = None
         self._upload_history = {"state": "legacy", "months": []}
         self._uploaded = []
@@ -591,8 +627,17 @@ class ProgressServer:
 
         class _Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if not _loopback_request_allowed(self.headers, self.server.server_port):
+                    self.send_error(403)
+                    return
                 parsed = urllib.parse.urlparse(self.path)
-                if parsed.path == "/callback":
+                if parsed.path == "/signin" and parent._auth_url:
+                    self.send_response(302)
+                    self.send_header("Location", parent._auth_url)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Referrer-Policy", "no-referrer")
+                    self.end_headers()
+                elif parsed.path == "/callback":
                     self._handle_callback(parsed)
                 elif parsed.path == "/events":
                     self._handle_sse()
@@ -607,12 +652,14 @@ class ProgressServer:
             def _handle_callback(self, parsed):
                 params = urllib.parse.parse_qs(parsed.query)
                 tokens = _tokens_from_query(params)
-                if tokens and not parent._auth_event.is_set():
-                    parent._tokens = tokens
-                    parent._upload_history = _history_from_query(params)
-                    parent._uploaded = _uploaded_from_query(params)
-                    parent._auth_event.set()
-                page = _render_progress_page(parent._brand, parent._auth_url)
+                with parent._auth_lock:
+                    matches = parent._auth_state is None or params.get("state") == [parent._auth_state]
+                    if tokens and matches and not parent._auth_event.is_set():
+                        parent._tokens = tokens
+                        parent._upload_history = _history_from_query(params)
+                        parent._uploaded = _uploaded_from_query(params)
+                        parent._auth_event.set()
+                page = _render_progress_page(parent._brand, "/signin" if parent._auth_url else "")
                 body = page.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -625,7 +672,6 @@ class ProgressServer:
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("Connection", "keep-alive")
-                self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
 
                 # Register this client and snapshot history atomically so no
@@ -677,7 +723,7 @@ class ProgressServer:
 
     @property
     def url(self):
-        return f"http://localhost:{self._port}"
+        return f"http://localhost:{self._server.server_port}"
 
     @property
     def uploaded(self):
@@ -688,6 +734,14 @@ class ProgressServer:
     def history(self):
         """Return explicit uploaded-history state captured during authentication."""
         return self._upload_history
+
+    def begin_auth(self, state, auth_url):
+        """Await a new, correlated callback rather than reusing the first login."""
+        with self._auth_lock:
+            self._auth_state = state
+            self._auth_url = auth_url
+            self._tokens = None
+            self._auth_event.clear()
 
     def wait_for_auth(self, timeout=120):
         """Block until auth callback arrives. Returns token list or None."""

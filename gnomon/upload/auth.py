@@ -37,6 +37,9 @@ _SHARE_AUTH_TIMEOUT = 120
 # close a stray tab, and sign in again without the callback landing on a dead
 # port. The user can always Ctrl-C to abort sooner.
 _WEB_AUTH_TIMEOUT = 600
+# Expired upload tokens may need a browser round-trip after a long analysis.
+# An active browser session completes it automatically; allow time to sign back in.
+_DEFERRED_AUTH_TIMEOUT = 3600
 
 
 _SUCCESS_PAGE_TEMPLATE = b"""\
@@ -122,7 +125,16 @@ def _render_success_page(brand="xl-ai-insights"):
     )
 
 
-def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-insights"):
+def _loopback_request_allowed(headers, port):
+    """Keep the local UI and credential redirect out of foreign browser origins."""
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    origin = headers.get("Origin")
+    return (headers.get("Host") in hosts
+            and (origin is None or origin in {f"http://{host}" for host in hosts}))
+
+
+def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-insights",
+                       expected_state=None, on_listening=None, signin_url=None):
     """Start a one-shot HTTP server on 127.0.0.1:<port>.
 
     Waits up to *timeout* seconds for a single GET /callback?token=<JWT>
@@ -138,10 +150,21 @@ def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-i
 
     class _Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if not _loopback_request_allowed(self.headers, self.server.server_port):
+                self.send_error(403)
+                return
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/signin" and signin_url:
+                self.send_response(302)
+                self.send_header("Location", signin_url)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                return
             params = urllib.parse.parse_qs(parsed.query)
             tokens = _tokens_from_query(params)
-            if parsed.path == "/callback" and tokens:
+            if (parsed.path == "/callback" and tokens
+                    and (expected_state is None or params.get("state") == [expected_state])):
                 captured["tokens"] = tokens
                 captured["history"] = _history_from_query(params)
                 body = _render_success_page(brand)
@@ -166,6 +189,10 @@ def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-i
 
     deadline = time.time() + timeout
     try:
+        if signin_url:
+            print(f"  Sign in to upload: http://127.0.0.1:{server.server_port}/signin")
+        if on_listening is not None:
+            on_listening()
         while "tokens" not in captured:
             if time.time() > deadline:
                 print(f"  warning: timed out waiting for auth callback after {timeout}s")
@@ -238,14 +265,14 @@ def _request_cli_tokens(base_url, credentials, count):
 _ORIGINAL_CAPTURE_CLI_TOKEN = _capture_cli_token
 
 
-def _wait_for_auth_tokens(server, port):
+def _wait_for_auth_tokens(server, port, timeout=None):
     """Prefer progress-server auth, but keep legacy token mocks usable in tests.
 
     Always returns just the token list (not history) — the ProgressServer path
     stores history on the server; the mock path stashes it there too.
     """
     if _capture_cli_token is not _ORIGINAL_CAPTURE_CLI_TOKEN:
-        result = _capture_cli_token(port=port, timeout=_SHARE_AUTH_TIMEOUT)
+        result = _capture_cli_token(port=port, timeout=timeout or _SHARE_AUTH_TIMEOUT)
         # Normalize: updated mocks return (tokens, history); legacy mocks return list.
         if isinstance(result, tuple):
             tokens, history = result
@@ -262,4 +289,4 @@ def _wait_for_auth_tokens(server, port):
             server._upload_history = {"state": "legacy", "months": []}
             server._uploaded = []
         return tokens
-    return server.wait_for_auth(timeout=_WEB_AUTH_TIMEOUT)
+    return server.wait_for_auth(timeout=timeout or _WEB_AUTH_TIMEOUT)
