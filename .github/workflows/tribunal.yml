@@ -30,7 +30,7 @@ jobs:
       pull-requests: write # post the review and the fallback comment, remove the label
     steps:
       # Pinned: this action receives the Claude token. Update steps in CONTRIBUTING.md.
-      - uses: xmartlabs/agent-skills/actions/tribunal@29557ab3b84f6c0ae630f8fae390ccb2a49441bb # tribunal-action-v1.6.0
+      - uses: xmartlabs/agent-skills/actions/tribunal@2b7da4326cf0cececed320aef373614ff0da49bb # tribunal-action-v1.6.1
         with:
           claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           label: review:tribunal
