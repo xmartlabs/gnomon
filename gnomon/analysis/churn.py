@@ -8,14 +8,18 @@ from datetime import date, timedelta
 _GIT_QUERY_CACHE = ContextVar("gnomon_git_query_cache", default=None)
 
 
-def _git(cwd, args, timeout=30):
-    """Run a git command locally; return stdout or '' on any failure. Never raises."""
+def _git_with_cacheability(cwd, args, timeout=30):
     try:
         p = subprocess.run(["git", "-C", cwd] + args, capture_output=True,
                            text=True, timeout=timeout)
-        return p.stdout if p.returncode == 0 else ""
+        return (p.stdout if p.returncode == 0 else ""), True
     except Exception:
-        return ""
+        return "", False
+
+
+def _git(cwd, args, timeout=30):
+    """Run a git command locally; return stdout or '' on any failure. Never raises."""
+    return _git_with_cacheability(cwd, args, timeout)[0]
 
 
 def _git_bounds(since_iso, until_iso):
@@ -50,9 +54,12 @@ def _git_for_run(cwd, args, timeout=30):
     if cache is None:
         return _git(cwd, args, timeout)
     key = (cwd, tuple(args), timeout)
-    if key not in cache:
-        cache[key] = _git(cwd, args, timeout)
-    return cache[key]
+    if key in cache:
+        return cache[key]
+    result, cacheable = _git_with_cacheability(cwd, args, timeout)
+    if cacheable:
+        cache[key] = result
+    return result
 
 
 def git_churn(cwds, since_iso, until_iso):
