@@ -7,7 +7,6 @@ skill read or a review. The codex_exec link pre-scan reads a file only when it c
 """
 import json
 import os
-import shlex
 import tempfile
 import unittest
 from unittest import mock
@@ -15,6 +14,7 @@ from unittest import mock
 from gnomon import taxonomy
 from gnomon.cli import accumulator
 from gnomon.cli.accumulator import Accumulator, _is_review_call
+from gnomon.shell_lexer import shell_tokens
 from gnomon.sources import codex_exec_links
 from gnomon.taxonomy import (
     bash_inspects_result, bash_runs_static_check, bash_runs_tests, classify_bash_tool,
@@ -38,19 +38,18 @@ def _bash_event(command, tool_use_id):
                                      "input": {"command": command}}]}}
 
 
-class _CountingShlex(shlex.shlex):
-    created = 0
-
-    def __init__(self, *args, **kwargs):
-        type(self).created += 1
-        super().__init__(*args, **kwargs)
-
-
 def _lexers_during(fn):
-    _CountingShlex.created = 0
-    with mock.patch.object(shlex, "shlex", _CountingShlex):
+    created = []
+
+    def counting(*args, **kwargs):
+        created.append(args)
+        return shell_tokens(*args, **kwargs)
+
+    with mock.patch.object(taxonomy, "shell_tokens", counting), \
+            mock.patch.object(accumulator, "shell_tokens", counting), \
+            mock.patch.object(codex_exec_links, "shell_tokens", counting):
         fn()
-    return _CountingShlex.created
+    return len(created)
 
 
 class ShellParseReuseTest(unittest.TestCase):
