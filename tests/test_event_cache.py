@@ -49,8 +49,9 @@ class EventCacheTest(unittest.TestCase):
         with event_cache.event_cache_run():
             return list(iter_events(path, fmt, codex_exec_links=links))
 
-    def _entries(self):
-        return [os.path.join(d, f) for d, _, fs in os.walk(self.cache.name) for f in fs]
+    def _entries(self, suffix=""):
+        return [os.path.join(d, f) for d, _, fs in os.walk(self.cache.name) for f in fs
+                if f.endswith(suffix)]
 
     def test_a_second_read_comes_from_the_cache(self):
         path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
@@ -75,6 +76,12 @@ class EventCacheTest(unittest.TestCase):
         self.assertNotEqual(linked, unlinked)
         self.assertEqual(self._read(path, links=_links()), unlinked)
         self.assertEqual(self.calls, 2)
+        self.assertEqual(self._read(path, links=_links(children={CHILD: ("parent-session", "call-1")})),
+                         linked)
+        self.assertEqual(self.calls, 3)
+        self.assertEqual(self._read(path, links=_links(children={CHILD: ("parent-session", "call-1")})),
+                         linked)
+        self.assertEqual(self.calls, 3)
 
     def test_changed_code_is_read_again(self):
         path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
@@ -125,14 +132,19 @@ class EventCacheTest(unittest.TestCase):
     def test_pruning_leaves_files_the_cache_did_not_write(self):
         events = os.path.join(self.cache.name, "events")
         os.makedirs(os.path.join(events, "ab"), mode=0o700)
+        os.chmod(events, 0o700)
         foreign = [os.path.join(events, "notes.txt"), os.path.join(events, "ab", "data.csv")]
         for path in foreign:
             open(path, "w").close()
             old = os.path.getmtime(path) - 31 * 86400
             os.utime(path, (old, old))
+        self._read(_write(self.root.name, "r.jsonl", _codex_rows(originator="codex_vscode")))
+        (entry,) = self._entries(suffix=".json")
+        os.utime(entry, (0, 0))
         with event_cache.event_cache_run():
             pass
         self.assertTrue(all(os.path.exists(path) for path in foreign))
+        self.assertFalse(os.path.exists(entry))
 
     def test_a_changed_timezone_is_read_again(self):
         path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
@@ -195,6 +207,30 @@ class EventCacheTest(unittest.TestCase):
         with mock.patch.object(event_cache.locale, "getpreferredencoding", return_value="cp1252"):
             self._read(path)
         self.assertEqual(self.calls, 2)
+
+    def test_entries_are_plain_json(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        events = self._read(path)
+        (entry,) = self._entries()
+        with open(entry, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["events"], events)
+
+    def test_a_malformed_entry_is_read_again(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows())
+        links = _links(children={CHILD: ("parent-session", "call-1")})
+        self._read(path, links=links)
+        (entry,) = self._entries()
+        with open(entry, encoding="utf-8") as fh:
+            data = json.load(fh)
+        data["answers"] = [["child"]]
+        with open(entry, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        self.assertNotEqual(self._read(path, links=links), [])
+        self.assertEqual(self.calls, 2)
+
+    @unittest.skipUnless(os.name == "posix", "surrogate-escaped paths are a POSIX thing")
+    def test_a_path_that_is_not_utf8_gets_an_entry(self):
+        self.assertTrue(event_cache._entry_path("/tmp/bad-\udcff.jsonl", "codex").endswith(".json"))
 
 
 if __name__ == "__main__":

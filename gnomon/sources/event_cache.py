@@ -21,7 +21,7 @@ import functools
 import hashlib
 import locale
 import os
-import pickle
+import json
 import re
 import sys
 import tempfile
@@ -32,7 +32,7 @@ from contextvars import ContextVar
 ENV_SWITCH = "GNOMON_EVENT_CACHE"
 ENV_CLAUDE = "GNOMON_EVENT_CACHE_CLAUDE"
 ENV_DIR = "GNOMON_CACHE_DIR"
-_FORMAT_VERSION = 1
+_FORMAT_VERSION = 2
 _UNUSED_DAYS = 30
 _POSIX = os.name == "posix"
 _ACTIVE = ContextVar("gnomon_event_cache_active", default=False)
@@ -53,8 +53,8 @@ def event_cache_run():
 
 
 def _root_is_safe(create):
-    """Entries are unpickled, so they are read only from a directory that this user owns
-    and nobody else can write to. Pruning runs even with the cache switched off, so
+    """Entries hold transcript content, so they are kept in a directory that this user
+    owns and nobody else can write to. Pruning runs even with the cache switched off, so
     turning it off does not leave old entries behind for good."""
     root = cache_dir()
     try:
@@ -142,14 +142,22 @@ class _RecordingOrphans:
 
 
 def _replay(answers, links):
-    for kind, key, value in answers:
-        if kind == "child":
-            current = links.children.get(key)
-        else:
-            current = key in getattr(links, "orphans", ())
-        if current != value:
-            return False
+    try:
+        for kind, key, value in answers:
+            if kind == "child":
+                current = links.children.get(key)
+            else:
+                current = key in getattr(links, "orphans", ())
+            if _plain(current) != value:
+                return False
+    except (TypeError, ValueError):
+        return False
     return True
+
+
+def _plain(value):
+    """What `value` reads back as from JSON, where tuples become lists."""
+    return json.loads(json.dumps(value))
 
 
 @functools.lru_cache(maxsize=1)
@@ -166,8 +174,9 @@ def _under_temp_dir(fp):
 
 
 def _entry_path(fp, fmt):
-    name = hashlib.sha256(f"{fmt}\0{os.path.abspath(fp)}".encode()).hexdigest()
-    return os.path.join(cache_dir(), name[:2], name + ".pkl")
+    # fsencode keeps paths that are not valid UTF-8 (surrogate escapes) hashable.
+    name = hashlib.sha256(fmt.encode() + b"\0" + os.fsencode(os.path.abspath(fp))).hexdigest()
+    return os.path.join(cache_dir(), name[:2], name + ".json")
 
 
 def _stamp(fp):
@@ -182,20 +191,21 @@ def _stamp(fp):
 
 def _load(path, stamp, links):
     try:
-        with open(path, "rb") as fh:
-            entry = pickle.load(fh)
+        with open(path, encoding="utf-8") as fh:
+            entry = json.load(fh)
     except Exception:
         return None
     if (not isinstance(entry, dict) or entry.get("version") != _FORMAT_VERSION
-            or entry.get("stamp") != stamp or entry.get("code") != code_digest()):
+            or entry.get("stamp") != _plain(stamp) or entry.get("code") != code_digest()):
         return None
     answers = entry.get("answers")
     if answers is None:
         if links is not None:
             return None
-    elif links is None or not _replay(answers, links):
+    elif not isinstance(answers, list) or links is None or not _replay(answers, links):
         return None
-    return entry.get("events")
+    events = entry.get("events")
+    return events if isinstance(events, list) else None
 
 
 def _store(path, entry):
@@ -203,8 +213,8 @@ def _store(path, entry):
     try:
         os.makedirs(folder, mode=0o700, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
-        with os.fdopen(fd, "wb") as fh:
-            pickle.dump(entry, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(entry, fh, separators=(",", ":"))
         os.replace(tmp, path)
     except Exception:
         try:
@@ -251,11 +261,11 @@ def cached_events(fp, fmt, links, compute):
 
 
 _SHARD = re.compile(r"[0-9a-f]{2}")
-_ENTRY = re.compile(r"[0-9a-f]{64}\.pkl|tmp[A-Za-z0-9_]+\.tmp")
+_ENTRY = re.compile(r"[0-9a-f]{64}\.json|tmp[A-Za-z0-9_]+\.tmp")
 
 
 def _prune(cutoff):
-    """Delete only the files this module writes: <2 hex>/<64 hex>.pkl and its temp files."""
+    """Delete only the files this module writes: <2 hex>/<64 hex>.json and its temp files."""
     root = cache_dir()
     try:
         shards = [d for d in os.scandir(root) if d.is_dir() and _SHARD.fullmatch(d.name)]
