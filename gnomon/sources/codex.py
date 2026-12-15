@@ -1,4 +1,5 @@
 import ast
+import copy
 import json
 import os
 import re
@@ -393,7 +394,7 @@ class CodexSessionRoles:
         return self._subagent - self._root
 
 
-def _codex_tool(p):
+def _codex_tool(p, rollout_exec_tools=None):
     """Map a Codex tool/function call to a Claude-shaped (name, input) tool_use."""
     pt = p.get("type")
     if pt == "web_search_call":
@@ -408,7 +409,9 @@ def _codex_tool(p):
         return "Edit", {"new_string": new_s, "old_string": old_s, "file_path": fpath}
     if pt == "custom_tool_call" and name == "exec":
         script = str(p.get("input") or "")
-        nested = _codex_exec_tools(script)
+        parse_exec_tools = (_codex_exec_tools if rollout_exec_tools is None
+                            else rollout_exec_tools)
+        nested = parse_exec_tools(script)
         if nested:
             return nested[0]
         return "exec", {}
@@ -479,6 +482,16 @@ def _codex_events(fp, codex_exec_links=None):
                         rows.append(obj)
     except Exception:
         return
+    # Compositor scripts recur across rollout passes. Keep parsed payloads local to
+    # this rollout and copy at each access because downstream event construction may
+    # mutate tool inputs (for example, to attach routing identities).
+    exec_tools_cache = {}
+
+    def rollout_exec_tools(script):
+        if script not in exec_tools_cache:
+            exec_tools_cache[script] = _codex_exec_tools(script)
+        return copy.deepcopy(exec_tools_cache[script])
+
     call_outputs = {}
     exec_turns = {}
     current_turn = None
@@ -520,7 +533,7 @@ def _codex_events(fp, codex_exec_links=None):
         payload = ev.get("payload") or {}
         if (ev.get("type") == "response_item" and payload.get("type") == "custom_tool_call"
                 and payload.get("name") == "exec"):
-            nested = _codex_exec_tools(str(payload.get("input") or ""))
+            nested = rollout_exec_tools(str(payload.get("input") or ""))
             exec_shell_calls[index] = [(name, inp) for name, inp in nested if name == "Bash"]
             wrapper_commands[payload.get("call_id")] = {
                 inp.get("command") for _, inp in exec_shell_calls[index]}
@@ -711,11 +724,11 @@ def _codex_events(fp, codex_exec_links=None):
                           "web_search_call"}:
                 continue
             if pt == "custom_tool_call" and payload.get("name") == "exec":
-                tools = _codex_exec_tools(str(payload.get("input") or ""))
+                tools = rollout_exec_tools(str(payload.get("input") or ""))
                 if not tools:
-                    tools = [_codex_tool(payload)]
+                    tools = [_codex_tool(payload, rollout_exec_tools)]
             else:
-                tools = [_codex_tool(payload)]
+                tools = [_codex_tool(payload, rollout_exec_tools)]
             turn = turns[current_turn]
             for name, _ in tools:
                 if is_substantive_tool(name):
@@ -842,9 +855,9 @@ def _codex_events(fp, codex_exec_links=None):
                                                     "input": {"new_string": new_s, "old_string": old_s,
                                                               "file_path": fpath}}]}}
             else:
-                nested_tools = (_codex_exec_tools(str(p.get("input") or ""))
+                nested_tools = (rollout_exec_tools(str(p.get("input") or ""))
                                 if pt == "custom_tool_call" and p.get("name") == "exec"
-                                else [_codex_tool(p)])
+                                else [_codex_tool(p, rollout_exec_tools)])
                 for name, inp in nested_tools or [("exec", {})]:
                     if name == "Agent":
                         inp = dict(inp)
