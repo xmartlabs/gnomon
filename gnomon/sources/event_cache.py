@@ -21,6 +21,7 @@ import functools
 import hashlib
 import os
 import pickle
+import re
 import tempfile
 import time
 from contextlib import contextmanager
@@ -38,13 +39,30 @@ _ACTIVE = ContextVar("gnomon_event_cache_active", default=False)
 def event_cache_run():
     """Use the cache for one local analysis run, then drop entries no run has used in
     _UNUSED_DAYS days. Outside a run, iter_events always parses."""
-    token = _ACTIVE.set(True)
+    safe = _root_is_safe(create=os.environ.get(ENV_SWITCH, "1") != "0")
+    token = _ACTIVE.set(safe)
     try:
         yield
     finally:
         _ACTIVE.reset(token)
-        if os.environ.get(ENV_SWITCH, "1") != "0":
+        if safe:
             _prune(time.time() - _UNUSED_DAYS * 86400)
+
+
+def _root_is_safe(create):
+    """Entries are unpickled, so they are read only from a directory that this user owns
+    and nobody else can write to. Pruning runs even with the cache switched off, so
+    turning it off does not leave old entries behind for good."""
+    root = cache_dir()
+    try:
+        if create:
+            os.makedirs(root, mode=0o700, exist_ok=True)
+        st = os.stat(root)
+    except OSError:
+        return False
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        return False
+    return not st.st_mode & 0o022
 
 
 def enabled(fmt):
@@ -144,8 +162,11 @@ def _entry_path(fp, fmt):
 
 
 def _stamp(fp):
+    """The Codex adapter splits token usage by local calendar month, so the timezone is
+    part of what produced an entry."""
     st = os.stat(fp)
-    return (os.path.abspath(fp), st.st_size, st.st_mtime_ns)
+    tz = (os.environ.get("TZ"), time.tzname, time.timezone, time.altzone)
+    return (os.path.abspath(fp), st.st_size, st.st_mtime_ns, tz)
 
 
 def _load(path, stamp, links):
@@ -203,7 +224,9 @@ def cached_events(fp, fmt, links, compute):
         return cached
     recorder = _RecordingLinks(links) if links is not None else None
     events = compute(recorder)
-    if recorder is not None and recorder.uncacheable:
+    # The adapters report a file they could not open or decompress as no events at all.
+    # Storing that would hide the file until it changed, so an empty result is not kept.
+    if not events or (recorder is not None and recorder.uncacheable):
         return events
     try:
         if _stamp(fp) != stamp:
@@ -216,15 +239,26 @@ def cached_events(fp, fmt, links, compute):
     return events
 
 
+_SHARD = re.compile(r"[0-9a-f]{2}")
+_ENTRY = re.compile(r"[0-9a-f]{64}\.pkl|tmp[A-Za-z0-9_]+\.tmp")
+
+
 def _prune(cutoff):
+    """Delete only the files this module writes: <2 hex>/<64 hex>.pkl and its temp files."""
     root = cache_dir()
-    if not os.path.isdir(root):
+    try:
+        shards = [d for d in os.scandir(root) if d.is_dir() and _SHARD.fullmatch(d.name)]
+    except OSError:
         return
-    for folder, _dirs, files in os.walk(root):
-        for name in files:
-            path = os.path.join(folder, name)
+    for shard in shards:
+        try:
+            names = [e for e in os.scandir(shard.path)
+                     if e.is_file() and _ENTRY.fullmatch(e.name)]
+        except OSError:
+            continue
+        for entry in names:
             try:
-                if os.path.getmtime(path) < cutoff:
-                    os.unlink(path)
+                if entry.stat().st_mtime < cutoff:
+                    os.unlink(entry.path)
             except OSError:
                 pass

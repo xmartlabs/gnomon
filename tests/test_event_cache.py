@@ -115,6 +115,54 @@ class EventCacheTest(unittest.TestCase):
             pass
         self.assertEqual(self._entries(), [])
 
+    def test_a_rollout_that_could_not_be_read_is_not_stored(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        with mock.patch("gnomon.sources._codex_events", lambda fp, codex_exec_links=None: iter(())):
+            self.assertEqual(self._read(path), [])
+        self.assertEqual(self._entries(), [])
+        self.assertNotEqual(self._read(path), [])
+
+    def test_pruning_leaves_files_the_cache_did_not_write(self):
+        events = os.path.join(self.cache.name, "events")
+        os.makedirs(os.path.join(events, "ab"), mode=0o700)
+        foreign = [os.path.join(events, "notes.txt"), os.path.join(events, "ab", "data.csv")]
+        for path in foreign:
+            open(path, "w").close()
+            old = os.path.getmtime(path) - 31 * 86400
+            os.utime(path, (old, old))
+        with event_cache.event_cache_run():
+            pass
+        self.assertTrue(all(os.path.exists(path) for path in foreign))
+
+    def test_a_changed_timezone_is_read_again(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        self._read(path)
+        with mock.patch.object(event_cache.time, "timezone", event_cache.time.timezone + 3600):
+            self._read(path)
+        self.assertEqual(self.calls, 2)
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "POSIX permissions")
+    def test_a_directory_others_can_write_is_not_used(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        events = os.path.join(self.cache.name, "events")
+        os.makedirs(events)
+        os.chmod(events, 0o777)
+        self._read(path)
+        self._read(path)
+        self.assertEqual(self.calls, 2)
+        self.assertEqual(self._entries(), [])
+
+    def test_switching_the_cache_off_still_prunes(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        self._read(path)
+        (entry,) = self._entries()
+        old = os.path.getmtime(entry) - 31 * 86400
+        os.utime(entry, (old, old))
+        with mock.patch.dict(os.environ, {event_cache.ENV_SWITCH: "0"}):
+            with event_cache.event_cache_run():
+                pass
+        self.assertEqual(self._entries(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
