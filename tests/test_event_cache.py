@@ -253,6 +253,49 @@ class EventCacheTest(unittest.TestCase):
             self._read(path)
         self.assertEqual(self.calls, 2)
 
+    def _recorder(self):
+        children = {CHILD: ("parent-session", "call-1")}
+        return children, event_cache._RecordingLinks(_links(children=children, orphans={"o"}))
+
+    def test_key_lookups_on_the_index_are_recorded(self):
+        children, rec = self._recorder()
+        self.assertEqual(rec.children[CHILD], children[CHILD])
+        with self.assertRaises(KeyError):
+            rec.children["missing"]
+        self.assertFalse(rec.uncacheable)
+        stored = event_cache._plain(rec.answers)
+        self.assertTrue(event_cache._replay(stored, _links(children=children)))
+        self.assertFalse(event_cache._replay(stored, _links()))
+
+    def test_a_membership_test_on_children_is_recorded(self):
+        children, rec = self._recorder()
+        self.assertIn(CHILD, rec.children)
+        self.assertFalse(rec.uncacheable)
+        stored = event_cache._plain(rec.answers)
+        self.assertTrue(event_cache._replay(stored, _links(children=children)))
+        self.assertFalse(event_cache._replay(stored, _links()))
+
+    def test_a_membership_test_on_orphans_is_recorded(self):
+        _, rec = self._recorder()
+        self.assertIn("o", rec.orphans)
+        stored = event_cache._plain(rec.answers)
+        self.assertTrue(event_cache._replay(stored, _links(orphans={"o"})))
+        self.assertFalse(event_cache._replay(stored, _links()))
+
+    def test_iterating_the_index_is_not_stored(self):
+        _, rec = self._recorder()
+        self.assertEqual(next(iter(rec.children)), CHILD)
+        self.assertTrue(rec.uncacheable)
+
+    def test_the_length_of_the_index_is_not_stored(self):
+        _, rec = self._recorder()
+        self.assertEqual(len(rec.orphans), 1)
+        self.assertTrue(rec.uncacheable)
+
+    def test_other_mapping_methods_are_not_stored(self):
+        children, rec = self._recorder()
+        self.assertEqual(dict(rec.children.items()), children)
+        self.assertTrue(rec.uncacheable)
 
 if __name__ == "__main__":
     unittest.main()

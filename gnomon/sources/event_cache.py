@@ -129,22 +129,60 @@ class _RecordingLinks:
         return getattr(self._links, name)
 
 
-class _RecordingChildren:
-    def __init__(self, owner):
+class _RecordingMember:
+    """A member of the index. Lookups by key are recorded; anything else (iterating,
+    len, keys, items) cannot be replayed, so it marks the result uncacheable and is
+    answered by the real member."""
+
+    def __init__(self, owner, name):
         self._owner = owner
+        self._name = name
+
+    def _real(self):
+        return getattr(self._owner._links, self._name, ())
+
+    def __getattr__(self, name):
+        self._owner.uncacheable = True
+        return getattr(self._real(), name)
+
+    def __iter__(self):
+        self._owner.uncacheable = True
+        return iter(self._real())
+
+    def __len__(self):
+        self._owner.uncacheable = True
+        return len(self._real())
+
+
+class _RecordingChildren(_RecordingMember):
+    def __init__(self, owner):
+        super().__init__(owner, "children")
+
+    def _lookup(self, key):
+        value = self._real().get(key)
+        self._owner.answers.append(("child", key, value))
+        return value
 
     def get(self, key, default=None):
-        value = self._owner._links.children.get(key)
-        self._owner.answers.append(("child", key, value))
+        value = self._lookup(key)
         return default if value is None else value
 
-
-class _RecordingOrphans:
-    def __init__(self, owner):
-        self._owner = owner
+    def __getitem__(self, key):
+        value = self._lookup(key)
+        if value is None:
+            raise KeyError(key)
+        return value
 
     def __contains__(self, key):
-        value = key in getattr(self._owner._links, "orphans", ())
+        return self._lookup(key) is not None
+
+
+class _RecordingOrphans(_RecordingMember):
+    def __init__(self, owner):
+        super().__init__(owner, "orphans")
+
+    def __contains__(self, key):
+        value = key in self._real()
         self._owner.answers.append(("orphan", key, value))
         return value
 
