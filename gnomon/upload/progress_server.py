@@ -18,6 +18,7 @@ import time
 import urllib.parse
 
 from gnomon.upload.mirdash import _history_from_query, _uploaded_from_query
+from gnomon.upload.auth import _loopback_request_allowed
 
 
 def _tokens_from_query(parsed_qs):
@@ -626,8 +627,17 @@ class ProgressServer:
 
         class _Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if not _loopback_request_allowed(self.headers, self.server.server_port):
+                    self.send_error(403)
+                    return
                 parsed = urllib.parse.urlparse(self.path)
-                if parsed.path == "/callback":
+                if parsed.path == "/signin" and parent._auth_url:
+                    self.send_response(302)
+                    self.send_header("Location", parent._auth_url)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Referrer-Policy", "no-referrer")
+                    self.end_headers()
+                elif parsed.path == "/callback":
                     self._handle_callback(parsed)
                 elif parsed.path == "/events":
                     self._handle_sse()
@@ -649,7 +659,7 @@ class ProgressServer:
                         parent._upload_history = _history_from_query(params)
                         parent._uploaded = _uploaded_from_query(params)
                         parent._auth_event.set()
-                page = _render_progress_page(parent._brand, parent._auth_url)
+                page = _render_progress_page(parent._brand, "/signin" if parent._auth_url else "")
                 body = page.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -662,7 +672,6 @@ class ProgressServer:
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("Connection", "keep-alive")
-                self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
 
                 # Register this client and snapshot history atomically so no
@@ -714,7 +723,7 @@ class ProgressServer:
 
     @property
     def url(self):
-        return f"http://localhost:{self._port}"
+        return f"http://localhost:{self._server.server_port}"
 
     @property
     def uploaded(self):

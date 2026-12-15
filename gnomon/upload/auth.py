@@ -125,8 +125,16 @@ def _render_success_page(brand="xl-ai-insights"):
     )
 
 
+def _loopback_request_allowed(headers, port):
+    """Keep the local UI and credential redirect out of foreign browser origins."""
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    origin = headers.get("Origin")
+    return (headers.get("Host") in hosts
+            and (origin is None or origin in {f"http://{host}" for host in hosts}))
+
+
 def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-insights",
-                       expected_state=None, on_listening=None):
+                       expected_state=None, on_listening=None, signin_url=None):
     """Start a one-shot HTTP server on 127.0.0.1:<port>.
 
     Waits up to *timeout* seconds for a single GET /callback?token=<JWT>
@@ -142,7 +150,17 @@ def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-i
 
     class _Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            if not _loopback_request_allowed(self.headers, self.server.server_port):
+                self.send_error(403)
+                return
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/signin" and signin_url:
+                self.send_response(302)
+                self.send_header("Location", signin_url)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                return
             params = urllib.parse.parse_qs(parsed.query)
             tokens = _tokens_from_query(params)
             if (parsed.path == "/callback" and tokens
@@ -171,6 +189,8 @@ def _capture_cli_token(port=8799, timeout=_SHARE_AUTH_TIMEOUT, *, brand="xl-ai-i
 
     deadline = time.time() + timeout
     try:
+        if signin_url:
+            print(f"  Sign in to upload: http://127.0.0.1:{server.server_port}/signin")
         if on_listening is not None:
             on_listening()
         while "tokens" not in captured:

@@ -28,26 +28,33 @@ def token(exp, email="ada@example.com"):
 
 class TestTokenRenewal(unittest.TestCase):
     def run_pipeline(self, *, web=False, expires=False, credentials=None, renewed=None,
-                     mode="backfill", upload_error=None):
+                     mode="backfill", upload_error=None, after_analysis=None, upload_hook=None, months=1):
         calls = []
         clock = [1000]
         initial, fresh = token(1100), token(3000) if renewed is None else renewed
-        tokens = iter([[initial], [fresh] if fresh else None])
+        tokens = iter([[initial] * months, ([fresh] * months if not isinstance(fresh, list) else fresh) if fresh else None])
+        self.signin_options = []
+        self.output = io.StringIO()
+        server_url = "http://localhost:8799"
         server = MagicMock()
         server.history = {"state": "legacy", "months": []}
+        server.url = server_url
 
         def signin(*a, **kw):
             calls.append("signin")
+            self.signin_options.append(kw)
             answer = next(tokens)
             return answer if web else (answer, server.history)
 
         def analyze(*a, **kw):
             calls.append("analyze")
-            clock[0] = 1200 if expires else 1050
+            clock[0] = after_analysis if after_analysis is not None else (1200 if expires else 1050)
             return json.loads(json.dumps(SUMMARY))
 
         def upload(base, jwt, summary):
             calls.append(("upload", jwt))
+            if upload_hook:
+                upload_hook(clock, jwt, calls)
             if upload_error:
                 raise upload_error
             return "/uploaded?next=x"
@@ -57,17 +64,19 @@ class TestTokenRenewal(unittest.TestCase):
                 patch.object(upload_pipeline, "_capture_cli_token", side_effect=signin), \
                 patch.object(upload_pipeline, "_request_cli_tokens", side_effect=signin), \
                 patch.object(upload_pipeline, "webbrowser") as browser, \
+                patch.object(upload_pipeline.secrets, "token_urlsafe", return_value="private-nonce"), \
+                patch.object(upload_pipeline, "_UPLOAD_CONCURRENCY", 1), \
                 patch.object(upload_pipeline.os.path, "isfile", return_value=True), \
                 patch.object(upload_pipeline, "plan_upload", return_value=[("2026-12-01", "force")]), \
                 patch.object(upload_pipeline, "windows_for_anchors", return_value=[("2026-12-01", "2027-01-01", "2026-12")]), \
                 patch.object(mirdash, "_run_paxel", side_effect=analyze), \
                 patch.object(mirdash, "_upload_summary", side_effect=upload), \
                 patch.object(time, "time", side_effect=lambda: clock[0]), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(self.output):
             browser.open.return_value = True
             main = upload_pipeline._main_web if web else upload_pipeline._main_console
             try:
-                main([], "https://dashboard.example", mode, 1, [], True, True, False,
+                main([], "https://dashboard.example", mode, months, [], True, True, False,
                      credentials=credentials)
                 exit_code = 0
             except SystemExit as exc:
@@ -127,6 +136,81 @@ class TestTokenRenewal(unittest.TestCase):
                 calls, _, _, code = self.run_pipeline(web=web, upload_error=error)
                 self.assertEqual(calls, ["signin", "analyze", ("upload", token(1100))])
                 self.assertNotEqual(code, 0)
+
+    def test_renewal_does_not_publish_team_token_or_state(self):
+        for web in (False, True):
+            with self.subTest(web=web):
+                _, browser, server, code = self.run_pipeline(web=web, expires=True,
+                                                            credentials={"team_token": "dummyteamsecret"})
+                public = self.output.getvalue() + repr(server.push_event.call_args_list)
+                self.assertNotIn("dummyteamsecret", public)
+                self.assertNotIn("private-nonce", public)
+                self.assertIn("/signin", public)
+                self.assertIn("team_token=dummyteamsecret", browser.open.call_args_list[0].args[0])
+                self.assertEqual(code, 0)
+
+    def test_near_expiry_renews_before_posting(self):
+        for web in (False, True):
+            with self.subTest(web=web):
+                calls, _, _, code = self.run_pipeline(web=web, after_analysis=1080)
+                self.assertEqual(calls, ["signin", "analyze", "signin", ("upload", token(3000))])
+                self.assertEqual(code, 0)
+
+    def test_wrapped_401_after_actual_expiry_renews_once_without_reanalysis(self):
+        def expire_in_flight(clock, jwt, calls):
+            if jwt == token(1100):
+                clock[0] = 1200
+                try:
+                    raise urllib.error.HTTPError("https://dashboard.example", 401, "expired", {}, None)
+                except urllib.error.HTTPError as exc:
+                    raise RuntimeError("upload failed (HTTP 401)") from exc
+        for web in (False, True):
+            with self.subTest(web=web):
+                calls, _, _, code = self.run_pipeline(web=web, upload_hook=expire_in_flight)
+                self.assertEqual(calls, ["signin", "analyze", ("upload", token(1100)),
+                                         "signin", ("upload", token(3000))])
+                self.assertEqual(code, 0)
+
+    def test_expiry_during_renewed_upload_fails_without_another_login(self):
+        def expire_fresh_token(clock, jwt, calls):
+            clock[0] = 4000
+            try:
+                raise urllib.error.HTTPError("https://dashboard.example", 401, "expired", {}, None)
+            except urllib.error.HTTPError as exc:
+                raise RuntimeError("upload failed (HTTP 401)") from exc
+        for web in (False, True):
+            with self.subTest(web=web):
+                calls, _, _, code = self.run_pipeline(web=web, expires=True, upload_hook=expire_fresh_token)
+                self.assertEqual(calls, ["signin", "analyze", "signin", ("upload", token(3000))])
+                self.assertNotEqual(code, 0)
+
+    def test_expiry_during_500_is_not_retried(self):
+        def expire_in_flight(clock, jwt, calls):
+            clock[0] = 1200
+            try:
+                raise urllib.error.HTTPError("https://dashboard.example", 500, "error", {}, None)
+            except urllib.error.HTTPError as exc:
+                raise RuntimeError("upload failed (HTTP 500)") from exc
+        for web in (False, True):
+            with self.subTest(web=web):
+                calls, _, _, code = self.run_pipeline(web=web, upload_hook=expire_in_flight)
+                self.assertEqual(calls, ["signin", "analyze", ("upload", token(1100))])
+                self.assertNotEqual(code, 0)
+
+    def test_renewed_batch_rechecks_each_token_and_fails_without_another_login(self):
+        def slow_first_upload(clock, jwt, calls):
+            clock[0] = 1400
+        for web in (False, True):
+            with self.subTest(web=web):
+                calls, _, server, code = self.run_pipeline(web=web, expires=True, months=2,
+                                                          renewed=[token(3000), token(1300)],
+                                                          upload_hook=slow_first_upload)
+                self.assertEqual(calls, ["signin", "analyze", "analyze", "signin", ("upload", token(3000))])
+                self.assertNotEqual(code, 0)
+                if web:
+                    done = [c.args[1] for c in server.push_event.call_args_list if c.args[0] == "done"][-1]
+                    self.assertEqual(done["failed"], 1)
+
 
 
 class TestRenewalCallback(unittest.TestCase):

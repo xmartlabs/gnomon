@@ -343,7 +343,7 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
     try:
         opened = webbrowser.open(auth_url)
     except Exception as exc:
-        print(f"  warning: could not open a browser ({exc}) -- nothing was analysed or shared.")
+        print("  warning: could not open a browser -- nothing was analysed or shared.")
         server.shutdown(delay=0)
         sys.exit(0)
     if not opened:
@@ -451,6 +451,7 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
     # (non-latest) month would otherwise exit 0 whenever the current month
     # succeeds -- exactly the silent reupload-loop data-floor this guards against.
     budget_violation = False
+    renewal_failed = False
     workers = min(_UPLOAD_CONCURRENCY, len(scheduled)) or 1
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {
@@ -475,8 +476,8 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
         state = secrets.token_urlsafe(24)
         auth_url = _auth_url(mirdash_base, port, token_count, credentials, state=state)
         server.begin_auth(state, auth_url)
-        server.push_event("signin_needed", {"authUrl": auth_url})
-        print(f"  Upload tokens expired. Renewing sign-in: {auth_url}")
+        server.push_event("signin_needed", {"authUrl": "/signin"})
+        print(f"  Upload tokens expired. Renewing sign-in: {server.url}/signin")
         try:
             webbrowser.open(auth_url)
         except Exception:
@@ -497,6 +498,11 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
             try:
                 results[i] = _post_window_web(mirdash_base, token, label, results[i].summary,
                                               server, i, total)
+                if isinstance(results[i], _Analyzed):
+                    results[i] = _UPLOAD_ERROR
+                    renewal_failed = True
+                    server.push_event("error_msg", {"month": label, "label": label,
+                                                    "message": "renewed upload token expired"})
             except PayloadTooLarge as exc:
                 print(f"  error: {label} upload failed: {exc}")
                 results[i] = _UPLOAD_ERROR
@@ -565,7 +571,7 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
     # payload-budget violation, which must always surface as a nonzero exit
     # regardless of which window it hit or whether other windows succeeded.
     current_failed = results.get(len(windows) - 1) in (_UPLOAD_ERROR, _PAXEL_ERROR)
-    if budget_violation or (mode == "auto" and current_failed) or (failed and uploaded_count == 0):
+    if renewal_failed or budget_violation or (mode == "auto" and current_failed) or (failed and uploaded_count == 0):
         sys.exit(1)
 
 def _console_sign_in(mirdash_base, port, token_count, credentials, quiet, brand, deferred):
@@ -589,23 +595,24 @@ def _console_sign_in(mirdash_base, port, token_count, credentials, quiet, brand,
     if not quiet:
         print(f"\n  {_brand_cfg(brand)['opening']}... (close the browser or wait {timeout}s to skip)")
     if deferred:
-        print(f"  Sign in to upload: {auth_url}")
+        print("  Upload tokens expired. Reopening sign-in; a local /signin link will be available.")
 
     def open_browser():
         try:
             opened = webbrowser.open(auth_url)
         except Exception as exc:
             if not deferred:
-                print(f"  warning: could not open a browser for auth ({exc}) -- {lost}.")
+                print(f"  warning: could not open a browser for auth -- {lost}.")
                 sys.exit(0)
-            return  # URL is printed above; still allow a manual browser callback.
+            return  # The local /signin fallback still allows a manual browser callback.
         if not opened and not deferred:
             print(f"  warning: no browser available (headless/CI) -- {lost}.")
             sys.exit(0)
 
     if deferred:
         # A live browser session can redirect immediately. Bind before opening it.
-        capture_options = {"expected_state": state, "on_listening": open_browser}
+        capture_options = {"expected_state": state, "on_listening": open_browser,
+                           "signin_url": auth_url}
     else:
         open_browser()
         capture_options = {}
@@ -700,6 +707,7 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
     # budget violation on an earlier (non-latest) month -- exactly the silent
     # reupload-loop data-floor this guards against.
     budget_violation = False
+    renewal_failed = False
 
     def _record_result(i, label, result, summary):
         results[i] = (result, summary)
@@ -742,6 +750,10 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
             label = windows[i][2]
             try:
                 result, summary = _post_window(mirdash_base, token, label, results[i][0].summary)
+                if isinstance(result, _Analyzed):
+                    result, summary = _UPLOAD_ERROR, None
+                    renewal_failed = True
+                    print(f"  error: {label} renewed upload token expired; not retrying")
             except PayloadTooLarge as exc:
                 print(f"  error: {label} upload failed: {exc}")
                 result, summary = _UPLOAD_ERROR, None
@@ -772,6 +784,8 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
             msg += f" ({failed} failed)"
         print(msg)
 
+    if renewal_failed:
+        sys.exit(1)
     if last_report_url:
         # Single successful window (the common default run): print the build
         # profile block. For batch runs (>1 uploaded) keep the consolidated output.

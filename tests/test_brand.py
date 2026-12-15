@@ -13,6 +13,7 @@ class _FakeAuthServer:
 
     def __init__(self, address, handler_cls):
         self.handler_cls = handler_cls
+        self.server_port = address[1]
         self.timeout = None
         self.body = None
         _FakeAuthServer.instance = self
@@ -20,6 +21,8 @@ class _FakeAuthServer:
     def handle_request(self):
         handler = self.handler_cls.__new__(self.handler_cls)
         handler.path = "/callback?token=test-token"
+        handler.server = self
+        handler.headers = {"Host": f"127.0.0.1:{self.server_port}"}
         handler.wfile = io.BytesIO()
         handler.send_response = lambda status: None
         handler.send_header = lambda name, value: None
