@@ -32,6 +32,7 @@ ENV_CLAUDE = "GNOMON_EVENT_CACHE_CLAUDE"
 ENV_DIR = "GNOMON_CACHE_DIR"
 _FORMAT_VERSION = 1
 _UNUSED_DAYS = 30
+_POSIX = os.name == "posix"
 _ACTIVE = ContextVar("gnomon_event_cache_active", default=False)
 
 
@@ -60,9 +61,10 @@ def _root_is_safe(create):
         st = os.stat(root)
     except OSError:
         return False
-    if hasattr(os, "getuid") and st.st_uid != os.getuid():
-        return False
-    return not st.st_mode & 0o022
+    if not _POSIX:
+        # Windows reports a writable directory as 0o777 and has no uid to compare.
+        return True
+    return st.st_uid == os.getuid() and not st.st_mode & 0o022
 
 
 def enabled(fmt):
@@ -75,7 +77,9 @@ def enabled(fmt):
 
 def cache_dir():
     base = os.environ.get(ENV_DIR)
-    if not base:
+    if base:
+        base = os.path.expanduser(base)
+    else:
         xdg = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
         base = os.path.join(xdg, "gnomon")
     return os.path.join(base, "events")

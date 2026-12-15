@@ -163,6 +163,22 @@ class EventCacheTest(unittest.TestCase):
                 pass
         self.assertEqual(self._entries(), [])
 
+    def test_without_posix_permissions_the_cache_is_still_used(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        events = os.path.join(self.cache.name, "events")
+        os.makedirs(events)
+        os.chmod(events, 0o777)
+        with mock.patch.object(event_cache, "_POSIX", False):
+            self._read(path)
+            self._read(path)
+        self.assertEqual(self.calls, 1)
+
+    def test_a_home_relative_cache_dir_is_expanded(self):
+        with mock.patch.dict(os.environ, {event_cache.ENV_DIR: "~/gnomon-cache",
+                                          "HOME": self.cache.name}):
+            self.assertEqual(event_cache.cache_dir(),
+                             os.path.join(self.cache.name, "gnomon-cache", "events"))
+
 
 if __name__ == "__main__":
     unittest.main()
