@@ -598,8 +598,11 @@ _PROGRESS_PAGE = _render_progress_page(auth_url="__AUTH_URL__")
 class ProgressServer:
     """Local HTTP server for auth callback and SSE progress updates."""
 
-    def __init__(self, port=8799, auth_url="", *, brand="xl-ai-insights"):
+    def __init__(self, port=8799, auth_url="", *, brand="xl-ai-insights", armed=True):
         self._port = port
+        # Tokens are accepted only while armed. A run that signs in after analysing
+        # starts disarmed, so nothing can plant tokens during the analysis.
+        self._armed = armed
         self._auth_url = auth_url
         self._brand = brand or "xl-ai-insights"
         self._auth_event = threading.Event()
@@ -638,7 +641,7 @@ class ProgressServer:
             def _handle_callback(self, parsed):
                 params = urllib.parse.parse_qs(parsed.query)
                 tokens = _tokens_from_query(params)
-                if tokens and not parent._auth_event.is_set():
+                if tokens and parent._armed and not parent._auth_event.is_set():
                     parent._tokens = tokens
                     parent._upload_history = _history_from_query(params)
                     parent._uploaded = _uploaded_from_query(params)
@@ -719,6 +722,10 @@ class ProgressServer:
     def history(self):
         """Return explicit uploaded-history state captured during authentication."""
         return self._upload_history
+
+    def arm(self):
+        """Start accepting the sign-in callback (see ``armed``)."""
+        self._armed = True
 
     def wait_for_auth(self, timeout=120):
         """Block until auth callback arrives. Returns token list or None."""

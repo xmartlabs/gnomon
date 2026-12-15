@@ -324,8 +324,9 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
     port = 8799
     auth_url = _auth_url(mirdash_base, port, token_count, credentials)
 
+    deferred = mode in ("force", "backfill")
     try:
-        server = ProgressServer(port=port, auth_url=auth_url, brand=brand)
+        server = ProgressServer(port=port, auth_url=auth_url, brand=brand, armed=not deferred)
     except OSError as exc:
         print(f"  warning: could not bind localhost:{port} ({exc}) -- falling back to console mode")
         _main_console(argv, mirdash_base, mode, token_count, paxel_forward, no_open, quiet, verbose,
@@ -338,7 +339,6 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
 
     # Force and backfill plans do not depend on the upload history, so they
     # analyse every month first and sign in only to upload (see _Analyzed).
-    deferred = mode in ("force", "backfill")
     try:
         opened = webbrowser.open(server.url if deferred else auth_url)
     except Exception as exc:
@@ -470,6 +470,7 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
 
     pending = [i for i in sorted(results) if isinstance(results[i], _Analyzed)]
     if pending:
+        server.arm()
         server.push_event("signin_needed", {})
         print(f"  Analysis done. Sign in to upload: {auth_url}")
         try:

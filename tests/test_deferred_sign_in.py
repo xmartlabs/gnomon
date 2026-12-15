@@ -66,6 +66,7 @@ class TestWebForceSignsInAfterAnalysis(unittest.TestCase):
         server = MagicMock()
         server.url = "http://localhost:8799"
         server.push_event.side_effect = lambda kind, data: calls.append(("event", kind))
+        server.arm.side_effect = lambda: calls.append(("arm",))
 
         def analyse(mirdash_base, token, *a, **k):
             calls.append(("analyse", token))
@@ -79,7 +80,7 @@ class TestWebForceSignsInAfterAnalysis(unittest.TestCase):
             calls.append(("upload", token))
             return "/uploaded?next=x"
 
-        with patch.object(upload_pipeline, "ProgressServer", return_value=server), \
+        with patch.object(upload_pipeline, "ProgressServer", return_value=server) as progress, \
                 patch.object(upload_pipeline, "_upload_window_web", side_effect=analyse), \
                 patch.object(upload_pipeline, "_post_window_web", side_effect=post), \
                 patch.object(upload_pipeline, "_wait_for_auth_tokens", side_effect=wait), \
@@ -94,11 +95,28 @@ class TestWebForceSignsInAfterAnalysis(unittest.TestCase):
 
         self.assertEqual(wb.open.call_args_list[0].args[0], "http://localhost:8799")
         self.assertIn("/cli-auth", wb.open.call_args_list[1].args[0])
+        self.assertFalse(progress.call_args.kwargs["armed"])
         steps = [c for c in calls if c[0] != "event" or c[1] in ("plan", "signin_needed", "signed_in")]
         self.assertEqual(steps, [
-            ("event", "plan"), ("analyse", None), ("event", "signin_needed"),
+            ("event", "plan"), ("analyse", None), ("arm",), ("event", "signin_needed"),
             ("sign_in", _DEFERRED_AUTH_TIMEOUT), ("event", "signed_in"), ("upload", "tok"),
         ])
+
+
+class TestProgressServerIgnoresCallbacksUntilArmed(unittest.TestCase):
+    def test_callback_before_arm_is_ignored(self):
+        import urllib.request
+        from gnomon.upload.progress_server import ProgressServer
+
+        server = ProgressServer(port=8797, armed=False)
+        try:
+            urllib.request.urlopen(f"{server.url}/callback?token=planted", timeout=5).read()
+            self.assertIsNone(server.wait_for_auth(timeout=0.2))
+            server.arm()
+            urllib.request.urlopen(f"{server.url}/callback?token=real", timeout=5).read()
+            self.assertEqual(server.wait_for_auth(timeout=2), ["real"])
+        finally:
+            server.shutdown(delay=0)
 
 
 if __name__ == "__main__":
