@@ -175,9 +175,26 @@ class EventCacheTest(unittest.TestCase):
 
     def test_a_home_relative_cache_dir_is_expanded(self):
         with mock.patch.dict(os.environ, {event_cache.ENV_DIR: "~/gnomon-cache",
-                                          "HOME": self.cache.name}):
+                                          "HOME": self.cache.name,
+                                          "USERPROFILE": self.cache.name}):
             self.assertEqual(event_cache.cache_dir(),
                              os.path.join(self.cache.name, "gnomon-cache", "events"))
+
+    def test_a_relative_cache_dir_does_not_follow_the_working_directory(self):
+        with mock.patch.dict(os.environ, {event_cache.ENV_DIR: "rel-cache"}):
+            self.assertTrue(os.path.isabs(event_cache.cache_dir()))
+        env = {k: v for k, v in os.environ.items() if k != event_cache.ENV_DIR}
+        env["XDG_CACHE_HOME"] = "rel-xdg"
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(event_cache.cache_dir(),
+                             os.path.join(os.path.expanduser("~/.cache"), "gnomon", "events"))
+
+    def test_a_changed_text_encoding_is_read_again(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        self._read(path)
+        with mock.patch.object(event_cache.locale, "getpreferredencoding", return_value="cp1252"):
+            self._read(path)
+        self.assertEqual(self.calls, 2)
 
 
 if __name__ == "__main__":

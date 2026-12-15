@@ -19,9 +19,11 @@ recent writes can sit in a -wal file while the main file's size and mtime stay t
 
 import functools
 import hashlib
+import locale
 import os
 import pickle
 import re
+import sys
 import tempfile
 import time
 from contextlib import contextmanager
@@ -78,9 +80,12 @@ def enabled(fmt):
 def cache_dir():
     base = os.environ.get(ENV_DIR)
     if base:
-        base = os.path.expanduser(base)
+        base = os.path.abspath(os.path.expanduser(base))
     else:
-        xdg = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+        xdg = os.environ.get("XDG_CACHE_HOME", "")
+        # The XDG spec says to ignore a relative XDG_CACHE_HOME.
+        if not os.path.isabs(xdg):
+            xdg = os.path.expanduser("~/.cache")
         base = os.path.join(xdg, "gnomon")
     return os.path.join(base, "events")
 
@@ -170,7 +175,9 @@ def _stamp(fp):
     part of what produced an entry."""
     st = os.stat(fp)
     tz = (os.environ.get("TZ"), time.tzname, time.timezone, time.altzone)
-    return (os.path.abspath(fp), st.st_size, st.st_mtime_ns, tz)
+    # Plain rollouts are decoded with the locale encoding.
+    encoding = (locale.getpreferredencoding(False), sys.flags.utf8_mode)
+    return (os.path.abspath(fp), st.st_size, st.st_mtime_ns, tz, encoding)
 
 
 def _load(path, stamp, links):
