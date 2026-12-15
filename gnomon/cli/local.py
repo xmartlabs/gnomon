@@ -198,9 +198,13 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
     if codex_exec_links is None:
         codex_exec_links = build_codex_exec_link_index(sources, scan_since)
     for cur_src, fp, fmt in sources:
-        if scan_since is not None:
+        # Only Codex events feed `codex_roles`, which needs the whole scan reach. For every
+        # other source only in-window ids count, and a file last written before the window
+        # starts holds none, so the self-heal and trend months need not be re-read here.
+        reach = scan_since if cur_src == "codex" else since_dt
+        if reach is not None:
             try:
-                if datetime.fromtimestamp(os.path.getmtime(fp)).astimezone() < scan_since:
+                if datetime.fromtimestamp(os.path.getmtime(fp)).astimezone() < reach:
                     continue
             except OSError:
                 pass
