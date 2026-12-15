@@ -403,8 +403,39 @@ h1{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:22px;
 
   const es = new EventSource('/events');
 
+  // Force/backfill runs analyse before sign-in: 'plan' starts the months view
+  // without a login, 'signin_needed' asks for one to upload, 'signed_in' clears it.
+  es.addEventListener('plan', function(e) {
+    startProcessing(JSON.parse(e.data));
+    setStep('step-auth', 'pending');
+    var lbl = document.querySelector('#step-auth .label');
+    if (lbl) lbl.textContent = 'Sign in to upload';
+  });
+
+  es.addEventListener('signin_needed', function(e) {
+    document.getElementById('title').textContent = 'Sign in to upload';
+    document.getElementById('subtitle').textContent = 'Analysis done. Nothing is uploaded until you sign in.';
+    var btn = document.getElementById('signin');
+    if (btn && btn.getAttribute('href') && btn.getAttribute('href') !== '__AUTH_URL__') {
+      btn.classList.remove('hidden');
+    }
+  });
+
+  es.addEventListener('signed_in', function(e) {
+    var btn = document.getElementById('signin');
+    if (btn) btn.classList.add('hidden');
+    setStep('step-auth', 'done');
+    var lbl = document.querySelector('#step-auth .label');
+    if (lbl) lbl.textContent = 'Authenticated';
+    document.getElementById('title').textContent = 'Uploading\\u2026';
+    document.getElementById('subtitle').textContent = '';
+  });
+
   es.addEventListener('auth_ok', function(e) {
-    const data = JSON.parse(e.data);
+    startProcessing(JSON.parse(e.data));
+  });
+
+  function startProcessing(data) {
     authed = true;
     mirdashBase = data.mirdashBase || '';
     var btn = document.getElementById('signin');
@@ -417,7 +448,7 @@ h1{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:22px;
       // Reveal the steps only now that auth actually happened.
       document.getElementById('single').classList.remove('hidden');
     }
-  });
+  }
 
   es.addEventListener('analyzing', function(e) {
     const d = JSON.parse(e.data);

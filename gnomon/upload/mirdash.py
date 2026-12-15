@@ -192,6 +192,21 @@ _PAXEL_ERROR = "PAXEL_ERROR"
 _UPLOAD_ERROR = "UPLOAD_ERROR"
 
 
+class _Analyzed:
+    """A window paxel scored and stamped, held until there is an upload token.
+
+    The upload helpers return it when called with ``token=None``: force and
+    backfill runs analyse every month first and sign in only to upload, because
+    an upload token expires 15 minutes after sign-in, and analysing a busy
+    month can take longer than that.
+    """
+
+    __slots__ = ("summary",)
+
+    def __init__(self, summary):
+        self.summary = summary
+
+
 def _is_report_url(value):
     """True only when a live upload was stored and has a report URL."""
     return not _is_archived_only(value) and _result_report_url(value) is not None
@@ -1091,7 +1106,8 @@ def _upload_window(mirdash_base, token, paxel_src, paxel_args_base, since, until
       - ``result``: a tagged stored/archive-only response (or a legacy
         reportUrl string) | ``None`` when the window is genuinely empty (a
         normal skip) | ``_PAXEL_ERROR`` if the paxel run failed |
-        ``_UPLOAD_ERROR`` if the upload POST failed.
+        ``_UPLOAD_ERROR`` if the upload POST failed | ``_Analyzed`` when
+        ``token`` is None (analysed, not uploaded).
       - ``summary``: the paxel summary dict on a successful upload; ``None``
         otherwise (enables the caller to print ``_format_summary``).
 
@@ -1129,6 +1145,13 @@ def _upload_window(mirdash_base, token, paxel_src, paxel_args_base, since, until
 
     _stamp_window_months(summary, window_months)
     _stamp_force_directive(summary, force)
+    if token is None:
+        return (_Analyzed(summary), None)
+    return _post_window(mirdash_base, token, label, summary)
+
+
+def _post_window(mirdash_base, token, label, summary):
+    """Upload one analysed window; ``(result, summary)`` like ``_upload_window``."""
     try:
         return (_upload_summary(mirdash_base, token, summary), summary)
     except PayloadTooLarge:
@@ -1150,6 +1173,7 @@ def _upload_window_web(mirdash_base, token, paxel_src, paxel_args_base, since, u
     Returns a tagged stored/archive-only response (or a legacy reportUrl
     string), one of the failure sentinels (`_PAXEL_ERROR` or `_UPLOAD_ERROR`),
     or None when the window is genuinely empty (no activity — a normal skip).
+    With ``token=None`` it stops after analysis and returns ``_Analyzed``.
 
     ``force``: True only when THIS month's plan reason is 'force'; stamps the
     top-level ``force`` upload directive on the payload (see
@@ -1184,6 +1208,13 @@ def _upload_window_web(mirdash_base, token, paxel_src, paxel_args_base, since, u
 
     _stamp_window_months(summary, window_months)
     _stamp_force_directive(summary, force)
+    if token is None:
+        return _Analyzed(summary)
+    return _post_window_web(mirdash_base, token, label, summary, server, index, total)
+
+
+def _post_window_web(mirdash_base, token, label, summary, server, index, total):
+    """Upload one analysed window and push its SSE events; result like ``_upload_window_web``."""
     server.push_event("uploading", {"month": label, "label": label, "index": index, "total": total})
 
     try:

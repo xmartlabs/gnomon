@@ -102,7 +102,7 @@ class TestConsolePipelineWithCredentials(unittest.TestCase):
             wb.open.return_value = True
             try:
                 upload_pipeline._main_console(
-                    [], "https://dashboard.example", "backfill", 1, [], True, False, False,
+                    [], "https://dashboard.example", "auto", 1, [], True, False, False,
                     credentials=credentials, brand="gnomon",
                 )
                 code = 0
@@ -149,7 +149,7 @@ class TestWebPipelinePrefill(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
             wb.open.return_value = True
             upload_pipeline._main_web(
-                [], "https://dashboard.example", "force", 1, [], True, True, False,
+                [], "https://dashboard.example", "auto", 1, [], True, True, False,
                 credentials={"team_token": "T0K", "name": "", "email": ""}, brand="gnomon",
             )
         auth_url = wb.open.call_args.args[0]

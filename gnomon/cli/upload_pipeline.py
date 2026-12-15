@@ -15,6 +15,7 @@ from gnomon.upload.auth import (
     _capture_cli_token,
     _request_cli_tokens,
     _wait_for_auth_tokens,
+    _DEFERRED_AUTH_TIMEOUT,
     _SHARE_AUTH_TIMEOUT,
     _WEB_AUTH_TIMEOUT,
 )
@@ -35,6 +36,9 @@ from gnomon.upload.mirdash import (
     _result_report_url,
     _upload_window,
     _upload_window_web,
+    _post_window,
+    _post_window_web,
+    _Analyzed,
     _is_low_volume,
     _format_low_volume_notice,
     _format_skipped_months,
@@ -332,8 +336,11 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
     if not quiet:
         print(f"\n  -> See progress at {server.url}")
 
+    # Force and backfill plans do not depend on the upload history, so they
+    # analyse every month first and sign in only to upload (see _Analyzed).
+    deferred = mode in ("force", "backfill")
     try:
-        opened = webbrowser.open(auth_url)
+        opened = webbrowser.open(server.url if deferred else auth_url)
     except Exception as exc:
         print(f"  warning: could not open a browser ({exc}) -- nothing was analysed or shared.")
         server.shutdown(delay=0)
@@ -343,9 +350,9 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
         server.shutdown(delay=0)
         sys.exit(0)
 
-    tokens = _wait_for_auth_tokens(server, port)
+    tokens = None if deferred else _wait_for_auth_tokens(server, port)
     history = server.history
-    if not tokens:
+    if not deferred and not tokens:
         print("  Authentication cancelled or timed out -- nothing was analysed or shared.")
         # Tell any open progress page the truth instead of leaving it spinning.
         server.push_event("auth_timeout", {})
@@ -404,7 +411,7 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
         server.shutdown()
         sys.exit(0)
 
-    server.push_event("auth_ok", {
+    server.push_event("plan" if deferred else "auth_ok", {
         "message": "Authenticated",
         "mirdashBase": mirdash_base,
         "months": month_labels,
@@ -420,7 +427,7 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
 
     # Pre-assign one token per window by index. Each month runs paxel as a
     # subprocess, so a bounded thread pool gives real multi-core parallelism.
-    scheduled = list(enumerate(zip(windows, tokens)))
+    scheduled = list(enumerate(zip(windows, tokens or [None] * len(windows))))
     total = len(windows)
 
     def _run_one(i, since, until, label, token):
@@ -460,6 +467,35 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
             except Exception:
                 print(f"  warning: {label} failed unexpectedly")
                 results[i] = _PAXEL_ERROR
+
+    pending = [i for i in sorted(results) if isinstance(results[i], _Analyzed)]
+    if pending:
+        server.push_event("signin_needed", {})
+        print(f"  Analysis done. Sign in to upload: {auth_url}")
+        try:
+            webbrowser.open(auth_url)
+        except Exception:
+            pass  # the progress page and the terminal both show the sign-in link
+        tokens = _wait_for_auth_tokens(server, port, timeout=_DEFERRED_AUTH_TIMEOUT)
+        if not tokens:
+            print("  Authentication cancelled or timed out -- the analysis is done but nothing was shared.")
+            server.push_event("auth_timeout", {})
+            server.shutdown(delay=1.0)
+            sys.exit(0)
+        server.push_event("signed_in", {})
+        for i in pending[len(tokens):]:
+            server.push_event("error_msg", {"month": windows[i][2], "label": windows[i][2],
+                                            "message": "no upload token left"})
+            results[i] = _UPLOAD_ERROR
+        for i, token in zip(pending, tokens):
+            label = windows[i][2]
+            try:
+                results[i] = _post_window_web(mirdash_base, token, label, results[i].summary,
+                                              server, i, total)
+            except PayloadTooLarge as exc:
+                print(f"  error: {label} upload failed: {exc}")
+                results[i] = _UPLOAD_ERROR
+                budget_violation = True
 
     # Aggregate deterministically from results keyed by window index. Automatic
     # success is anchored to the current (last planned) window.
@@ -527,6 +563,46 @@ def _main_web(argv, mirdash_base=None, mode=None, token_count=None, paxel_forwar
     if budget_violation or (mode == "auto" and current_failed) or (failed and uploaded_count == 0):
         sys.exit(1)
 
+def _console_sign_in(mirdash_base, port, token_count, credentials, quiet, brand, deferred):
+    """Sign in for upload tokens; returns ``(tokens, history)`` or exits.
+
+    ``deferred``: the months are already analysed, so wait up to an hour instead of
+    two minutes and print the sign-in URL in case no browser opens.
+    """
+    lost = ("the analysis is done but nothing was shared" if deferred
+            else "nothing was analysed or shared")
+    if _has_full_credentials(credentials):
+        tokens, history = _request_cli_tokens(mirdash_base, credentials, token_count)
+        if not tokens:
+            print(f"  Sign-in failed -- {lost}.")
+            sys.exit(1)
+        return tokens, history
+
+    timeout = _DEFERRED_AUTH_TIMEOUT if deferred else _SHARE_AUTH_TIMEOUT
+    auth_url = _auth_url(mirdash_base, port, token_count, credentials)
+    if not quiet:
+        print(f"\n  {_brand_cfg(brand)['opening']}... (close the browser or wait {timeout}s to skip)")
+    if deferred:
+        print(f"  Sign in to upload: {auth_url}")
+
+    try:
+        opened = webbrowser.open(auth_url)
+    except Exception as exc:
+        if not deferred:
+            print(f"  warning: could not open a browser for auth ({exc}) -- {lost}.")
+            sys.exit(0)
+        opened = True  # the URL is printed above; keep waiting for the callback
+    if not opened and not deferred:
+        print(f"  warning: no browser available (headless/CI) -- {lost}.")
+        sys.exit(0)
+
+    tokens, history = _capture_cli_token(port=port, timeout=timeout, brand=brand)
+    if not tokens:
+        print(f"  Authentication cancelled or timed out -- {lost}.")
+        sys.exit(0)
+    return tokens, history
+
+
 def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_forward=None,
                   no_open=False, quiet=False, verbose=False, output_dir=None,
                   window_months=_DEFAULT_WINDOW_MONTHS, *, dry_run=False,
@@ -538,32 +614,19 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
     """
 
     mirdash_base = _require_pipeline_inputs(mirdash_base, dashboard_url, mode, token_count)
-    brand_cfg = _brand_cfg(brand)
     port = 8799
 
-    if _has_full_credentials(credentials):
-        tokens, history = _request_cli_tokens(mirdash_base, credentials, token_count)
-        if not tokens:
-            print("  Sign-in failed -- nothing was analysed or shared.")
-            sys.exit(1)
+    def sign_in(deferred):
+        return _console_sign_in(mirdash_base, port, token_count, credentials, quiet, brand,
+                                deferred)
+
+    # Force and backfill plans do not depend on the upload history, so they
+    # analyse every month first and sign in only to upload (see _Analyzed).
+    deferred = mode in ("force", "backfill")
+    if deferred:
+        tokens, history = None, {"state": "legacy", "months": []}
     else:
-        auth_url = _auth_url(mirdash_base, port, token_count, credentials)
-        if not quiet:
-            print(f"\n  {brand_cfg['opening']}... (close the browser or wait {_SHARE_AUTH_TIMEOUT}s to skip)")
-
-        try:
-            opened = webbrowser.open(auth_url)
-        except Exception as exc:
-            print(f"  warning: could not open a browser for auth ({exc}) -- nothing was analysed or shared.")
-            sys.exit(0)
-        if not opened:
-            print("  warning: no browser available (headless/CI) -- nothing was analysed or shared.")
-            sys.exit(0)
-
-        tokens, history = _capture_cli_token(port=port, timeout=_SHARE_AUTH_TIMEOUT, brand=brand)
-        if not tokens:
-            print("  Authentication cancelled or timed out -- nothing was analysed or shared.")
-            sys.exit(0)
+        tokens, history = sign_in(False)
 
     paxel_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "paxel.py")
     paxel_src = os.path.normpath(paxel_src)
@@ -604,12 +667,12 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
         _print_dry_run_plan(mode, windows, plan_pairs)
         sys.exit(0)
 
-    if len(windows) > len(tokens):
+    if not deferred and len(windows) > len(tokens):
         if mode == "auto":
             print("  error: authentication returned fewer tokens than the automatic upload plan")
             sys.exit(1)
         print("  warning: ran out of tokens before all months were uploaded -- stopping")
-    scheduled = list(enumerate(zip(windows, tokens)))
+    scheduled = list(enumerate(zip(windows, tokens or [None] * len(windows))))
 
     def _run_one(since, until, label, token):
         prefix = f"gnomon-{label}-" if output_dir else ""
@@ -655,6 +718,23 @@ def _main_console(argv, mirdash_base=None, mode=None, token_count=None, paxel_fo
             except Exception:
                 print(f"  warning: {label} failed unexpectedly")
                 result, summary = _PAXEL_ERROR, None
+            _record_result(i, label, result, summary)
+
+    pending = [i for i in sorted(results) if isinstance(results[i][0], _Analyzed)]
+    if pending:
+        tokens, _ = sign_in(True)
+        if len(pending) > len(tokens):
+            print("  warning: ran out of tokens before all months were uploaded -- stopping")
+        for i in pending[len(tokens):]:
+            results[i] = (_UPLOAD_ERROR, None)
+        for i, token in zip(pending, tokens):
+            label = windows[i][2]
+            try:
+                result, summary = _post_window(mirdash_base, token, label, results[i][0].summary)
+            except PayloadTooLarge as exc:
+                print(f"  error: {label} upload failed: {exc}")
+                result, summary = _UPLOAD_ERROR, None
+                budget_violation = True
             _record_result(i, label, result, summary)
 
     # Aggregate deterministically from results keyed by window index.

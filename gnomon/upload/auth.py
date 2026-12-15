@@ -37,6 +37,9 @@ _SHARE_AUTH_TIMEOUT = 120
 # close a stray tab, and sign in again without the callback landing on a dead
 # port. The user can always Ctrl-C to abort sooner.
 _WEB_AUTH_TIMEOUT = 600
+# Force and backfill runs sign in only after analysing every month, which can take
+# long enough for the user to walk away. Wait an hour rather than throw that work out.
+_DEFERRED_AUTH_TIMEOUT = 3600
 
 
 _SUCCESS_PAGE_TEMPLATE = b"""\
@@ -238,14 +241,14 @@ def _request_cli_tokens(base_url, credentials, count):
 _ORIGINAL_CAPTURE_CLI_TOKEN = _capture_cli_token
 
 
-def _wait_for_auth_tokens(server, port):
+def _wait_for_auth_tokens(server, port, timeout=None):
     """Prefer progress-server auth, but keep legacy token mocks usable in tests.
 
     Always returns just the token list (not history) — the ProgressServer path
     stores history on the server; the mock path stashes it there too.
     """
     if _capture_cli_token is not _ORIGINAL_CAPTURE_CLI_TOKEN:
-        result = _capture_cli_token(port=port, timeout=_SHARE_AUTH_TIMEOUT)
+        result = _capture_cli_token(port=port, timeout=timeout or _SHARE_AUTH_TIMEOUT)
         # Normalize: updated mocks return (tokens, history); legacy mocks return list.
         if isinstance(result, tuple):
             tokens, history = result
@@ -262,4 +265,4 @@ def _wait_for_auth_tokens(server, port):
             server._upload_history = {"state": "legacy", "months": []}
             server._uploaded = []
         return tokens
-    return server.wait_for_auth(timeout=_WEB_AUTH_TIMEOUT)
+    return server.wait_for_auth(timeout=timeout or _WEB_AUTH_TIMEOUT)
