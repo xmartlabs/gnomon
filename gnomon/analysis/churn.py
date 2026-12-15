@@ -30,6 +30,26 @@ def _git_bounds(since_iso, until_iso):
     return since, until
 
 
+_REPO_ROOTS = {}                    # cwd -> (toplevel, root commits), only when both resolved
+
+
+def _repo_root(cwd):
+    """Toplevel and root commits of the repo holding `cwd`. A run asks this for the same
+    cwds once per window, trend month and self-heal month, and each answer costs two git
+    processes (#176), so a resolved answer is kept for the process. A cwd outside a repo,
+    or a repo with no commit yet, is asked again every time, as before."""
+    cached = _REPO_ROOTS.get(cwd)
+    if cached is not None:
+        return cached
+    top = _git(cwd, ["rev-parse", "--show-toplevel"]).strip()
+    if not top:
+        return None, []
+    root = _git(top, ["rev-list", "--max-parents=0", "HEAD"]).split()
+    if root:
+        _REPO_ROOTS[cwd] = (top, root)
+    return top, root
+
+
 def git_churn(cwds, since_iso, until_iso):
     """Gold-standard churn: real insertions/deletions from `git log --numstat`,
     capturing EVERY committed change regardless of how it was made (Edit, Bash,
@@ -43,10 +63,9 @@ def git_churn(cwds, since_iso, until_iso):
     for cwd in cwds:
         if not cwd or not os.path.isdir(cwd):
             continue
-        top = _git(cwd, ["rev-parse", "--show-toplevel"]).strip()
+        top, root = _repo_root(cwd)
         if not top:
             continue
-        root = _git(top, ["rev-list", "--max-parents=0", "HEAD"]).split()
         if root:
             ident = "root:" + ",".join(sorted(root))
         else:
