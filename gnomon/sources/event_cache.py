@@ -43,7 +43,7 @@ def event_cache_run():
     """Use the cache for one local analysis run, then drop entries no run has used in
     _UNUSED_DAYS days. Outside a run, iter_events always parses."""
     safe = _root_is_safe(create=os.environ.get(ENV_SWITCH, "1") != "0")
-    token = _ACTIVE.set(safe)
+    token = _ACTIVE.set(safe and code_digest() is not None)
     try:
         yield
     finally:
@@ -92,17 +92,25 @@ def cache_dir():
 
 @functools.lru_cache(maxsize=1)
 def code_digest():
+    """A hash of gnomon's source, or None when it cannot be read (a bytecode-only or
+    frozen install), in which case nothing is cached: an empty hash would match across
+    versions."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     digest = hashlib.sha256()
-    for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
-        for name in sorted(files):
-            if name.endswith(".py"):
-                path = os.path.join(folder, name)
-                digest.update(os.path.relpath(path, root).encode())
-                with open(path, "rb") as fh:
-                    digest.update(fh.read())
-    return digest.hexdigest()
+    seen = 0
+    try:
+        for folder, dirs, files in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+            for name in sorted(files):
+                if name.endswith(".py"):
+                    path = os.path.join(folder, name)
+                    digest.update(os.path.relpath(path, root).encode())
+                    with open(path, "rb") as fh:
+                        digest.update(fh.read())
+                    seen += 1
+    except OSError:
+        return None
+    return digest.hexdigest() if seen else None
 
 
 class _RecordingLinks:
@@ -186,7 +194,8 @@ def _stamp(fp):
     tz = (os.environ.get("TZ"), time.tzname, time.timezone, time.altzone)
     # Plain rollouts are decoded with the locale encoding.
     encoding = (locale.getpreferredencoding(False), sys.flags.utf8_mode)
-    return (os.path.abspath(fp), st.st_size, st.st_mtime_ns, tz, encoding)
+    return (os.path.abspath(fp), st.st_size, st.st_mtime_ns, tz, encoding,
+            tuple(sys.version_info[:3]))
 
 
 def _load(path, stamp, links):

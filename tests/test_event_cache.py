@@ -232,6 +232,27 @@ class EventCacheTest(unittest.TestCase):
     def test_a_path_that_is_not_utf8_gets_an_entry(self):
         self.assertTrue(event_cache._entry_path("/tmp/bad-\udcff.jsonl", "codex").endswith(".json"))
 
+    def test_unreadable_source_turns_the_cache_off(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        with mock.patch.object(event_cache, "code_digest", return_value=None):
+            self._read(path)
+            self._read(path)
+        self.assertEqual(self.calls, 2)
+        self.assertEqual(self._entries(suffix=".json"), [])
+
+    def test_a_source_tree_without_python_files_has_no_digest(self):
+        event_cache.code_digest.cache_clear()
+        self.addCleanup(event_cache.code_digest.cache_clear)
+        with mock.patch.object(event_cache.os, "walk", return_value=[(self.root.name, [], ["x.pyc"])]):
+            self.assertIsNone(event_cache.code_digest())
+
+    def test_a_different_python_is_read_again(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        self._read(path)
+        with mock.patch.object(event_cache.sys, "version_info", (9, 9, 9, "final", 0)):
+            self._read(path)
+        self.assertEqual(self.calls, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
