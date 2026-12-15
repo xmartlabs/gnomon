@@ -1,5 +1,6 @@
 """Pre-scan Claude and Codex transcripts to resolve codex exec child rollouts."""
 
+import bisect
 import json
 import os
 import re
@@ -408,6 +409,38 @@ def _scan_codex(fp):
     return None
 
 
+_TIMESTAMP_RX = re.compile(rb'"timestamp"\s*:\s*"([^"\\]*)"')
+
+
+def _timestamp_span(fp):
+    """Earliest and latest `timestamp` anywhere in a plain transcript, or None to scan it.
+
+    Read as bytes with a regex instead of parsing JSON, so it costs a read. Every row
+    timestamp `_scan_claude` can use is matched; extra matches only widen the span."""
+    if fp.endswith(".zst"):
+        return None
+    try:
+        with open(fp, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return None
+    lo = hi = None
+    for raw in set(_TIMESTAMP_RX.findall(data)):
+        ts = _timestamp(raw.decode("utf-8", "replace"))
+        if ts is None:
+            continue
+        if lo is None or ts < lo:
+            lo = ts
+        if hi is None or ts > hi:
+            hi = ts
+    return None if lo is None else (lo, hi)
+
+
+def _any_start_within(starts, lo, hi):
+    index = bisect.bisect_left(starts, lo)
+    return index < len(starts) and starts[index] <= hi
+
+
 def build_codex_exec_link_index(sources, file_scan_since=None):
     """Link codex_exec rollouts to Claude Bash calls before any partition is observed.
 
@@ -435,7 +468,13 @@ def build_codex_exec_link_index(sources, file_scan_since=None):
             continue
     # Claude calls only matter as parents of a codex_exec rollout: with none in range the
     # index is empty either way, so the full re-read of every Claude file is skipped (#176).
+    # A call's window is made of its file's own row timestamps, so a file whose timestamps
+    # all fall on one side of every rollout start cannot hold an eligible parent.
+    starts = sorted(rollout["start"] for rollout in rollouts if rollout.get("start"))
     for fp in claude_files if rollouts else ():
+        span = _timestamp_span(fp)
+        if span is not None and not _any_start_within(starts, *span):
+            continue
         try:
             file_calls = []
             _scan_claude(fp, file_calls)
