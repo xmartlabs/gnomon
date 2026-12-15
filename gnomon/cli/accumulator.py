@@ -20,7 +20,7 @@ loop, fed from the small info tuple `observe` returns for each genuine prompt.
 import math
 import os
 import re
-import shlex
+from gnomon.shell_lexer import shell_tokens
 import statistics
 import time
 from collections import Counter, defaultdict
@@ -108,7 +108,7 @@ def _parse_shell_skill_reads(command):
         if re.search(r"(?<![\d>])>|(?<!\d)1>", segment):
             continue
         try:
-            words = shlex.split(segment, comments=True)
+            words = list(shell_tokens(segment, comments=True))
         except ValueError:
             continue
         if not words or os.path.basename(words[0]) not in {"cat", "sed", "head", "tail", "less", "bat"}:

@@ -1,7 +1,7 @@
 import functools
 import os
 import re
-import shlex
+from gnomon.shell_lexer import shell_tokens
 
 
 def memoize_text(maxsize=2048):
@@ -929,12 +929,9 @@ def _command_segment_tuples(cmd):
 
 def _parse_command_segments(cmd):
     text = _SHELL_TEXT_RE.sub(_shell_text_part, _HEREDOC_RE.sub(r"\3", cmd or ""))
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
-    lexer.commenters = ""
-    lexer.whitespace_split = True
     segment = []
     try:
-        for token in lexer:
+        for token in shell_tokens(text, punctuation=";&|()"):
             if token in _SEPARATORS or set(token) <= set(";&|()"):
                 if segment:
                     yield segment

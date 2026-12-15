@@ -4,7 +4,7 @@ import bisect
 import json
 import os
 import re
-import shlex
+from gnomon.shell_lexer import shell_tokens
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from types import MappingProxyType
@@ -66,15 +66,11 @@ def _strip_shell_comments(command):
 
 def _shell_tokens(command):
     try:
-        lexer = shlex.shlex(_strip_shell_comments(command), posix=True,
-                            punctuation_chars=";&|\n")
-        lexer.whitespace_split = True
         # Newlines delimit shell commands unless quoted; shlex otherwise treats them
         # like spaces. Comments are stripped beforehand: shlex's own commenter would
         # also swallow the newline and treat `#` inside a word as a comment, unlike bash.
-        lexer.whitespace = " \t\r"
-        lexer.commenters = ""
-        return list(lexer)
+        return list(shell_tokens(_strip_shell_comments(command), punctuation=";&|\n",
+                                 whitespace=" \t\r"))
     except (TypeError, ValueError):
         return []
 
