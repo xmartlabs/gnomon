@@ -20,7 +20,7 @@ from gnomon.sources.discovery import (
 )
 from gnomon.sources.cursor import _cursor_dedup
 from gnomon.sources.antigravity import antigravity_summary, export_antigravity_ide, ide_window_overlaps
-from gnomon.analysis.churn import git_churn
+from gnomon.analysis.churn import git_churn, git_churn_run
 from gnomon.analysis.quotes import _safe_quote, _cryptic_score, _crashout_score, _RAGE_RE, _FILLER
 from gnomon.scoring.gstack import compute_scores
 from gnomon.analysis.metrics import _review_skill_uses
@@ -361,6 +361,7 @@ def tools_diagnostic(stats):
     return lines, record
 
 
+@git_churn_run()
 def main(argv=None, output_dir=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
