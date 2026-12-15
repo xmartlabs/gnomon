@@ -1,5 +1,7 @@
 import json
 
+from gnomon.sources import event_cache
+
 from gnomon.sources._util import _texts, _iso_ms
 from gnomon.sources.codex import _codex_events
 from gnomon.sources.gemini import _gemini_events
@@ -58,10 +60,18 @@ def _iter_events_raw(fp, fmt, cursor_twins=None, codex_exec_links=None):
         yield from _antigravity_ide_export_events(fp)
 
 
-def iter_events(fp, fmt, cursor_twins=None, codex_exec_links=None):
-    """Yield canonical events with a stable adapter ordinal for timestamp ties."""
-    for ordinal, event in enumerate(_iter_events_raw(
-            fp, fmt, cursor_twins, codex_exec_links)):
+def _with_ordinals(events):
+    for ordinal, event in enumerate(events):
         if isinstance(event, dict) and "__ordinal__" not in event:
             event = dict(event, __ordinal__=ordinal)
         yield event
+
+
+def iter_events(fp, fmt, cursor_twins=None, codex_exec_links=None):
+    """Yield canonical events with a stable adapter ordinal for timestamp ties."""
+    if event_cache.enabled(fmt):
+        yield from event_cache.cached_events(
+            fp, fmt, codex_exec_links,
+            lambda links: list(_with_ordinals(_iter_events_raw(fp, fmt, cursor_twins, links))))
+        return
+    yield from _with_ordinals(_iter_events_raw(fp, fmt, cursor_twins, codex_exec_links))
