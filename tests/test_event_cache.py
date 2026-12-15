@@ -296,6 +296,22 @@ class EventCacheTest(unittest.TestCase):
         children, rec = self._recorder()
         self.assertEqual(dict(rec.children.items()), children)
         self.assertTrue(rec.uncacheable)
+    def test_a_run_that_stores_nothing_creates_no_directory(self):
+        path = _write(self.root.name, "claude.jsonl", _claude_events())
+        self._read(path, fmt="claude")
+        self.assertFalse(os.path.exists(os.path.join(self.cache.name, "events")))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_a_directory_created_under_a_loose_umask_is_still_used(self):
+        path = _write(self.root.name, "rollout.jsonl", _codex_rows(originator="codex_vscode"))
+        old = os.umask(0o002)
+        try:
+            self._read(path)
+            self._read(path)
+        finally:
+            os.umask(old)
+        self.assertEqual(self.calls, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

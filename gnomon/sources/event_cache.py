@@ -42,8 +42,9 @@ _ACTIVE = ContextVar("gnomon_event_cache_active", default=False)
 def event_cache_run():
     """Use the cache for one local analysis run, then drop entries no run has used in
     _UNUSED_DAYS days. Outside a run, iter_events always parses."""
-    safe = _root_is_safe(create=os.environ.get(ENV_SWITCH, "1") != "0")
-    token = _ACTIVE.set(safe and code_digest() is not None)
+    safe = _root_is_safe()
+    on = os.environ.get(ENV_SWITCH, "1") != "0"
+    token = _ACTIVE.set(on and safe and code_digest() is not None)
     try:
         yield
     finally:
@@ -52,15 +53,16 @@ def event_cache_run():
             _prune(time.time() - _UNUSED_DAYS * 86400)
 
 
-def _root_is_safe(create):
+def _root_is_safe():
     """Entries hold transcript content, so they are kept in a directory that this user
-    owns and nobody else can write to. Pruning runs even with the cache switched off, so
-    turning it off does not leave old entries behind for good."""
+    owns and nobody else can write to. A missing directory is fine: the first stored
+    entry creates it. Pruning runs even with the cache switched off, so turning it off
+    does not leave old entries behind for good."""
     root = cache_dir()
     try:
-        if create:
-            os.makedirs(root, mode=0o700, exist_ok=True)
         st = os.stat(root)
+    except FileNotFoundError:
+        return True
     except OSError:
         return False
     if not _POSIX:
@@ -258,6 +260,8 @@ def _load(path, stamp, links):
 def _store(path, entry):
     folder = os.path.dirname(path)
     try:
+        # makedirs applies the mode to the last directory only, so the root gets its own call.
+        os.makedirs(cache_dir(), mode=0o700, exist_ok=True)
         os.makedirs(folder, mode=0o700, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
