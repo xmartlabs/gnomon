@@ -150,9 +150,13 @@ to review the diff and post the result as a comment review from
 - gnomon is public, so the action uploads no artifacts and keeps the report
   out of the job summary and the job log. The PR's comment review is the only
   place to read it.
-- The action is pinned to a commit SHA with its release tag as a comment.
-  To update, take the commit of a newer `tribunal-action-v1.x.y` tag from
-  the action's
+- The action is pinned to an exact `tribunal-action-v1.x.y` tag, never to the
+  moving `tribunal-action-v1`. From v1.7.0 on, each exact tag is published as
+  an immutable GitHub Release: the tag cannot be moved or deleted, so the pin
+  runs the same commit every time, as a SHA would. Dependabot opens a PR when a newer tag comes out.
+  Before merging one, check that the new tag has a release marked immutable
+  (`gh api repos/xmartlabs/agent-skills/releases/tags/<tag> --jq .immutable`
+  prints `true`) and read its section in the action's
   [release notes](https://github.com/xmartlabs/agent-skills/blob/main/actions/tribunal/RELEASES.md).
 
 ## Releases (maintainers)
