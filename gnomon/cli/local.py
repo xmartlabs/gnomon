@@ -198,9 +198,15 @@ def _source_session_ids(sources, since_dt, until_dt, cursor_twins, codex_exec_li
     if codex_exec_links is None:
         codex_exec_links = build_codex_exec_link_index(sources, scan_since)
     for cur_src, fp, fmt in sources:
-        if scan_since is not None:
+        # Only in-window ids count here, and a Claude transcript last written before the
+        # window starts holds none, so it need not be re-read for the self-heal and trend
+        # months. Codex keeps the whole scan reach because `codex_roles` needs old root
+        # rollouts, and single-file databases (Cursor, OpenCode) keep it because their
+        # recent writes can sit in a -wal file while the main file's mtime stays old.
+        reach = since_dt if fmt == "claude" else scan_since
+        if reach is not None:
             try:
-                if datetime.fromtimestamp(os.path.getmtime(fp)).astimezone() < scan_since:
+                if datetime.fromtimestamp(os.path.getmtime(fp)).astimezone() < reach:
                     continue
             except OSError:
                 pass
