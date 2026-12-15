@@ -58,6 +58,21 @@ class PreflightReachTest(unittest.TestCase):
         self.assertEqual(read, [new])
         self.assertEqual(preflight.get("claude"), {"claude-parent"})
 
+    def test_a_non_claude_file_written_before_the_window_is_still_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            db = os.path.join(root, "opencode.db")
+            open(db, "w").close()
+            os.utime(db, (BEFORE_WINDOW, BEFORE_WINDOW))
+            read = []
+
+            def spy(fp, *args, **kwargs):
+                read.append(fp)
+                return iter(())
+
+            with mock.patch.object(local, "iter_events", spy):
+                _source_session_ids([("opencode", db, "opencode-sqlite")], SINCE, UNTIL, {})
+        self.assertEqual(read, [db])
+
 
 if __name__ == "__main__":
     unittest.main()
