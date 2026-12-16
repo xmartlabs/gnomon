@@ -31,7 +31,7 @@ jobs:
     steps:
       # Pinned to an exact tag with an immutable release: this action receives the Claude token.
       # Dependabot proposes updates; check them as CONTRIBUTING.md says.
-      - uses: xmartlabs/agent-skills/actions/tribunal@tribunal-action-v1.7.0
+      - uses: xmartlabs/agent-skills/actions/tribunal@tribunal-action-v1.6.1
         with:
           claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           label: review:tribunal
