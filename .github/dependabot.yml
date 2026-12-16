@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Only the actions from xmartlabs/agent-skills (the tribunal review). The
+  # update still needs the checks in CONTRIBUTING.md before it is merged.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "xmartlabs/agent-skills*"
