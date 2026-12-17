@@ -72,7 +72,7 @@ In Railway, open **Templates → New Template** and add one service:
 
 Then **Create** the template. Its **Share** link, or the address of its
 "Deploy Gnomon" page, is what the buttons in `README.md` and
-`docs/teams/dashboard.md` point at: `https://railway.com/deploy/WjICSD`.
+`docs/teams/dashboard.md` point at: `https://railway.com/deploy/gnomon`.
 Publishing to the Railway marketplace is optional; an unpublished template
 deploys from its link.
 

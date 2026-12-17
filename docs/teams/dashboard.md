@@ -6,7 +6,7 @@
 
 ## Deploy on Railway
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/WjICSD?utm_medium=integration&utm_source=button&utm_campaign=gnomon)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/gnomon?utm_medium=integration&utm_source=button&utm_campaign=gnomon)
 
 1. Click the button, sign in to Railway and press **Deploy**. The template creates the dashboard, a volume for its data, a random `TEAM_TOKEN` and a random `DASHBOARD_KEY`. Fill in `LLM_API_KEY` if you want the AI coach.
 2. When the deploy finishes, open the service's **Settings → Networking** for its public URL, such as `https://gnomon-production.up.railway.app`.

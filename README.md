@@ -69,7 +69,7 @@ The [team dashboard](https://xmartlabs.github.io/gnomon/teams/dashboard/) is one
 container and one volume, and the data stays on your server. Deploy it on
 Railway in one click, or run it with Docker:
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/WjICSD?utm_medium=integration&utm_source=button&utm_campaign=gnomon)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/gnomon?utm_medium=integration&utm_source=button&utm_campaign=gnomon)
 
 Teammates then upload with `uvx gnomon-cli --dashboard-url=URL`. To have them
 sign in with their company account (Google Workspace, Okta, Microsoft Entra or
