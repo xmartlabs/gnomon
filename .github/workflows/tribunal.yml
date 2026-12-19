@@ -30,8 +30,8 @@ jobs:
       pull-requests: write # post the review and the fallback comment, remove the label
     steps:
       # Pinned to an exact tag with an immutable release: this action receives the Claude token.
-      # Dependabot proposes updates; check them as CONTRIBUTING.md says.
-      - uses: xmartlabs/agent-skills/actions/tribunal@tribunal-action-v1.6.1
+      # Dependabot proposes updates weekly; check them as CONTRIBUTING.md says.
+      - uses: xmartlabs/agent-skills/actions/tribunal@tribunal-action-v1.8.0
         with:
           claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           label: review:tribunal
