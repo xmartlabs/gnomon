@@ -6,5 +6,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # No cooldown: Dependabot cannot read the current prefixed tag, so with the default
+    # 3-day cooldown it can skip a fresh release and propose an older one.
+    cooldown:
+      default-days: 0
     allow:
       - dependency-name: "xmartlabs/agent-skills*"

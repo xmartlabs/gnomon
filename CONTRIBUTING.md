@@ -154,7 +154,12 @@ to review the diff and post the result as a comment review from
   moving `tribunal-action-v1`. From v1.7.0 on, each exact tag is published as
   an immutable GitHub Release: the tag cannot be moved or deleted, so the pin
   runs the same commit every time, as a SHA would. Dependabot opens a PR when a newer tag comes out.
-  Before merging one, check that the new tag has a release marked immutable
+  It runs with no cooldown: Dependabot does not read the version out of the
+  prefixed tag it is replacing, so with its default 3-day cooldown it once
+  skipped a fresh release and proposed an older one (#199 moved v1.7.0 back to
+  v1.6.1). Let Dependabot do the bumps instead of editing the pin by hand.
+  Before merging one, check that its title goes to a higher version than the
+  current pin, that the new tag has a release marked immutable
   (`gh api repos/xmartlabs/agent-skills/releases/tags/<tag> --jq .immutable`
   prints `true`) and read its section in the action's
   [release notes](https://github.com/xmartlabs/agent-skills/blob/main/actions/tribunal/RELEASES.md).
