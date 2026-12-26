@@ -77,7 +77,7 @@ export function RevealToken() {
   );
 }
 
-function EyeIcon({ off }: { off?: boolean }) {
+export function EyeIcon({ off }: { off?: boolean }) {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       <path d="M1.75 8s2.25-4.5 6.25-4.5S14.25 8 14.25 8 12 12.5 8 12.5 1.75 8 1.75 8z" strokeLinejoin="round" />

@@ -806,3 +806,194 @@ body {
 .gn-dialog .gn-copy[data-status="copied"] {
   color: var(--positive);
 }
+
+/* ── The demo's /login (DemoSignIn) ────────────────────────────────────────
+   The landing's hero: a dark band with the white sign-in card lifted off it.
+   On phones the card comes right after the intro, before the team preview, so
+   nobody scrolls past a chart to find the button. */
+.gn-demo {
+  min-height: 100vh;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  font: var(--type-body);
+}
+.gn-demo-band {
+  background: var(--surface-band);
+}
+.gn-demo-hero {
+  display: grid;
+  gap: var(--space-10);
+  padding: var(--space-10) 0 var(--space-12);
+}
+.gn-demo-intro {
+  color: var(--text-primary);
+}
+.gn-demo-card {
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-hero);
+  padding: var(--space-10);
+  --accent: var(--pink-600);
+  --focus-ring: var(--pink-600);
+  --text-tertiary: var(--slate-500);
+  --rule-default: var(--slate-400);
+  --surface-inverse: var(--slate-900);
+  --text-inverse: var(--slate-0);
+}
+/* A button whose hint marker sits at its right end. */
+.gn-demo-hinted {
+  position: relative;
+}
+.gn-demo-hinted + .gn-demo-hinted {
+  margin-top: var(--space-5);
+}
+.gn-demo-hinted > a {
+  margin-top: 0;
+}
+.gn-demo-hinted > span {
+  position: absolute !important;
+  top: 50%;
+  right: var(--space-5);
+  margin-top: -12px;
+}
+.gn-demo-team {
+  color: var(--text-primary);
+}
+.gn-demo-team h2 {
+  margin: 0 0 var(--space-6);
+  font: var(--type-title-sm);
+}
+.gn-demo-team ul {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gn-demo-team li {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) 28px 80px;
+  align-items: center;
+  column-gap: var(--space-6);
+}
+.gn-demo-track {
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--chart-track);
+  overflow: hidden;
+}
+.gn-demo-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pink-500);
+}
+.gn-demo-aq {
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.gn-demo-tier {
+  color: var(--text-secondary);
+}
+.gn-demo-team > p {
+  margin: var(--space-6) 0 0;
+  font: var(--type-body-sm);
+  color: var(--text-secondary);
+}
+.gn-demo-body {
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-12) 0 var(--space-14);
+}
+.gn-demo-body h2 {
+  margin: 0;
+  font: var(--type-title-md);
+  letter-spacing: var(--tracking-title);
+  text-wrap: balance;
+}
+.gn-demo-body h3 {
+  margin: 0;
+  font: var(--weight-semibold) var(--size-body-lg) / var(--leading-body) var(--font-ui);
+}
+.gn-demo-body p {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+.gn-demo-body .gn-demo-lead {
+  margin-top: var(--space-4);
+}
+.gn-demo-body .gn-steps {
+  margin-top: var(--space-8);
+}
+.gn-demo-body .gn-steps h3 {
+  align-self: center;
+}
+.gn-demo-access {
+  margin: var(--space-8) 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--rule-width) solid var(--chart-4);
+}
+.gn-demo-access > li {
+  display: grid;
+  gap: var(--space-2) var(--space-8);
+  padding: var(--space-7) 0;
+  border-bottom: var(--rule-width) solid var(--chart-4);
+}
+.gn-demo-credential {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: var(--space-2);
+  --rule-default: var(--text-tertiary);
+}
+.gn-demo-body .gn-demo-ready {
+  margin-bottom: var(--space-4);
+}
+.gn-demo-private {
+  margin-top: var(--space-9);
+  padding: var(--space-7);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+}
+.gn-demo-access strong {
+  font-size: var(--size-body-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--text-accent);
+}
+.gn-demo-link {
+  font-weight: var(--weight-semibold);
+  color: var(--text-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (min-width: 640px) {
+  .gn-demo-access > li {
+    grid-template-columns: 160px minmax(0, 1fr);
+  }
+}
+@media (min-width: 960px) {
+  .gn-demo-hero {
+    grid-template-columns: minmax(0, 1fr) 440px;
+    grid-template-areas: "intro card" "team card";
+    grid-template-rows: auto 1fr;
+    column-gap: var(--space-13);
+    align-items: start;
+  }
+  .gn-demo-intro { grid-area: intro; }
+  .gn-demo-card { grid-area: card; align-self: center; }
+  .gn-demo-team { grid-area: team; }
+  .gn-demo-body {
+    grid-template-columns: minmax(0, 1fr) 440px;
+    column-gap: var(--space-13);
+  }
+}
+@media (max-width: 480px) {
+  .gn-demo-card {
+    padding: var(--space-8);
+  }
+}

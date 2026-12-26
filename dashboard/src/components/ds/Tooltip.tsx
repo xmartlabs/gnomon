@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 
-type Side = "top" | "bottom" | "right";
+type Side = "top" | "top-end" | "bottom" | "right";
 
 const POSITION: Record<Side, React.CSSProperties> = {
   top: { bottom: "100%", left: "50%", transform: "translate(-50%, -6px)" },
+  // Right edges aligned, for a marker near the right side of a card or a phone.
+  "top-end": { bottom: "100%", right: 0, transform: "translateY(-6px)" },
   bottom: { top: "100%", left: "50%", transform: "translate(-50%, 6px)" },
   right: { left: "100%", top: "50%", transform: "translate(6px, -50%)" },
 };

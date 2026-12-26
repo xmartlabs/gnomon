@@ -1,6 +1,7 @@
 import { SignJWT, jwtVerify } from "jose";
 import crypto from "node:crypto";
 import { dashboardKey, signingSecret } from "@/lib/auth";
+import { DEMO_TEAMMATE, demoMode } from "@/lib/demo";
 import { emailDomainAllowed, oidcSettings, type OidcSettings } from "@/lib/oidc-config";
 
 /**
@@ -50,8 +51,13 @@ export async function verifyViewerSession(token: string | undefined): Promise<bo
  */
 export const MEMBER_SESSION_MAX_AGE_S = 7 * 24 * 60 * 60;
 
-/** A manager signed in by email (OIDC_MANAGER_EMAILS) keeps it; the DASHBOARD_KEY session is nobody in particular. */
-export type Session = { kind: "manager"; email?: string } | { kind: "member"; email: string };
+/**
+ * A manager signed in by email (OIDC_MANAGER_EMAILS) keeps it; the DASHBOARD_KEY session is nobody in particular.
+ * `demoTeammate`: the demo's teammate view, the one demo session that does not see the whole team.
+ */
+export type Session =
+  | { kind: "manager"; email?: string }
+  | { kind: "member"; email: string; demoTeammate?: true };
 
 /**
  * Bound to the OIDC issuer and client: pointing the installation at another
@@ -92,6 +98,38 @@ async function verifyMemberSession(token: string): Promise<string | null> {
 }
 
 /**
+ * The demo's teammate view, signed with a key of its own bound to
+ * DEMO_DASHBOARD_KEY. The token names nobody: it always means DEMO_TEAMMATE,
+ * so it cannot be made to read as anyone else, and outside demo mode it is
+ * neither issued nor accepted.
+ */
+function demoTeammateKey(key: string): crypto.KeyObject {
+  const mac = crypto.createHmac("sha256", signingSecret()).update(`demo-teammate:${key}`).digest();
+  return crypto.createSecretKey(mac);
+}
+
+export async function issueDemoTeammateSession(): Promise<string> {
+  const key = dashboardKey();
+  if (!demoMode() || !key) throw new Error("The teammate view exists only in a demo with DEMO_DASHBOARD_KEY set");
+  return new SignJWT({ scope: "demo-teammate" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${SESSION_MAX_AGE_S}s`)
+    .sign(demoTeammateKey(key));
+}
+
+async function verifyDemoTeammateSession(token: string): Promise<boolean> {
+  const key = dashboardKey();
+  if (!demoMode() || !key) return false;
+  try {
+    const { payload } = await jwtVerify(token, demoTeammateKey(key), { algorithms: ["HS256"] });
+    return payload.scope === "demo-teammate";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Who a page session belongs to: the manager, a member, or nobody. A member
  * whose email is in OIDC_MANAGER_EMAILS is a manager, checked here on every
  * request, so removing the email takes the team view away on the next load.
@@ -99,6 +137,7 @@ async function verifyMemberSession(token: string): Promise<string | null> {
 export async function readSession(token: string | undefined): Promise<Session | null> {
   if (!token) return null;
   if (await verifyViewerSession(token)) return { kind: "manager" };
+  if (await verifyDemoTeammateSession(token)) return { kind: "member", email: DEMO_TEAMMATE.email, demoTeammate: true };
   const email = await verifyMemberSession(token);
   if (!email) return null;
   return oidcSettings()?.managerEmails.includes(email) ? { kind: "manager", email } : { kind: "member", email };

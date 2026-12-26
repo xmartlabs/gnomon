@@ -39,7 +39,8 @@ export type OidcState =
   | { mode: "on"; settings: OidcSettings };
 
 export const CALLBACK_PATH = "/api/oidc/callback";
-const DEFAULT_PROVIDER_NAME = "your company account";
+/** Reads as "Sign in with your company account" when OIDC_PROVIDER_NAME is unset. */
+export const DEFAULT_PROVIDER_NAME = "your company account";
 
 let warned = "";
 

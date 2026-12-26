@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { isLoopbackRedirect, teamTokenConfigured, typedSignInBesideProvider } from "@/lib/auth";
-import { demoMode } from "@/lib/demo";
-import { oidcState } from "@/lib/oidc-config";
+import { DEMO_UNUSED_DAYS, demoMode } from "@/lib/demo";
+import { DEFAULT_PROVIDER_NAME, oidcState } from "@/lib/oidc-config";
 import { publicOrigin, uploadCommand } from "@/lib/public-origin";
 import { cliAuthErrorMessage } from "@/lib/session";
 import { Mark } from "@/components/ds/Mark";
@@ -81,7 +81,7 @@ export default async function CliAuthPage({
               <p role="note" className="mb-6 rounded-[12px] border border-accent px-4 py-3.5 text-[13px] text-ink">
                 This is a demo. What you upload here is <strong className="font-semibold">only visible in this
                 browser</strong>, next to the fictional team: other visitors never see it. Clearing your cookies
-                or switching browsers hides it.
+                or switching browsers hides it. It is deleted after {DEMO_UNUSED_DAYS} days without a visit.
               </p>
             )}
 
@@ -110,7 +110,7 @@ export default async function CliAuthPage({
             {oidc.mode === "on" && outsiders && (
               <form method="POST" action="/api/cli-auth" className="mt-8 border-t border-hairline pt-6">
                 <CallbackFields redirectUri={redirect_uri} count={count} />
-                <p className="mb-1 text-sm font-semibold text-ink">No {oidc.settings.providerName} account?</p>
+                <p className="mb-1 text-sm font-semibold text-ink">No {oidc.settings.providerName === DEFAULT_PROVIDER_NAME ? "company" : oidc.settings.providerName} account?</p>
                 <p className="mb-5 max-w-[38ch] text-[13px] text-ink-60">
                   {demo
                     ? "Sign in with your name, any email and the team token instead."
