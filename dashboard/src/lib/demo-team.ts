@@ -1,6 +1,7 @@
 // Deterministic fake team — no randomness, so runs are reproducible and the
 // Playwright gate can assert exact numbers. `pnpm seed` writes it ending at
 // 2026-06; demo mode writes it ending at the current month.
+import { DEMO_TEAMMATE } from "./demo";
 import { makeSummary } from "./sample-summary";
 
 // `top` is the pillar this person leads on, so the table's Top pillar column
@@ -8,7 +9,7 @@ import { makeSummary } from "./sample-summary";
 // first for everyone. `aq` maps months back from the latest one (0 is the
 // latest, -1 the month before) to that month's AQ.
 const PEOPLE = [
-  { email: "ada@example.com", name: "Ada Lovelace", scale: 1.0, top: "Craft", aq: { [-1]: 79, 0: 93 } },
+  { ...DEMO_TEAMMATE, scale: 1.0, top: "Craft", aq: { [-1]: 79, 0: 93 } },
   { email: "alan@example.com", name: "Alan Turing", scale: 0.86, top: "Efficiency", aq: { [-1]: 88, 0: 85 } },
   { email: "grace@example.com", name: "Grace Hopper", scale: 0.8, top: "Breadth", aq: { [-2]: 70, [-1]: 74, 0: 81 } },
   { email: "kat@example.com", name: "Katherine J.", scale: 0.65, top: "Savvy", aq: { 0: 66 } },
@@ -195,4 +196,9 @@ export function demoUploads(latestMonth: string): DemoUpload[] {
         summaryJson: JSON.stringify(summaryFor(monthKey, aq, p.scale, p.top)),
       }))
   );
+}
+
+/** The team as the demo's sign-in page previews it: each person's latest AQ, best first, as the board sorts them. */
+export function demoRoster(): { name: string; aq: number; tier: string }[] {
+  return PEOPLE.map((p) => ({ name: p.name, aq: p.aq[0], tier: tierFor(p.aq[0]) })).sort((a, b) => b.aq - a.aq);
 }

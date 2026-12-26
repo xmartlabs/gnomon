@@ -389,6 +389,21 @@ describe("/cli-auth page", () => {
     expect(html).toContain("Sign in with Google");
   });
 
+  it("asks for a company account, not \"your company account account\", when the provider has no name set", async () => {
+    oidcOn();
+    process.env.OIDC_ALLOW_TEAM_TOKEN = "1";
+    const name = process.env.OIDC_PROVIDER_NAME;
+    delete process.env.OIDC_PROVIDER_NAME;
+    try {
+      const html = await render();
+      expect(html).toContain("Sign in with your company account");
+      expect(html).toContain("No company account?");
+    } finally {
+      delete process.env.OIDC_ALLOW_TEAM_TOKEN;
+      if (name !== undefined) process.env.OIDC_PROVIDER_NAME = name;
+    }
+  });
+
   it("offers the provider and, for people without an account, the team token form with OIDC_ALLOW_TEAM_TOKEN=1", async () => {
     oidcOn();
     process.env.OIDC_ALLOW_TEAM_TOKEN = "1";

@@ -17,9 +17,16 @@ type Person = { id: number; email: string; name: string };
  */
 export type Viewer = { kind: "manager" } | { kind: "member"; email: string; person: Person | null };
 
+/**
+ * Demo mode: whoever signed in, with the key or the provider, sees the team,
+ * except in the teammate view, which is a member's like any other.
+ */
+function seesTeam(session: Session): boolean {
+  return session.kind === "manager" || (demoMode() && !session.demoTeammate);
+}
+
 export function resolveViewer(db: Db, session: Session): Viewer {
-  // Demo mode: whoever signed in, with the key or the provider, sees the team.
-  if (demoMode() || session.kind === "manager") return { kind: "manager" };
+  if (session.kind === "manager" || seesTeam(session)) return { kind: "manager" };
   return { kind: "member", email: session.email, person: getPersonByEmail(db, session.email) ?? null };
 }
 
@@ -35,13 +42,9 @@ export function resolveViewer(db: Db, session: Session): Viewer {
 export async function requireViewer(opts: { members?: boolean } = {}): Promise<Viewer> {
   const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) redirect("/login");
-  // Demo mode: any session sees the fictional team plus the visitor's own
-  // uploads (requestDb picks the visitor's database). resolveViewer says the
-  // same; returning here also skips the members-only 404 below.
-  if (demoMode()) return { kind: "manager" };
   // 404, not 403: a member cannot tell a manager-only page from a missing one.
-  if (session.kind === "member" && !opts.members) notFound();
-  return resolveViewer(getDb(), session);
+  if (!seesTeam(session) && !opts.members) notFound();
+  return resolveViewer(await requestDb(), session);
 }
 
 /**
@@ -76,14 +79,22 @@ export function canSeeProfile(viewer: Viewer, personId: number): boolean {
  * who copies the bare command and reveals the token apart. `ask-manager`: a
  * member needs it but never sees it here; it exists to limit uploads to people
  * the manager gave it to. `none`: no token to mention.
+ *
+ * `demo`, set only in demo mode: the token is public, /cli-auth fills it in
+ * itself, and it takes a typed name and email beside any provider.
  */
-export type UploadSignIn = { provider: string | null; token: "in-command" | "reveal" | "ask-manager" | "none" };
+export type UploadSignIn = {
+  provider: string | null;
+  token: "in-command" | "reveal" | "ask-manager" | "none";
+  demo?: true;
+};
 
 export function uploadSignIn(viewer: Viewer): UploadSignIn {
   const provider = oidcSettings()?.providerName ?? null;
   if (!teamTokenConfigured()) return { provider, token: "none" };
   if (viewer.kind !== "manager") return { provider, token: "ask-manager" };
-  return { provider, token: copyCommandWithToken() ? "in-command" : "reveal" };
+  const token = copyCommandWithToken() ? "in-command" : "reveal";
+  return demoMode() ? { provider, token, demo: true } : { provider, token };
 }
 
 /** COPY_COMMAND_WITH_TOKEN=0 keeps the team token out of the copied upload command. */
@@ -95,7 +106,9 @@ export function copyCommandWithToken(): boolean {
  * The header's shortcuts. `myMetrics`: the signed-in person's own latest
  * month, for anyone signed in with the provider who has uploaded, a manager by
  * email included; the DASHBOARD_KEY session is nobody in particular. `upload`:
- * the command and its sign-in step, for anyone signed in.
+ * the command and its sign-in step, for anyone signed in. The demo's teammate
+ * view leaves it out: the visitor uploads as themselves, and that view shows
+ * only the teammate, so they would never find what they uploaded.
  */
 export function headerLinks(
   db: Db,
@@ -106,6 +119,9 @@ export function headerLinks(
   const person = session.email ? getPersonByEmail(db, session.email) : undefined;
   return {
     myMetrics: person ? memberHome(db, person.id) : null,
-    upload: { command: uploadCommand(origin), signIn: uploadSignIn(resolveViewer(db, session)) },
+    upload:
+      session.kind === "member" && session.demoTeammate
+        ? null
+        : { command: uploadCommand(origin), signIn: uploadSignIn(resolveViewer(db, session)) },
   };
 }

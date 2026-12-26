@@ -67,6 +67,86 @@ describe("DEMO_MODE=1: sign in with the dashboard key filled in, then the team v
     expect(html).not.toContain("Upload your metrics");
   });
 
+  it("shows on /login what is behind the sign-in: the fictional team, best AQ first", async () => {
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    const { demoRoster } = await import("@/lib/demo-team");
+    const at = demoRoster().map((p) => html.indexOf(p.name));
+    expect(at).toHaveLength(5);
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("explains on /login what each way in opens on a real dashboard, and what to do once inside", async () => {
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    const text = html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+    // The "i" is the hint marker beside each name.
+    expect(text).toMatch(/Dashboard key i Everyone's metrics/);
+    expect(text).toMatch(/Company account i Your own metrics/);
+    expect(text).toMatch(/Team token i No pages, only uploads/);
+    expect(text).toContain("This demo lets you try the first two");
+    expect(text).toContain("Upload metrics");
+    expect(html).toContain('href="https://xmartlabs.github.io/gnomon/teams/dashboard/"');
+  });
+
+  it("says on /login that the demo works, that uploads are private, and when they are deleted", async () => {
+    const { DEMO_UNUSED_DAYS } = await import("@/lib/demo");
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("ready to use");
+    expect(html).toContain("Other visitors never see it");
+    expect(html).toContain(`deleted after ${DEMO_UNUSED_DAYS} days without a visit`);
+    const banner = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+    expect(banner).toContain(`deleted after ${DEMO_UNUSED_DAYS} days without a visit`);
+  });
+
+  it("hides the filled-in key like a password, with a button to show it", async () => {
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    const input = html.match(/<input[^>]*name="dashboard_key"[^>]*>/)![0];
+    expect(input).toContain('type="password"');
+    expect(input).toContain('value="sekret-demo"');
+    expect(html).toMatch(/<button type="button"[^>]*aria-label="Show key"/);
+  });
+
+  it("says the key can be turned off in favour of manager accounts", async () => {
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("you can turn this key off and choose manager accounts by email instead");
+  });
+
+  it("explains in tooltips where the key comes from and that any company provider works", async () => {
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    const hints = [...html.matchAll(/role="button" aria-label="([^"]*)"/g)].map((m) => m[1]).join("\n");
+    expect(hints).toMatch(/Railway creates a random one/);
+    expect(hints).toMatch(/any OpenID Connect provider/);
+    expect(hints).toMatch(/random token/);
+    // A hint inside the label would become part of the field's name.
+    expect(html).toMatch(/<label for="dashboard_key"[^>]*>Dashboard key<\/label>/);
+  });
+
+  it("keeps the error and the page to return to on the demo's form", async () => {
+    const html = renderToStaticMarkup(
+      await LoginPage({ searchParams: Promise.resolve({ error: "invalid", next: "/p/1/2026-12" }) })
+    );
+    expect(html).toContain("Invalid dashboard key");
+    expect(html).toContain('name="next" value="/p/1/2026-12"');
+  });
+
+  it("offers the filled-in key before the provider, so nobody thinks the demo needs their account", async () => {
+    const oidc = {
+      OIDC_ISSUER: "https://idp.example.com",
+      OIDC_CLIENT_ID: "client",
+      OIDC_CLIENT_SECRET: "secret",
+      OIDC_ALLOWED_DOMAINS: "*",
+      PUBLIC_URL: "https://demo.example.com",
+    };
+    Object.assign(process.env, oidc);
+    try {
+      const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+      expect(html).toContain("/api/oidc/login?");
+      expect(html.indexOf('name="dashboard_key"')).toBeLessThan(html.indexOf("/api/oidc/login?"));
+    } finally {
+      for (const name of Object.keys(oidc)) delete process.env[name];
+    }
+  });
+
   it("signs in with the key it shows, not DASHBOARD_KEY, and never throttles wrong ones", async () => {
     const { _resetRateLimitForTests } = await import("@/lib/rate-limit");
     _resetRateLimitForTests();
@@ -116,6 +196,167 @@ describe("DEMO_MODE=1: sign in with the dashboard key filled in, then the team v
   });
 });
 
+describe("DEMO_MODE=1: the teammate view, what a company account opens on a real dashboard", () => {
+  const OIDC = {
+    OIDC_ISSUER: "https://idp.example.com",
+    OIDC_CLIENT_ID: "client",
+    OIDC_CLIENT_SECRET: "secret",
+    OIDC_ALLOWED_DOMAINS: "*",
+    PUBLIC_URL: "https://demo.example.com",
+  };
+  beforeEach(() => {
+    useTempDbEnv();
+    process.env.DEMO_MODE = "1";
+    for (const k of Object.keys(cookieJar)) delete cookieJar[k];
+  });
+  afterEach(() => {
+    delete process.env.DEMO_MODE;
+    for (const name of Object.keys(OIDC)) delete process.env[name];
+  });
+
+  const enter = async (site = "same-origin") => {
+    const { POST } = await import("@/app/api/login/demo/route");
+    return POST(new Request("http://demo.example.com/api/login/demo", { method: "POST", headers: { "sec-fetch-site": site } }));
+  };
+  const sessionFrom = (res: Response) =>
+    res.headers.getSetCookie().find((c) => c.startsWith("gnomon_session="))?.split(";")[0].slice("gnomon_session=".length);
+  const enterAsTeammate = async () => (cookieJar.gnomon_session = sessionFrom(await enter())!);
+  const person = async (email: string) => {
+    const { getPersonByEmail } = await import("@/lib/db");
+    const { requestDb } = await import("@/lib/viewer");
+    return getPersonByEmail(await requestDb(), email)!;
+  };
+  const profile = async (id: number) => {
+    const { default: Page } = await import("@/app/(dashboard)/p/[personId]/[monthKey]/page");
+    const { currentMonthKey } = await import("@/lib/demo");
+    return renderToStaticMarkup(await Page({ params: Promise.resolve({ personId: String(id), monthKey: currentMonthKey() }) }));
+  };
+
+  it("signs in as one fictional teammate, who is on the team", async () => {
+    const res = await enter();
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/");
+    expect(res.headers.getSetCookie()[0]).toMatch(/HttpOnly/i);
+    cookieJar.gnomon_session = sessionFrom(res)!;
+    const viewer = await requireViewer({ members: true });
+    expect(viewer).toMatchObject({ kind: "member", email: "ada@example.com", person: { name: "Ada Lovelace" } });
+    const ok = await proxy(new NextRequest("http://demo.example.com/", { headers: { cookie: `gnomon_session=${cookieJar.gnomon_session}` } }));
+    expect(ok.headers.get("location")).toBeNull();
+  });
+
+  it("opens their own latest month, and nobody else's profile nor the team board", async () => {
+    await enterAsTeammate();
+    const ada = await person("ada@example.com");
+    const { default: Home } = await import("@/app/(dashboard)/page");
+    await expect(Home({ searchParams: Promise.resolve({}) })).rejects.toThrow(`redirect:/p/${ada.id}/`);
+    const html = await profile(ada.id);
+    expect(html).toContain("Ada Lovelace");
+    expect(html).not.toContain("← Team");
+    await expect(profile((await person("alan@example.com")).id)).rejects.toThrow("notFound");
+    await expect(requireViewer()).rejects.toThrow("notFound");
+  });
+
+  it("says whose view it is, offers the way back to the whole team, and hides the upload they could not see", async () => {
+    await enterAsTeammate();
+    const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+    expect(html).toContain("what Ada Lovelace, a teammate, sees");
+    expect(html).toContain("See the whole team");
+    expect(html).toContain('action="/api/login"');
+    expect(html).toContain('name="dashboard_key" value="sekret-demo"');
+    expect(html).not.toContain("sekret-dashboard");
+    expect(html).not.toContain("Upload metrics");
+    expect(html).toContain("My metrics");
+  });
+
+  it("offers the teammate view from the team's banner and from /login", async () => {
+    const { issueViewerSession } = await import("@/lib/session");
+    cookieJar.gnomon_session = await issueViewerSession();
+    for (const html of [
+      renderToStaticMarkup(await DashboardLayout({ children: "page" })),
+      renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) })),
+    ]) {
+      expect(html).toContain('action="/api/login/demo"');
+    }
+  });
+
+  it("still shows the whole team to someone who signs in to the demo with the provider", async () => {
+    Object.assign(process.env, OIDC);
+    const { issueMemberSession } = await import("@/lib/session");
+    cookieJar.gnomon_session = await issueMemberSession("visitor@gmail.com");
+    expect(await requireViewer()).toEqual({ kind: "manager" });
+    // Even under the teammate's own address: only the demo's button opens that view.
+    cookieJar.gnomon_session = await issueMemberSession("ada@example.com");
+    expect(await requireViewer()).toEqual({ kind: "manager" });
+  });
+
+  it("is refused from another site, and while the demo has no key", async () => {
+    const cross = await enter("cross-site");
+    expect(cross.status).toBe(403);
+    expect(cross.headers.getSetCookie()).toEqual([]);
+    delete process.env.DEMO_DASHBOARD_KEY;
+    const closed = await enter();
+    expect(closed.headers.get("location")).toBe("/login");
+    expect(closed.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("never opens a real dashboard: no route, and the demo's cookie stops verifying", async () => {
+    const token = await enterAsTeammate();
+    // The worst case: the same secrets, the same key and a person with that address.
+    process.env.DASHBOARD_KEY = process.env.DEMO_DASHBOARD_KEY;
+    Object.assign(process.env, OIDC);
+    delete process.env.DEMO_MODE;
+    const { readSession } = await import("@/lib/session");
+    expect(await readSession(token)).toBeNull();
+    await expect(requireViewer({ members: true })).rejects.toThrow("redirect:/login");
+    const res = await enter();
+    expect(res.status).toBe(404);
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("takes no other kind of token for its session, nor its session for another kind", async () => {
+    Object.assign(process.env, OIDC);
+    const { readSession, issueViewerSession, issueMemberSession, verifyViewerSession } = await import("@/lib/session");
+    const { issueTokens, verifyToken } = await import("@/lib/auth");
+    const teammate = await enterAsTeammate();
+    const manager = await issueViewerSession();
+    const member = await issueMemberSession("ada@example.com");
+    const [upload] = await issueTokens({ id: 1, email: "ada@example.com", name: "Ada Lovelace" }, 1);
+
+    expect(await readSession(teammate)).toEqual({ kind: "member", email: "ada@example.com", demoTeammate: true });
+    expect(await readSession(manager)).toEqual({ kind: "manager" });
+    expect(await readSession(member)).toEqual({ kind: "member", email: "ada@example.com" });
+    expect(await readSession(upload)).toBeNull();
+    expect(await verifyViewerSession(teammate)).toBe(false);
+    expect(await verifyToken(teammate)).toBeNull();
+
+    // Claims rewritten under a signature made for others: every mix is refused.
+    const tokens = [teammate, manager, member, upload].map((t) => t.split("."));
+    for (const [header, , signature] of tokens) {
+      for (const [, claims, own] of tokens) {
+        if (own === signature) continue;
+        expect(await readSession(`${header}.${claims}.${signature}`)).toBeNull();
+      }
+    }
+  });
+
+  it("promises no teammate view when the demo has only the provider to sign in with", async () => {
+    Object.assign(process.env, OIDC, { OIDC_ALLOWED_DOMAINS: "example.com" });
+    delete process.env.DEMO_DASHBOARD_KEY;
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("/api/oidc/login?");
+    expect(html).not.toContain("/api/login/demo");
+    expect(html).not.toMatch(/key is filled in|\bany account|lets you try the first two/);
+    expect(html).toContain("signing in shows you the whole team");
+  });
+
+  it("ends when the demo's key changes", async () => {
+    const token = await enterAsTeammate();
+    process.env.DEMO_DASHBOARD_KEY = "another-demo-key";
+    const { readSession } = await import("@/lib/session");
+    expect(await readSession(token)).toBeNull();
+  });
+});
+
 describe("DEMO_MODE unset: pages stay closed", () => {
   beforeEach(() => {
     useTempDbEnv();
@@ -149,9 +390,16 @@ describe("DEMO_MODE unset: pages stay closed", () => {
     await expect(requireViewer()).rejects.toThrow("redirect:/login");
   });
 
+  it("keeps the demo's explanation and its team off a real /login", async () => {
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain('name="dashboard_key"');
+    expect(html).not.toMatch(/this is a demo|login\/demo|fictional|Ada Lovelace|Company account/);
+  });
+
   it("shows no demo banner", async () => {
     const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
     expect(html).not.toContain("fictional team");
+    expect(html).not.toContain("/api/login/demo");
   });
 
   it("offers no upload button without a session", async () => {
@@ -538,6 +786,63 @@ describe("DEMO_MODE=1: a working dashboard, each visitor's uploads private to th
   it("says in the banner that uploads stay in the visitor's browser", async () => {
     const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
     expect(html).toContain("only visible to you, in this browser");
+  });
+
+  describe("the upload dialog", () => {
+    const OIDC = {
+      OIDC_ISSUER: "https://idp.example.com",
+      OIDC_CLIENT_ID: "client",
+      OIDC_CLIENT_SECRET: "secret",
+      OIDC_ALLOWED_DOMAINS: "*",
+      OIDC_PROVIDER_NAME: "Okta",
+      PUBLIC_URL: "https://demo.example.com",
+    };
+    afterEach(() => {
+      for (const name of [...Object.keys(OIDC), "COPY_COMMAND_WITH_TOKEN"]) delete process.env[name];
+    });
+    const dialog = async () => {
+      const { issueViewerSession } = await import("@/lib/session");
+      cookieJar.gnomon_session = await issueViewerSession();
+      const html = renderToStaticMarkup(await DashboardLayout({ children: "page" }));
+      return html.slice(html.indexOf("<dialog"), html.indexOf("</dialog>"));
+    };
+
+    it("offers both ways to sign in that the browser tab has, and says the provider is a setting", async () => {
+      Object.assign(process.env, OIDC);
+      const html = await dialog();
+      expect(html).toContain("Sign in with Okta, or type a name and any email.");
+      expect(html).toContain("On your own dashboard you choose the sign-in");
+      expect(html).toContain("your company&#x27;s provider");
+    });
+
+    it("names no provider when the demo has none", async () => {
+      const html = await dialog();
+      expect(html).toContain("Enter your name and email");
+      expect(html).toContain("your company&#x27;s provider");
+      expect(html).not.toContain("Google");
+      expect(html).not.toContain("you choose the sign-in");
+    });
+
+    it("asks nobody to share a token that is public, and says it is private on a real dashboard", async () => {
+      const html = await dialog();
+      expect(html).not.toContain("share it with your team");
+      expect(html).toContain("This demo&#x27;s team token is public");
+      expect(html).toContain("On a real dashboard, share the token only with your team.");
+    });
+
+    it("ends with where the upload shows up, and who sees it", async () => {
+      const html = await dialog();
+      expect(html).toContain("Refresh this page");
+      expect(html).toContain("in the browser where you signed in");
+    });
+
+    it("says the token is filled in even when the command leaves it out, as /cli-auth fills it in", async () => {
+      process.env.COPY_COMMAND_WITH_TOKEN = "0";
+      const html = await dialog();
+      expect(html).toContain("with the team token filled in");
+      expect(html).not.toContain("the command already includes it");
+      expect(html).not.toContain("Reveal");
+    });
   });
 
   it("sends the uploader on to their profile, with no key to ask for", async () => {

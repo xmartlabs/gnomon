@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { getDb, initSchema, upsertPerson, upsertUpload, dbDir, type Db } from "@/lib/db";
-import { currentMonthKey, demoMode, visitorId } from "@/lib/demo";
+import { DEMO_UNUSED_DAYS, currentMonthKey, demoMode, visitorId } from "@/lib/demo";
 import { demoUploads } from "@/lib/demo-team";
 
 // Demo mode's databases: demo.db with the fictional team, plus one copy per
@@ -82,7 +82,7 @@ export function visitorsFull(): boolean {
 /** A visitor's database file, or the journal SQLite keeps beside it. */
 const VISITOR_FILE = /^([0-9a-f-]{36})\.db(?:-wal|-shm|-journal)?$/;
 /** A visitor's database nobody opened for this long is deleted at the next measurement. */
-const UNUSED_FOR_MS = 30 * 24 * 60 * 60 * 1000;
+const UNUSED_FOR_MS = DEMO_UNUSED_DAYS * 24 * 60 * 60 * 1000;
 /** How often a database in use has its modification time moved, as its last use. */
 const TOUCH_EVERY_MS = 24 * 60 * 60 * 1000;
 /** When each open visitor database last had its modification time moved. */
@@ -126,7 +126,7 @@ function visitorBytes(now: number): number {
     if (now - files.lastUsed > UNUSED_FOR_MS && !isOpen(id)) {
       try {
         for (const name of files.names) fs.rmSync(path.join(visitorDir(), name), { force: true });
-        console.info(`[demo] deleted a visitor database unused for ${UNUSED_FOR_MS / 86_400_000} days`);
+        console.info(`[demo] deleted a visitor database unused for ${DEMO_UNUSED_DAYS} days`);
         continue;
       } catch (err) {
         console.warn(`[demo] could not delete an unused visitor database: ${(err as Error).message}`);

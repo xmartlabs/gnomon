@@ -14,6 +14,15 @@ export function currentMonthKey(now: Date = new Date()): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/**
+ * The fictional teammate whose own view a demo visitor can open, to see what a
+ * company account shows on a real dashboard. One of demo-team.ts's people.
+ */
+export const DEMO_TEAMMATE = { email: "ada@example.com", name: "Ada Lovelace" };
+
+/** A visitor's uploads are deleted once nobody opened them for this long; the pages say so. */
+export const DEMO_UNUSED_DAYS = 30;
+
 /** The browser cookie that names a demo visitor's own database. */
 export const DEMO_VISITOR_COOKIE = "gnomon_demo_visitor";
 

@@ -74,7 +74,7 @@ export function UploadMetricsDialog({ command, signIn }: { command: string; sign
             </span>
             <span className="gn-dialog-step-title">{runStepTitle(signIn)}</span>
             <div className="gn-dialog-step-body">
-              <RunCommand command={command} withToken={signIn.token === "in-command"} />
+              <RunCommand command={command} withToken={signIn.token === "in-command"} demo={signIn.demo} />
             </div>
           </li>
           <li>
@@ -86,6 +86,17 @@ export function UploadMetricsDialog({ command, signIn }: { command: string; sign
               <SignInStep signIn={signIn} />
             </div>
           </li>
+          {signIn.demo && (
+            <li>
+              <span className="gn-step-n" aria-hidden="true">
+                3
+              </span>
+              <span className="gn-dialog-step-title">Refresh this page</span>
+              <div className="gn-dialog-step-body">
+                You appear on the board with the fictional team. Only you see it, in the browser where you signed in.
+              </div>
+            </li>
+          )}
         </ol>
       </div>
     </dialog>

@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import { dashboardKey } from "@/lib/auth";
 import { distinctMonthKeys } from "@/lib/db";
 import { demoMode } from "@/lib/demo";
 import { publicOrigin } from "@/lib/public-origin";
@@ -23,7 +24,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       className="gn-app"
       style={{ background: "var(--surface-page)", color: "var(--text-primary)", minHeight: "100vh", display: "flex", flexDirection: "column" }}
     >
-      {demoMode() && <DemoBanner />}
+      {demoMode() && <DemoBanner teammate={session?.kind === "member" && session.demoTeammate === true} demoKey={dashboardKey()} />}
       <AppHeader months={months} myMetrics={links.myMetrics} upload={links.upload} signedIn={session !== null} />
       <main className="gn-main">{children}</main>
       <AppFooter />
