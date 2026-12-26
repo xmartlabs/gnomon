@@ -19,9 +19,36 @@ const display = localFont({
   display: "swap",
 });
 
+// Link previews need absolute URLs for the image. PUBLIC_URL is the address
+// people open the dashboard on, so it is the right base; without it Next falls
+// back to its default base.
+function publicOrigin(): URL | undefined {
+  const raw = process.env.PUBLIC_URL?.trim();
+  if (!raw) return undefined;
+  try {
+    return new URL(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+const description = "Self-hosted team dashboard for gnomon build profiles";
+
 export const metadata: Metadata = {
+  metadataBase: publicOrigin(),
   title: "Gnomon",
-  description: "Self-hosted team dashboard for gnomon build profiles",
+  description,
+  openGraph: {
+    title: "Gnomon",
+    description,
+    siteName: "Gnomon",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Gnomon",
+    description,
+  },
 };
 
 // Applies the saved theme before paint so there is no light-to-dark flash on
