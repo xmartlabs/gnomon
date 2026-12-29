@@ -6,6 +6,12 @@ not volume. Every signal is a rate over the smallest pool of sessions where the 
 show; a signal with no such session is not applicable and renormalized out, never scored 0.
 All blocks weigh the same; tiers reuse the AQ floors.
 
+MVP (heuristics v2): only ACTIVE_SIGNALS are scored. They measure how the designer works with
+the AI (product context and the user given to it, and asking it for a review), not the classic
+design process, and they do not depend on a specific tool. The other signals are still computed
+into `signals`, so the Design team can switch them on again one at a time. Skills, MCPs,
+subagents, autonomy and error recovery come from the developer AQ (aq.py) and are not repeated here.
+
 Only Claude Code transcripts are read (designers use Claude Code, often inside Claude
 Desktop). Prompt text and file contents are inspected locally; the summary block carries
 numbers only.
@@ -19,7 +25,7 @@ from datetime import datetime, timezone
 
 from gnomon.scoring.aq import TIER_FLOORS
 
-HEURISTICS_VERSION = "1"
+HEURISTICS_VERSION = "2"
 MIN_TOOL_CALLS = 10          # a session needs this many tool calls to count
 MIN_ELIGIBLE_SESSIONS = 5    # below this a month has no Design AQ, as with the AQ
 MIN_SIGNAL_DENOMINATOR = 3   # a signal judged on fewer sessions is too noisy to score
@@ -27,16 +33,17 @@ MIN_SIGNAL_DENOMINATOR = 3   # a signal judged on fewer sessions is too noisy to
 # (block id, block name, [(signal key, label, what it proves, target, design_space)])
 DESIGN_BLOCKS = (
     ("1", "Product framework", (
-        ("1.context_before_ui", "Context loaded before prototyping",
-         "A brief, goals or project context was read or stated before the first UI file.", 0.6, False),
+        ("1.context_before_ui", "Product context given first",
+         "Before the first UI, the AI read or was told the brief, goals or product docs, "
+         "or a product skill or a docs MCP was used.", 0.6, False),
         ("1.problem_framing", "Problem framed first",
          "The problem was framed as a hypothesis or current-state analysis before the UI.", 0.4, False),
         ("1.reusable_context", "Context not re-pasted",
          "Sessions start without re-pasting long context another session already had.", 0.9, False),
     )),
     ("2", "User understanding", (
-        ("2.user_context", "User in the brief",
-         "Target users, personas, pain points or research were part of the context.", 0.5, False),
+        ("2.user_context", "Target user given",
+         "The AI was told who the users are: personas, pain points or research.", 0.5, False),
         ("2.benchmark", "Benchmark used",
          "References were looked up (Mobbin, web search) or a benchmark was requested.", 0.3, False),
     )),
@@ -74,9 +81,10 @@ DESIGN_BLOCKS = (
         ("9.shared", "Shared for validation",
          "The prototype was shared, deployed or sent for feedback.", 0.3, True),
     )),
-    ("10", "UX & UI best practices", (
-        ("10.review", "Reviewed against practices",
-         "Review skills or subagents ran, or heuristics/WCAG were checked.", 0.5, False),
+    ("10", "Review with AI", (
+        ("10.review", "Asked the AI for a review",
+         "The AI reviewed the work against good practices or accessibility (WCAG), "
+         "or a review or audit skill or subagent ran.", 0.5, False),
         ("10.states", "Edge states covered",
          "Loading, empty or error states were designed or requested.", 0.6, False),
     )),
@@ -101,6 +109,10 @@ DESIGN_BLOCKS = (
 )
 
 SIGNAL_KEYS = tuple(s[0] for _, _, signals in DESIGN_BLOCKS for s in signals)
+
+# The MVP: the only signals that reach the profile and the score.
+ACTIVE_SIGNALS = frozenset({"1.context_before_ui", "1.reusable_context", "2.user_context",
+                            "10.review"})
 
 # ---- transcripts -------------------------------------------------------------------------
 
@@ -232,6 +244,10 @@ _RX = {k: re.compile(v) for k, v in {
     "handoff_prompt": r"\b(comparti(r|lo)|share|link|preview|deploy(ar)?|publica(r|lo)|handoff|entrega(r)?)\b",
 }.items()}
 
+_PRODUCT_SKILL = re.compile(r"(product|prd|brief|discovery|requirement)", re.I)
+_DOCS_MCP = re.compile(
+    r"^mcp__.*(notion|confluence|atlassian|jira|linear|drive|gdocs|google_docs|coda|clickup|asana)",
+    re.I)
 _CONTEXT_FILE = re.compile(r"(brief|prd|goals?|objetivos?|requirements?|requisitos|context|contexto|claude\.md|agents\.md|readme)", re.I)
 _RESEARCH_FILE = re.compile(r"(\.(csv|xlsx|tsv)$)|(interview|entrevista|survey|encuesta|research|investigacion|insights?)", re.I)
 _DATA_FILE = re.compile(r"(\.(csv|xlsx|tsv)$)|(data|analytics|metrics|metricas|kpi)", re.I)
@@ -377,6 +393,13 @@ def _documented(f):
     return False
 
 
+def _product_context_first(f):
+    before = f["before"]
+    return (_reads(before, _CONTEXT_FILE) or bool(_RX["goals"].search(f["prompts_before"]))
+            or any(e[0] == "skill" and _PRODUCT_SKILL.search(e[1]) for e in before)
+            or _any_tool(before, _DOCS_MCP))
+
+
 def _rate(pool, test):
     if not pool:
         return None
@@ -408,8 +431,7 @@ def compute_signals(sessions):
     refs = tokens + sum(f["raw"] for f in eligible)
 
     signals = {
-        "1.context_before_ui": _rate(proto, lambda f: _reads(f["before"], _CONTEXT_FILE)
-                                     or bool(_RX["goals"].search(f["prompts_before"]))),
+        "1.context_before_ui": _rate(proto, _product_context_first),
         "1.problem_framing": _rate(proto, lambda f: bool(_RX["framing"].search(f["prompts_before"]))),
         "1.reusable_context": ({"value": sum(reused) / len(reused), "denominator": len(reused)}
                                if reused else None),
@@ -461,12 +483,16 @@ def _r1(x):
 
 
 def score_design(signals, eligible_sessions):
-    """Each signal scores min(value / target, 1); a block is the mean of its scored signals;
+    """Only ACTIVE_SIGNALS are scored; a block with none of them is left out. Each signal
+    scores min(value / target, 1); a block is the mean of its scored signals;
     the Design AQ is the mean of the scored blocks x 100. Not-applicable signals (None, or
     judged on fewer than MIN_SIGNAL_DENOMINATOR sessions) are left out, never scored 0."""
     enough = eligible_sessions >= MIN_ELIGIBLE_SESSIONS
     blocks = []
-    for block_id, name, defs in DESIGN_BLOCKS:
+    for block_id, name, all_defs in DESIGN_BLOCKS:
+        defs = [d for d in all_defs if d[0] in ACTIVE_SIGNALS]
+        if not defs:
+            continue
         subs, not_applicable = [], []
         for key, label, proves, target, design_space in defs:
             s = signals.get(key)

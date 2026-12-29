@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from gnomon.scoring import design
 from gnomon.scoring.design import (
-    DESIGN_BLOCKS, SIGNAL_KEYS, build_design_block, compute_signals, parse_transcript,
+    ACTIVE_SIGNALS, DESIGN_BLOCKS, SIGNAL_KEYS, build_design_block, compute_signals, parse_transcript,
     score_design, tier_for,
 )
 
@@ -96,7 +96,7 @@ class ComputeSignalsTest(unittest.TestCase):
                                            _rushed_prototype("c"), _rushed_prototype("d")])
         self.assertEqual(counts, {"total": 4, "eligible": 4, "prototype": 4, "design_space": 2})
         half = {"value": 0.5, "denominator": 4}
-        for key in ("1.context_before_ui", "1.problem_framing", "6.craft_first",
+        for key in ("1.context_before_ui", "2.user_context", "10.review", "1.problem_framing", "6.craft_first",
                     "6.alternatives", "8.content_first", "7.structure_first", "2.benchmark",
                     "10.states", "15.documented", "9.shared"):
             self.assertEqual(signals[key], half, key)
@@ -112,6 +112,27 @@ class ComputeSignalsTest(unittest.TestCase):
         self.assertIsNone(signals["11.figma_variables"])         # no Figma use
         self.assertIsNone(signals["13.checks_before_handoff"])   # nothing handed off
         self.assertEqual(sorted(signals), sorted(SIGNAL_KEYS))
+
+    def test_a_product_skill_or_docs_mcp_before_the_ui_is_product_context(self):
+        def proto(sid, *before):
+            return _session(sid, list(before) + [
+                ("prompt", "armá la pantalla", False),
+                ("tool", "Write", {"file_path": "/w/a.html", "content": "<p>x</p>"})])
+        signals, _ = compute_signals([
+            proto("a", ("skill", "product-brief")),
+            proto("b", ("tool", "mcp__claude_ai_Notion__fetch", {"id": "x"})),
+            proto("c", ("tool", "mcp__claude_ai_Figma__get_screenshot", {})),
+            proto("d"),
+        ])
+        self.assertEqual(signals["1.context_before_ui"], {"value": 0.5, "denominator": 4})
+
+    def test_a_product_skill_after_the_first_ui_does_not_count(self):
+        late = _session("a", [
+            ("tool", "Write", {"file_path": "/w/a.html", "content": "<p>x</p>"}),
+            ("skill", "product-brief"),
+        ])
+        self.assertEqual(compute_signals([late])[0]["1.context_before_ui"],
+                         {"value": 0.0, "denominator": 1})
 
     def test_ignores_sessions_under_the_tool_call_floor(self):
         quick = {"id": "q", "start": "2026-11-01T00:00:00Z", "events": [("prompt", "hola", False)]}
@@ -130,32 +151,45 @@ def _full(value):
     return {k: {"value": value, "denominator": 10} for k in SIGNAL_KEYS}
 
 
+ACTIVE_BLOCKS = [b for b in DESIGN_BLOCKS if any(d[0] in ACTIVE_SIGNALS for d in b[2])]
+
+
 class ScoreDesignTest(unittest.TestCase):
     def test_all_targets_met_is_100_and_elite_with_equal_block_weights(self):
         p = score_design(_full(1.0), 10)
         self.assertEqual((p["aq_0_100"], p["tier"]), (100.0, "Elite"))
-        self.assertEqual(len(p["blocks"]), len(DESIGN_BLOCKS))
-        self.assertEqual({b["weight"] for b in p["blocks"]}, {round(1 / len(DESIGN_BLOCKS), 4)})
+        self.assertEqual(len(p["blocks"]), len(ACTIVE_BLOCKS))
+        self.assertEqual({b["weight"] for b in p["blocks"]}, {round(1 / len(ACTIVE_BLOCKS), 4)})
+
+    def test_only_the_mvp_signals_reach_the_profile(self):
+        p = score_design(_full(1.0), 10)
+        self.assertEqual([b["id"] for b in p["blocks"]], ["1", "2", "10"])
+        keys = {x["key"] for b in p["blocks"] for x in b["subs"] + b["not_applicable"]}
+        self.assertEqual(keys, set(ACTIVE_SIGNALS))
+        # An inactive signal at zero does not move the score.
+        signals = _full(1.0)
+        signals["6.craft_first"] = {"value": 0.0, "denominator": 10}
+        self.assertEqual(score_design(signals, 10)["aq_0_100"], 100.0)
 
     def test_not_applicable_signals_are_renormalized_out_not_scored_zero(self):
         signals = _full(1.0)
-        signals["13.checks_before_handoff"] = None
-        signals["4.citations"] = {"value": 0.0, "denominator": 2}   # under the floor
+        signals["2.user_context"] = None
+        signals["1.reusable_context"] = {"value": 0.0, "denominator": 2}   # under the floor
         p = score_design(signals, 10)
         self.assertEqual(p["aq_0_100"], 100.0)
-        qa = next(b for b in p["blocks"] if b["id"] == "13")
-        self.assertIsNone(qa["score"])
-        self.assertEqual(qa["weight"], 0)
-        self.assertEqual(qa["not_applicable"], [{"key": "13.checks_before_handoff",
-                                                 "label": "Checks before handoff"}])
-        research = next(b for b in p["blocks"] if b["id"] == "4")
-        self.assertEqual([x["key"] for x in research["not_applicable"]], ["4.citations"])
+        user = next(b for b in p["blocks"] if b["id"] == "2")
+        self.assertIsNone(user["score"])
+        self.assertEqual(user["weight"], 0)
+        self.assertEqual(user["not_applicable"], [{"key": "2.user_context",
+                                                   "label": "Target user given"}])
+        product = next(b for b in p["blocks"] if b["id"] == "1")
+        self.assertEqual([x["key"] for x in product["not_applicable"]], ["1.reusable_context"])
 
     def test_each_signal_is_capped_at_its_target(self):
         signals = _full(0.0)
-        signals["9.reaches_code"] = {"value": 1.0, "denominator": 10}   # target 0.6 -> 100
-        signals["9.shared"] = {"value": 0.15, "denominator": 10}        # target 0.3 -> 50
-        block = next(b for b in score_design(signals, 10)["blocks"] if b["id"] == "9")
+        signals["1.context_before_ui"] = {"value": 1.0, "denominator": 10}   # target 0.6 -> 100
+        signals["1.reusable_context"] = {"value": 0.45, "denominator": 10}   # target 0.9 -> 50
+        block = next(b for b in score_design(signals, 10)["blocks"] if b["id"] == "1")
         self.assertEqual(block["score"], 75.0)
 
     def test_no_score_under_the_eligible_session_floor(self):
