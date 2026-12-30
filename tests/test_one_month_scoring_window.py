@@ -48,10 +48,10 @@ from gnomon.cli.accumulator import Accumulator  # noqa: E402
 from gnomon.scoring import aq as aq_mod  # noqa: E402
 from gnomon.scoring.aq import DEFAULT_SCORING_WINDOW_MONTHS, compute_aq  # noqa: E402
 from gnomon.scoring.calibration import (  # noqa: E402
-    CALIBRATION_CONSTANT_NAMES, CALIBRATION_FINGERPRINTS, calibration_fingerprint,
+    CALIBRATION_CONSTANT_NAMES,
 )
 from gnomon.scoring.versioning import (  # noqa: E402
-    SCORE_CONTRACT_ID, SCORING_INPUTS_VERSION, SKILL_DEDUP_INPUTS_VERSION,
+    SCORE_CONTRACT_ID, SKILL_DEDUP_INPUTS_VERSION,
 )
 from gnomon.upload.mirdash import _DEFAULT_WINDOW_MONTHS, _upload_window
 
@@ -476,26 +476,6 @@ class TestDisclosureSurvivesTheRecencyBlend(unittest.TestCase):
 
 
 class TestScoreContractMovesWithTheWindow(unittest.TestCase):
-    def test_the_window_change_kept_its_own_contract_entry(self):
-        """v10 pinned `SCORE_CONTRACT_ID == "10:10:10"` because the window change WAS the
-        current contract. Later bumps are legitimate, so what this file still owns is the
-        audit trail: the entry v10 published must stay in the registry, byte for byte,
-        whatever the live contract has become. Re-pointing the pin at the registry rather
-        than deleting it keeps the guarantee that made it worth writing -- an in-place
-        edit of a published fingerprint stays impossible."""
-        self.assertIn("10:10:10", CALIBRATION_FINGERPRINTS)
-        self.assertEqual(CALIBRATION_FINGERPRINTS["10:10:10"], "7a2c444ff5c26f06")
-        self.assertGreaterEqual(SCORING_INPUTS_VERSION, 10)
-
-    def test_new_contract_has_its_own_fingerprint_entry(self):
-        self.assertIn(SCORE_CONTRACT_ID, CALIBRATION_FINGERPRINTS)
-        self.assertEqual(calibration_fingerprint(),
-                         CALIBRATION_FINGERPRINTS[SCORE_CONTRACT_ID])
-
-    def test_older_contract_entries_are_untouched(self):
-        self.assertEqual(CALIBRATION_FINGERPRINTS["8:8:8"], "38bf1d623bea1517")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["9:9:9"], "2e7638d58c2b26e4")
-
     def test_the_v10_bump_did_not_narrow_the_counter_gate(self):
         """v10 changed the corpus SPAN, not what a counter means, so it added no counter-
         version refusal of its own: v8/v9/v10 all clear the pre-dedup gate.

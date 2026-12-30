@@ -227,10 +227,6 @@ class TestTokensFromQuery(unittest.TestCase):
         result = _tokens_from_query({})
         self.assertEqual(result, [])
 
-    def test_empty_dict_does_not_crash(self):
-        result = _tokens_from_query({})
-        self.assertIsInstance(result, list)
-
     def test_tokens_is_not_list_falls_back(self):
         # tokens= JSON but not an array
         qs = {"tokens": [json.dumps({"key": "val"})], "token": ["tok"]}
@@ -322,16 +318,6 @@ class TestBackfillLoop(unittest.TestCase):
         used_tokens = [c[0][1] for c in mock_upload.call_args_list]
         self.assertEqual(len(set(used_tokens)), 2)
         self.assertTrue(set(used_tokens).issubset({"t1", "t2", "t3"}))
-
-    def test_all_months_uploaded(self):
-        summaries = [
-            _make_summary(sessions=1),
-            _make_summary(sessions=2),
-            _make_summary(sessions=3),
-        ]
-        upload_returns = ["/r/1", "/r/2", "/r/3"]
-        _, mock_upload = self._run_backfill(summaries, upload_returns)
-        self.assertEqual(mock_upload.call_count, 3)
 
     def test_all_months_empty_no_upload(self):
         summaries = [

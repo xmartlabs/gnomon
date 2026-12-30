@@ -27,6 +27,26 @@ from gnomon.scoring.calibration import (
 from gnomon.scoring.versioning import SCORE_CONTRACT_ID
 
 
+# Every contract gnomon has published scores under, with the digest it published. Append a
+# row on each bump; never edit one, or rows scored before and after a re-fit share an ID.
+PUBLISHED_FINGERPRINTS = {
+    "8:8:8": "38bf1d623bea1517",
+    "9:9:9": "2e7638d58c2b26e4",
+    "10:10:10": "7a2c444ff5c26f06",
+    "11:11:11": "888bec08099b6fbc",
+    "12:12:12": "43f4a19179acc3a0",
+    "13:13:13": "94f38d0963b1b195",
+    "14:14:14": "94f38d0963b1b195",
+    "15:15:15": "94f38d0963b1b195",
+    "16:16:16": "94f38d0963b1b195",
+    "17:17:17": "7fd9a230f7fb2264",
+    "18:18:18": "7fd9a230f7fb2264",
+    "19:19:19": "8359e20e5f0fce17",
+    "20:20:20": "8359e20e5f0fce17",
+    "21:21:21": "e3d11b03a38349bf",
+}
+
+
 GSTACK_CALIBRATION_CONSTANT_NAMES = (
     "EXECUTION_OUTPUT_LINES_PER_HOUR_TARGET",
     "DELEGATION_RUNS_PER_PROMPT_TARGET",
@@ -187,86 +207,28 @@ class TestGstackCalibrationGovernance(unittest.TestCase):
             self.assertIn(name, _unclassified_gstack_constants())
 
 
-class TestV19CalibrationGovernanceContract(unittest.TestCase):
-    CONTRACT_ID = "19:19:19"
-    EXPECTED_FINGERPRINT = "8359e20e5f0fce17"
+class TestPublishedContractsAreImmutable(unittest.TestCase):
+    """The one place that pins contract IDs and digests, for the current contract and all
+    the earlier ones."""
 
-    def test_nineteen_is_registered(self):
-        self.assertIn(self.CONTRACT_ID, CALIBRATION_FINGERPRINTS)
+    def test_the_current_contract(self):
+        self.assertEqual(SCORE_CONTRACT_ID, "21:21:21")
 
-    def test_nineteen_fingerprint_is_pinned(self):
-        self.assertEqual(
-            CALIBRATION_FINGERPRINTS[self.CONTRACT_ID], self.EXPECTED_FINGERPRINT)
+    def test_every_published_fingerprint_is_unchanged(self):
+        self.assertEqual(CALIBRATION_FINGERPRINTS, PUBLISHED_FINGERPRINTS)
 
-    def test_nineteen_digest_is_new_and_unique(self):
-        fingerprint = CALIBRATION_FINGERPRINTS[self.CONTRACT_ID]
-        prior = [fp for cid, fp in CALIBRATION_FINGERPRINTS.items()
-                 if int(cid.split(":")[0]) < 19]
-        self.assertNotIn(fingerprint, prior)
-
-    def test_nineteen_is_not_a_zero_calibration_delta_contract(self):
-        self.assertNotIn(self.CONTRACT_ID, ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
-
-
-class TestV20CalibrationGovernanceContract(unittest.TestCase):
-    CONTRACT_ID = "20:20:20"
-    EXPECTED_FINGERPRINT = "8359e20e5f0fce17"
-
-    def test_twenty_is_registered(self):
-        self.assertIn(self.CONTRACT_ID, CALIBRATION_FINGERPRINTS)
-
-    def test_twenty_fingerprint_is_pinned(self):
-        self.assertEqual(
-            CALIBRATION_FINGERPRINTS[self.CONTRACT_ID], self.EXPECTED_FINGERPRINT)
-
-    def test_twenty_digest_is_registered(self):
-        fingerprint = CALIBRATION_FINGERPRINTS[self.CONTRACT_ID]
-        self.assertEqual(fingerprint, CALIBRATION_FINGERPRINTS["19:19:19"])
-
-    def test_twenty_is_a_zero_calibration_delta_contract(self):
-        self.assertIn(self.CONTRACT_ID, ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
-
-    def test_twenty_is_no_longer_the_current_contract(self):
-        self.assertNotEqual(SCORE_CONTRACT_ID, self.CONTRACT_ID)
+    def test_the_contracts_that_moved_no_calibration_constant(self):
+        self.assertEqual(ZERO_CALIBRATION_DELTA_CONTRACT_IDS,
+                         {"14:14:14", "15:15:15", "16:16:16", "18:18:18", "20:20:20"})
 
 
 class TestV21CalibrationGovernanceContract(unittest.TestCase):
-    CONTRACT_ID = "21:21:21"
-    EXPECTED_FINGERPRINT = "e3d11b03a38349bf"
-
-    def test_twenty_one_is_registered_with_computed_digest(self):
-        self.assertEqual(calibration_fingerprint(), self.EXPECTED_FINGERPRINT)
-        self.assertEqual(CALIBRATION_FINGERPRINTS[self.CONTRACT_ID],
-                         self.EXPECTED_FINGERPRINT)
-
-    def test_twenty_one_is_a_new_calibration_contract(self):
-        self.assertNotIn(self.CONTRACT_ID, ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
-        self.assertNotIn(self.EXPECTED_FINGERPRINT,
-                         [fp for cid, fp in CALIBRATION_FINGERPRINTS.items()
-                          if int(cid.split(":")[0]) < 21])
-        self.assertEqual(SCORE_CONTRACT_ID, self.CONTRACT_ID)
-
     def test_static_check_credit_is_score_calibration(self):
         self.assertIn("STATIC_CHECK_CREDIT", CALIBRATION_CONSTANT_NAMES)
 
     def test_review_per_call_target_is_not_score_calibration(self):
         self.assertNotIn("REVIEW_SKILLS_PER_CALL_TARGET", CALIBRATION_CONSTANT_NAMES)
         self.assertIn("REVIEW_SKILLS_PER_CALL_TARGET", NON_CALIBRATION_CONSTANT_NAMES)
-
-
-class TestV16McpCompoundingContract(unittest.TestCase):
-    """v16 (MCP knowledge-write compounding numerator): real score delta, zero
-    calibration delta -- same template as v15's Workflow fan-out fix."""
-
-    def test_digest_is_byte_identical_to_thirteen_fourteen_fifteen(self):
-        self.assertEqual(CALIBRATION_FINGERPRINTS["16:16:16"], "94f38d0963b1b195")
-        self.assertEqual(
-            CALIBRATION_FINGERPRINTS["16:16:16"], CALIBRATION_FINGERPRINTS["15:15:15"])
-        self.assertEqual(
-            CALIBRATION_FINGERPRINTS["16:16:16"], CALIBRATION_FINGERPRINTS["13:13:13"])
-
-    def test_sixteen_is_registered_as_zero_calibration_delta(self):
-        self.assertIn("16:16:16", ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
 
 
 class TestV17DropToolsearchContract(unittest.TestCase):
@@ -277,27 +239,6 @@ class TestV17DropToolsearchContract(unittest.TestCase):
     TOOLSEARCH_PER_CALL_TARGET, TEST_RUNS_PER_CALL_TARGET, and TASK_CALLS_PER_CALL_TARGET from
     CALIBRATION_CONSTANT_NAMES genuinely moves the fingerprint, so 17:17:17 carries a NEW
     digest and is NOT a zero-calibration-delta contract."""
-
-    def test_seventeen_is_registered(self):
-        self.assertIn("17:17:17", CALIBRATION_FINGERPRINTS)
-
-    def test_seventeen_fingerprint_is_pinned(self):
-        self.assertEqual(CALIBRATION_FINGERPRINTS["17:17:17"], "7fd9a230f7fb2264")
-
-    def test_seventeen_digest_is_a_new_unique_value(self):
-        # Three constants left the fingerprinted set, so the digest MUST differ from every
-        # PRIOR contract -- this is the calibration delta the bump records. Scoped to the
-        # contracts 17 followed: a LATER zero-calibration-delta bump legitimately reuses
-        # this digest (18:18:18 does), and that is what
-        # ZERO_CALIBRATION_DELTA_CONTRACT_IDS documents.
-        self.assertNotEqual(
-            CALIBRATION_FINGERPRINTS["17:17:17"], CALIBRATION_FINGERPRINTS["16:16:16"])
-        priors = [fp for cid, fp in CALIBRATION_FINGERPRINTS.items()
-                  if int(cid.split(":")[0]) < 17]
-        self.assertNotIn(CALIBRATION_FINGERPRINTS["17:17:17"], priors)
-
-    def test_seventeen_is_not_a_zero_calibration_delta_contract(self):
-        self.assertNotIn("17:17:17", ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
 
     def test_toolsearch_target_is_no_longer_registered_or_present(self):
         self.assertNotIn("TOOLSEARCH_PER_CALL_TARGET", CALIBRATION_CONSTANT_NAMES)
@@ -310,26 +251,6 @@ class TestV17DropToolsearchContract(unittest.TestCase):
     def test_task_calls_target_is_no_longer_registered_or_present(self):
         self.assertNotIn("TASK_CALLS_PER_CALL_TARGET", CALIBRATION_CONSTANT_NAMES)
         self.assertFalse(hasattr(aq, "TASK_CALLS_PER_CALL_TARGET"))
-
-
-class TestV18PowerShellShellTaxonomyContract(unittest.TestCase):
-    """v18 (PowerShell admitted to the shell taxonomy, issue #72): real score delta, zero
-    calibration delta -- the same template as v14/v15/v16 against 13:13:13."""
-
-    def test_eighteen_is_registered(self):
-        self.assertIn("18:18:18", CALIBRATION_FINGERPRINTS)
-
-    def test_eighteen_digest_is_byte_identical_to_seventeen(self):
-        # No registered constant moved: only the taxonomy that decides WHICH tool calls
-        # reach the axes changed, and the fingerprint hashes constant VALUES, not taxonomy.
-        self.assertEqual(
-            CALIBRATION_FINGERPRINTS["18:18:18"], CALIBRATION_FINGERPRINTS["17:17:17"])
-
-    def test_eighteen_is_registered_as_zero_calibration_delta(self):
-        self.assertIn("18:18:18", ZERO_CALIBRATION_DELTA_CONTRACT_IDS)
-
-    def test_eighteen_is_historical_after_the_v19_governance_bump(self):
-        self.assertNotEqual(SCORE_CONTRACT_ID, "18:18:18")
 
 
 if __name__ == "__main__":

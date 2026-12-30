@@ -8,7 +8,6 @@ from gnomon.scoring.aggregate import score_by_source
 from gnomon.scoring.gstack import compute_scores, score_breakdown
 from gnomon.scoring.planning_evidence import _planning_skill_evidence, _planning_skill_share
 from gnomon.scoring.inputs import build_scoring_inputs
-from gnomon.scoring.versioning import SCORE_CONTRACT_ID
 from gnomon.sources import iter_events
 from gnomon.sources.codex import _codex_events
 from gnomon.sources.cursor import _cursor_jsonl_events
@@ -469,13 +468,12 @@ class TestPlanningScoringContract(unittest.TestCase):
         self.assertIsNone(sub["score_pct"])
         self.assertEqual(sub["display_value"], "unavailable")
 
-    def test_scoring_inputs_preserve_audit_fields_and_contract(self):
+    def test_scoring_inputs_preserve_audit_fields(self):
         stats = _rich_stats(_planning_fields(1, 4))
         behavior = build_scoring_inputs(stats)["behavior"]
         self.assertEqual(behavior["planning_skill_eligible_sessions"], 4)
         self.assertEqual(behavior["planning_skill_unmeasured_sessions"], 0)
         self.assertEqual(behavior["planning_skill_session_share"], 0.25)
-        self.assertEqual(SCORE_CONTRACT_ID, "21:21:21")
 
     def test_scoring_inputs_do_not_disable_legacy_fallback_with_null_keys(self):
         stats = _rich_stats({"planning_skill_sessions": 2})

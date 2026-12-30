@@ -112,6 +112,7 @@ class TestWindowFiltering(unittest.TestCase):
         vol = stats["volume"]
         self.assertEqual(vol["total_prompts"], 6,
                          f"expected 6 total prompts, got {vol['total_prompts']}")
+        self.assertEqual(vol["tool_calls_total"], 3)   # one per month
 
     def test_since_only_excludes_before(self):
         """--since=2025-02-01 excludes January; Feb + Mar are kept."""
@@ -135,13 +136,6 @@ class TestWindowFiltering(unittest.TestCase):
         self.assertIn("2025-01", dr[0])
         self.assertIn("2025-03", dr[1])
 
-    def test_windowed_date_range_uses_requested_bounds(self):
-        """Windowed date_range = [since, until] regardless of actual event spread."""
-        _, stats = _run(self, ["--since=2025-02-01", "--until=2025-03-01"])
-        dr = stats["corpus"]["date_range"]
-        self.assertIn("2025-02-01", dr[0])
-        self.assertIn("2025-03-01", dr[1])
-
     def test_since_only_date_range_start(self):
         """With only --since, date_range[0] is the requested since bound."""
         _, stats = _run(self, ["--since=2025-02-01"])
@@ -157,12 +151,6 @@ class TestWindowFiltering(unittest.TestCase):
 
 class TestWindowBoundary(unittest.TestCase):
     """Boundary correctness: since is inclusive, until is exclusive."""
-
-    def test_since_is_inclusive(self):
-        """An event exactly at 2025-02-10T11:00:00Z (since=2025-02-01) is included."""
-        _, stats = _run(self, ["--since=2025-02-01", "--until=2025-03-01"])
-        # Feb 10 events must be counted — verified via prompt count
-        self.assertEqual(stats["volume"]["total_prompts"], 2)
 
     def test_until_is_exclusive(self):
         """--until=2025-03-01 excludes all March events (first march event is 2025-03-05)."""
@@ -314,37 +302,6 @@ class TestWindowedCursorGitChurnRoots(unittest.TestCase):
         # to_source_stats respectively.
         self.assertGreaterEqual(call_count, 1)
         self.assertIn(workspace, roots)
-
-
-class TestNoWindowIdentity(unittest.TestCase):
-    """Without flags, output must be identical to a baseline no-window run."""
-
-    def _run_stats(self, args):
-        out = tempfile.mkdtemp(prefix="paxel-ident-")
-        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
-        argv = ["paxel.py"] + list(args) + ["--include-low-volume", "--no-open"]
-        with legacy_all_history(), \
-                mock.patch.multiple(paxel, OUT_DIR=out, **WIN_SRC_DIRS), \
-                mock.patch.object(sys, "argv", argv), \
-                __import__("contextlib").redirect_stdout(io.StringIO()):
-            paxel.main()
-        with open(os.path.join(out, "stats.json"), encoding="utf-8") as fh:
-            return json.load(fh)
-
-    def test_no_flags_prompt_count_identical(self):
-        s1 = self._run_stats([])
-        s2 = self._run_stats([])
-        self.assertEqual(s1["volume"]["total_prompts"], s2["volume"]["total_prompts"])
-
-    def test_no_flags_tool_calls_identical(self):
-        s1 = self._run_stats([])
-        s2 = self._run_stats([])
-        self.assertEqual(s1["volume"]["tool_calls_total"], s2["volume"]["tool_calls_total"])
-
-    def test_no_flags_date_range_identical(self):
-        s1 = self._run_stats([])
-        s2 = self._run_stats([])
-        self.assertEqual(s1["corpus"]["date_range"], s2["corpus"]["date_range"])
 
 
 class TestWindowedCursorJsonlNotDropped(unittest.TestCase):

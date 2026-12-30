@@ -431,7 +431,7 @@ class TestMainWebDryRun(unittest.TestCase):
         if uploaded is None:
             uploaded = []
         buf = io.StringIO()
-        mock_server = MagicMock()
+        mock_server = self.mock_server = MagicMock()
         mock_server.url = "http://127.0.0.1:8799"
         mock_server.uploaded = uploaded
         pushed_events = []
@@ -502,8 +502,8 @@ class TestMainWebDryRun(unittest.TestCase):
         self.assertEqual(done_data["uploaded"], 0)
 
     def test_server_shutdown_called(self):
-        buf, _, _, _, _, _ = self._run_dry_run_web()
-        # If we got here without hanging, server.shutdown() was called
+        self._run_dry_run_web()
+        self.mock_server.shutdown.assert_called_once()
 
     def test_prints_dry_run_plan_to_console(self):
         out, _, _, _, _, _ = self._run_dry_run_web()

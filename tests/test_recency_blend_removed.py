@@ -49,10 +49,10 @@ from gnomon.cli import local  # noqa: E402
 from gnomon.scoring import aggregate  # noqa: E402
 from gnomon.scoring.aq import DEFAULT_SCORING_WINDOW_MONTHS  # noqa: E402
 from gnomon.scoring.calibration import (  # noqa: E402
-    EXTERNAL_CALIBRATION_CONSTANT_NAMES, CALIBRATION_FINGERPRINTS, calibration_fingerprint,
+    EXTERNAL_CALIBRATION_CONSTANT_NAMES, calibration_fingerprint,
 )
 from gnomon.scoring.versioning import (  # noqa: E402
-    SCORE_CONTRACT_ID, SCORING_INPUTS_VERSION, SKILL_DEDUP_INPUTS_VERSION,
+    SKILL_DEDUP_INPUTS_VERSION,
 )
 
 
@@ -302,35 +302,6 @@ class TestTheReadingSideStays(unittest.TestCase):
 
 
 class TestScoreContractMovesWithTheRemoval(unittest.TestCase):
-    def test_the_blend_removal_kept_its_own_contract_entry(self):
-        """v11 pinned `SCORE_CONTRACT_ID == "11:11:11"` because the blend removal WAS the
-        current contract. Later bumps are legitimate, so what this file still owns is the
-        audit trail: the entry v11 published must stay in the registry, byte for byte,
-        whatever the live contract has become. Re-pointing the pin at the registry rather
-        than deleting it keeps the guarantee that made it worth writing -- an in-place edit
-        of a published fingerprint stays impossible. (Same move v11 made to v10's pin in
-        tests/test_one_month_scoring_window.py.)"""
-        self.assertIn("11:11:11", CALIBRATION_FINGERPRINTS)
-        self.assertEqual(CALIBRATION_FINGERPRINTS["11:11:11"], "888bec08099b6fbc")
-        self.assertGreaterEqual(SCORING_INPUTS_VERSION, 11)
-
-    def test_the_live_contract_has_its_own_fingerprint_entry(self):
-        self.assertIn(SCORE_CONTRACT_ID, CALIBRATION_FINGERPRINTS)
-        self.assertEqual(calibration_fingerprint(),
-                         CALIBRATION_FINGERPRINTS[SCORE_CONTRACT_ID])
-
-    def test_the_fingerprint_actually_moved(self):
-        # Pinned against v11's OWN entry, not the live one: this file owns the claim that
-        # registering the blend weights is what made 11:11:11 differ from 10:10:10, and that
-        # claim must keep holding after later bumps.
-        self.assertNotEqual(CALIBRATION_FINGERPRINTS["11:11:11"],
-                            CALIBRATION_FINGERPRINTS["10:10:10"])
-
-    def test_older_contract_entries_are_untouched(self):
-        self.assertEqual(CALIBRATION_FINGERPRINTS["8:8:8"], "38bf1d623bea1517")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["9:9:9"], "2e7638d58c2b26e4")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["10:10:10"], "7a2c444ff5c26f06")
-
     def test_the_blend_weights_are_under_the_fingerprint(self):
         """What moves the published score here is the disappearance of a multiplier, and
         the registry has to see it. `RECENT_WEIGHT` is registered as an ABSENT constant --

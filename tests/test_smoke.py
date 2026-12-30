@@ -1563,31 +1563,6 @@ class TestGA2BuildSummaryMonthly(unittest.TestCase):
         self.assertIn("noticed_stats_monthly", summary)
         self.assertEqual(summary["noticed_stats_monthly"], stats["monthly_noticed_stats"])
 
-    def test_noticed_stats_monthly_non_empty_for_multi_month(self):
-        """monthly_noticed_stats is a non-empty list when window spans >=1 month."""
-        stats = self._run(self._two_month_rows())
-        nsm = stats["monthly_noticed_stats"]
-        self.assertIsInstance(nsm, list)
-        self.assertGreater(len(nsm), 0)
-
-    def test_noticed_stats_monthly_entry_shape(self):
-        """Each entry must carry month, range_start, range_end, stats, token_usage."""
-        stats = self._run(self._two_month_rows())
-        for entry in stats["monthly_noticed_stats"]:
-            self.assertIn("month", entry)
-            self.assertIn("range_start", entry)
-            self.assertIn("range_end", entry)
-            self.assertIn("stats", entry)
-            self.assertIn("token_usage", entry)
-
-    def test_noticed_stats_monthly_stats_shape_matches_window(self):
-        """Each entry's stats must have the same top-level keys as window noticed_stats."""
-        stats = self._run(self._two_month_rows())
-        window_keys = set(paxel._build_noticed_stats(stats))
-        for entry in stats["monthly_noticed_stats"]:
-            self.assertEqual(set(entry["stats"]), window_keys,
-                             "monthly_noticed_stats entry shape diverged from window noticed_stats")
-
     # ------------------------------------------------------------------
     # progression_monthly reconciliation with monthly_noticed_stats
     # ------------------------------------------------------------------

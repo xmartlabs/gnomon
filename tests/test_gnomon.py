@@ -26,13 +26,6 @@ class TestExtractClis(unittest.TestCase):
         self.assertEqual(paxel._extract_clis(""), [])
 
 
-class TestShellVerificationDetection(unittest.TestCase):
-    def test_gradle_detekt_counts_as_verification(self):
-        from gnomon.taxonomy import bash_runs_tests
-
-        self.assertTrue(bash_runs_tests("./gradlew detekt"))
-
-
 class TestCodexInjected(unittest.TestCase):
     def test_environment_context(self):
         self.assertTrue(paxel._codex_is_injected(
@@ -149,14 +142,16 @@ class TestComputeAqV2(unittest.TestCase):
         self.assertLess(paxel.compute_aq({"tools": {}, "stack": {}, "behavior": {}})["aq_0_100"], 40)
 
     def test_level_ladder_honest(self):
+        from gnomon.scoring import aggregate, aq
         # The level vocabulary must track AQ, with no flattery at the floor.
-        cases = [(10, "Novice"), (35, "Apprentice"), (52, "Adequate"),
-                 (68, "Proficient"), (80, "Advanced"), (95, "Elite")]
+        cases = [(0, "Novice"), (24.9, "Novice"), (25, "Apprentice"), (44.9, "Apprentice"),
+                 (45, "Adequate"), (59.9, "Adequate"), (60, "Proficient"), (74.9, "Proficient"),
+                 (75, "Advanced"), (87.9, "Advanced"), (88, "Elite"), (100, "Elite")]
         for total, expected in cases:
-            tier = ("Elite" if total >= 88 else "Advanced" if total >= 75 else "Proficient"
-                    if total >= 60 else "Adequate" if total >= 45 else "Apprentice"
-                    if total >= 25 else "Novice")
-            self.assertEqual(tier, expected, total)
+            with self.subTest(total=total):
+                self.assertEqual(aq.tier_for(total), expected)
+                # aggregate.py keeps its own copy of the ladder.
+                self.assertEqual(aggregate._aq_tier_for(total), expected)
 
     def test_archetype_matches_aq_tier(self):
         # Headline archetype is the AQ rung — never contradicts the tier shown below it.

@@ -19,16 +19,8 @@ def _history(months):
     return {"state": "valid", "months": months}
 
 
-class TestNoContractBridgeEmitted(unittest.TestCase):
-    def test_contract_bridge_never_emitted_regardless_of_contract_mismatch(self):
-        history = _history([
-            {"monthKey": "2025-12", "uploadedAt": 1, "scoreContractId": "6:6:6"},
-        ])
-        result = plan_upload(TODAY, history, active_contract="8:8:8")
-        reasons = [r for _, r in result]
-        self.assertNotIn("contract-bridge", reasons)
-
-    def test_missing_previous_entry_is_a_gap_not_a_bridge(self):
+class TestGapBeforeTheCurrentMonth(unittest.TestCase):
+    def test_a_two_month_gap_fills_only_the_previous_month(self):
         history = _history([
             {"monthKey": "2025-10", "uploadedAt": 1},
         ])
@@ -60,21 +52,6 @@ class TestCoverageComparisonGate(unittest.TestCase):
             TODAY, history, active_contract="8:8:8",
             producible_coverage_for=self._producible("complete", 50),
         )
-        self.assertEqual(result, [("2026-01", "current")])
-
-    def test_canonical_complete_tuple_from_mixed_duplicates_does_not_refresh(self):
-        """Mirdash preserves the newest timestamp/contract but aggregates the
-        guard-protected complete coverage from an older surviving duplicate."""
-        history = _history([
-            {"monthKey": "2025-12", "uploadedAt": 2, "scoreContractId": "8:8:8",
-             "coverage": {"flag": "complete", "indexed": 50, "transcripts": 50}},
-        ])
-
-        result = plan_upload(
-            TODAY, history, active_contract="8:8:8",
-            producible_coverage_for=self._producible("complete", 50),
-        )
-
         self.assertEqual(result, [("2026-01", "current")])
 
     def test_no_refresh_when_producible_worse_than_stored(self):

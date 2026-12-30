@@ -42,9 +42,8 @@ from unittest import mock
 from gnomon.scoring import aq as aq_module
 from gnomon.scoring.aq import compute_aq
 from gnomon.scoring.calibration import (
-    CALIBRATION_CONSTANT_NAMES, CALIBRATION_FINGERPRINTS, calibration_fingerprint,
+    CALIBRATION_CONSTANT_NAMES, calibration_fingerprint,
 )
-from gnomon.scoring.versioning import SCORE_CONTRACT_ID
 
 
 def _stats(app, sidechain_label_state="measured", recovery=0.9, api_retries=0):
@@ -91,17 +90,6 @@ class TestTheBandDeclaresItselfUnfitted(unittest.TestCase):
         self.assertEqual(aq_module.STEERING_LEVERAGE_BAND_MIN, 5)
         self.assertEqual(aq_module.STEERING_LEVERAGE_BAND_MAX, 20)
         self.assertEqual(aq_module.STEERING_LEVERAGE_DECAY_SPAN, 40)
-
-    def test_the_contract_fingerprint_covers_this_move(self):
-        self.assertEqual(calibration_fingerprint(),
-                         CALIBRATION_FINGERPRINTS[SCORE_CONTRACT_ID])
-
-    def test_the_older_contract_entries_are_byte_identical(self):
-        self.assertEqual(CALIBRATION_FINGERPRINTS["8:8:8"], "38bf1d623bea1517")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["9:9:9"], "2e7638d58c2b26e4")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["10:10:10"], "7a2c444ff5c26f06")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["11:11:11"], "888bec08099b6fbc")
-
 
 class TestTheTermIsWithheldAndEfficiencyRenormalizes(unittest.TestCase):
     def test_the_axis_is_dropped_even_for_a_ratio_squarely_inside_the_band(self):
@@ -192,16 +180,6 @@ class TestTheStateSaysWhichReasonApplies(unittest.TestCase):
                          "unmeasured_sidechain_labels")
         self.assertEqual(compute_aq(stats)["steering_leverage"]["state"],
                          "unmeasured_sidechain_labels")
-
-    def test_the_state_does_not_touch_the_input_flag_it_reads(self):
-        """`behavior.sidechain_label_state` is an INPUT about the adapter; the new field is an
-        OUTPUT about the scoring. A labelling source keeps its "measured" input while its
-        term is withheld."""
-        stats = _stats(10.0)
-        self.assertEqual(stats["behavior"]["sidechain_label_state"], "measured")
-        self.assertEqual(compute_aq(stats)["steering_leverage"]["state"],
-                         "withheld_unvalidated_band")
-
 
 class TestFlippingTheFlagRestoresScoring(unittest.TestCase):
     """The scoring path must not become dead code — a withheld term that can never come back

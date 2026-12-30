@@ -41,9 +41,6 @@ def _roundtrip(obj):
 
 
 class TestScoringVectorsFile(unittest.TestCase):
-    def test_scoring_contract_is_version_twenty_one(self):
-        self.assertEqual(SCORING_INPUTS_VERSION, 21)
-
     def test_file_exists_and_has_cases(self):
         data = _load()
         self.assertGreaterEqual(len(data), 3)
