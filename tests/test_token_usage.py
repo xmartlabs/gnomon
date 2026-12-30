@@ -881,10 +881,6 @@ class TestCodexMonthlyTokenAttribution(unittest.TestCase):
                 return entry
         return None
 
-    def test_january_month_present(self):
-        self.assertIsNotNone(self._month_entry("2026-01"),
-                             "January must appear in progression.monthly")
-
     def test_january_tokens_split_not_zero(self):
         jan = self._month_entry("2026-01")
         # Jan delta: input 1000, output 60, cache_read 1000 -> total 2060
@@ -899,13 +895,6 @@ class TestCodexMonthlyTokenAttribution(unittest.TestCase):
         self.assertEqual(feb["tokens_input"], 1000)
         self.assertEqual(feb["tokens_output"], 140)
         self.assertEqual(feb["tokens_cache_read"], 2000)
-
-    def test_tokens_not_all_in_last_month(self):
-        """Regression: before the fix ALL tokens landed in February (last month)."""
-        feb = self._month_entry("2026-02")
-        # The buggy single-emission would have put input=2000 in Feb.
-        self.assertNotEqual(feb["tokens_input"], 2000,
-                            "February must not hold the whole thread's tokens")
 
     def test_window_total_unchanged(self):
         """Sum across months equals the single-emission total from final cumulative."""

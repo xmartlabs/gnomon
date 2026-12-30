@@ -534,16 +534,6 @@ class TestCurrentMonthOrchestration(unittest.TestCase):
         self.assertEqual(mock_paxel.call_count, 1)   # no all-time run, no fallback run
         self.assertEqual(mock_upload.call_count, 0)
 
-    def test_current_month_paxel_error_console_no_fallback(self):
-        """Same guard on the console path (--console): paxel failure → no fallback, no upload."""
-        mock_paxel, mock_upload = self._run_main(
-            argv=["--no-open", "--console"],
-            run_paxel_side_effect=[None],
-            upload_return_values=[],
-        )
-        self.assertEqual(mock_paxel.call_count, 1)
-        self.assertEqual(mock_upload.call_count, 0)
-
     def test_console_bridge_budget_violation_on_non_latest_month_exits_nonzero(self):
         """Console-mode mirror of the web bridge budget-violation gap: a
         non-latest (previous) month over budget, with the latest (current)

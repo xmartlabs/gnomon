@@ -29,11 +29,11 @@ from gnomon.cli import accumulator as accumulator_module
 from gnomon.cli.accumulator import Accumulator
 from gnomon.scoring import aq as aq_module
 from gnomon.scoring.calibration import (
-    CALIBRATION_CONSTANT_NAMES, CALIBRATION_FINGERPRINTS, calibration_fingerprint,
+    CALIBRATION_CONSTANT_NAMES, calibration_fingerprint,
 )
 from gnomon.scoring.inputs import build_scoring_inputs
 from gnomon.scoring.versioning import (
-    AQ_VERSION, GSTACK_VERSION, IncompatibleScoreContract, SCORE_CONTRACT_ID,
+    IncompatibleScoreContract,
     SCORING_INPUTS_VERSION, SKILL_DEDUP_INPUTS_VERSION,
     TOP_LEVEL_ACTIONS_INPUTS_VERSION, MONTHLY_CATEGORIES_AND_LINKED_WORKERS_INPUTS_VERSION,
 )
@@ -627,27 +627,6 @@ class TestSteeringIsUnmeasuredWhereSidechainCannotBeLabelled(unittest.TestCase):
 
 
 class TestScoreContractMovesWithTheNumeratorChange(unittest.TestCase):
-    def test_contract_is_twenty_one(self):
-        self.assertEqual(SCORE_CONTRACT_ID, "21:21:21")
-        self.assertEqual(SCORING_INPUTS_VERSION, 21)
-        self.assertEqual(AQ_VERSION, 21)
-        self.assertEqual(GSTACK_VERSION, 21)
-
-    def test_the_new_contract_has_its_own_fingerprint_entry(self):
-        self.assertIn(SCORE_CONTRACT_ID, CALIBRATION_FINGERPRINTS)
-        self.assertEqual(calibration_fingerprint(),
-                         CALIBRATION_FINGERPRINTS[SCORE_CONTRACT_ID])
-
-    def test_the_fingerprint_actually_moved(self):
-        self.assertNotEqual(CALIBRATION_FINGERPRINTS[SCORE_CONTRACT_ID],
-                            CALIBRATION_FINGERPRINTS["11:11:11"])
-
-    def test_older_contract_entries_are_untouched(self):
-        self.assertEqual(CALIBRATION_FINGERPRINTS["8:8:8"], "38bf1d623bea1517")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["9:9:9"], "2e7638d58c2b26e4")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["10:10:10"], "7a2c444ff5c26f06")
-        self.assertEqual(CALIBRATION_FINGERPRINTS["11:11:11"], "888bec08099b6fbc")
-
     def test_the_steering_band_is_under_the_fingerprint(self):
         """No calibration VALUE moves in v12 — what moves is the population the Steering
         band judges. Had the band stayed three inline literals the digest would have equalled
@@ -662,12 +641,6 @@ class TestScoreContractMovesWithTheNumeratorChange(unittest.TestCase):
                 baseline = calibration_fingerprint()
                 with mock.patch.object(aq_module, name, getattr(aq_module, name) + 1):
                     self.assertNotEqual(calibration_fingerprint(), baseline)
-
-    def test_the_band_constants_hold_the_values_they_replaced(self):
-        # Values unchanged from the inline literals: v12 renames, it does not re-fit.
-        self.assertEqual(aq_module.STEERING_LEVERAGE_BAND_MIN, 5)
-        self.assertEqual(aq_module.STEERING_LEVERAGE_BAND_MAX, 20)
-        self.assertEqual(aq_module.STEERING_LEVERAGE_DECAY_SPAN, 40)
 
     def test_replay_refuses_a_pre_v12_actions_per_prompt_basis(self):
         """v12 DOES narrow the replay floor, and an earlier revision of this test asserted

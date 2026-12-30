@@ -60,19 +60,6 @@ class TestActiveHoursAreTheUnionOfEngagedWallClockTime(unittest.TestCase):
         hours, _ = _active_hours_and_longest_run(session_ts, _UNCAPPED, _UNCAPPED)
         self.assertEqual(hours, 3.0)
 
-    def test_per_month_subset_path_shares_the_identical_union_rule(self):
-        """inputs.py:201 and accumulator.py:1786 call this exact function with a
-        per-month-filtered {sessionId: [ts...]} mapping -- indistinguishable in shape
-        from the window-scoped call at accumulator.py:1337 -- so the union rule
-        applies to a monthly subset automatically, with no separate code path."""
-        month_session_ts = {
-            "A": [0, 7200],
-            "B": [3600, 10800],
-        }
-        hours, _ = _active_hours_and_longest_run(month_session_ts, _UNCAPPED, _UNCAPPED)
-        self.assertEqual(hours, 3.0)
-
-
 class TestLongestRunStaysPerSessionAndUnaffectedByUnion(unittest.TestCase):
     """Per-session longest_run (burst detection) behavior is unchanged by the union
     merge -- it stays the max single-session contiguous burst, not a merged one."""

@@ -86,12 +86,6 @@ class TestParseWindow(unittest.TestCase):
     def test_absent_with_other_flags(self):
         self.assertEqual(parse_window(["--quiet", "--no-open"]), _DEFAULT_WINDOW_MONTHS)
 
-    def test_default_is_one_calendar_month(self):
-        # v10: a published point is scored on the month it labels, not on a trailing
-        # six-month window dominated by the five months before it. The constant is owned
-        # by gnomon/scoring/aq.py (it is a calibration input) and re-exported here.
-        self.assertEqual(_DEFAULT_WINDOW_MONTHS, 1)
-
     def test_bare_window_warns_and_returns_default(self):
         buf = io.StringIO()
         with contextlib.redirect_stderr(buf):

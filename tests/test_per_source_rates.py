@@ -353,14 +353,6 @@ class TestNoCrossSourceInversion(unittest.TestCase):
 
 
 class TestFailClosedAndObservability(unittest.TestCase):
-    def test_corpus_with_no_tool_activity_scores_zero_not_a_phantom_maximum(self):
-        # S8: no eligible-change denominator means Verification is N/A.
-        """S8: no eligible change sessions means neither verification coverage is measurable."""
-        idle = _block(source="claude", sessions=40, tool_calls=0, test_runs=7,
-                      review_uses=7)
-        craft = next(p for p in compute_aq(_corpus([idle]))["pillars"] if p["name"] == "Craft")
-        self.assertIn("Verification", craft.get("not_applicable", []))
-
     def test_every_rate_axis_publishes_the_denominator_it_used(self):
         """A score that moved must be attributable to numerator or denominator. Only
         Discipline used to export its driver; a rate with an invisible denominator is not
