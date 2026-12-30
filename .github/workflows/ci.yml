@@ -61,8 +61,11 @@ jobs:
       # The e2e suite runs against the standalone build the Docker image serves;
       # it is where build-output regressions (missing static assets, dead client
       # bundles) actually surface.
+      # No --with-deps: the runner image already has the libraries Chromium loads, and
+      # apt only added fonts. If an image drops one, the flow tests fail and name it.
+      # The tests run headless, so the full Chrome download is not needed either.
       - name: Install Playwright browser
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --only-shell chromium
 
       - name: Flow tests
         run: pnpm test:e2e
