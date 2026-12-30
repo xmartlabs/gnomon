@@ -1,6 +1,7 @@
 import unittest
 from datetime import datetime, timedelta
 
+import tests  # noqa: F401  # before gnomon: this is the first module discovery loads
 from gnomon.cli.accumulator import (
     Accumulator, _normalized_ordered_target, derive_session_ordered_facts,
     aggregate_ordered,
