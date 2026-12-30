@@ -126,7 +126,7 @@ class TestAuthUrlInjection(unittest.TestCase):
 
     def test_callback_page_injects_local_signin_link(self):
         auth_url = "https://mirdash.example.com/cli-auth?redirect_uri=x"
-        server = progress_server.ProgressServer(port=8811, auth_url=auth_url)
+        server = progress_server.ProgressServer(port=0, auth_url=auth_url)
         try:
             with urllib.request.urlopen(f"{server.url}/callback", timeout=5) as resp:
                 body = resp.read().decode("utf-8")
@@ -155,7 +155,7 @@ class TestSSEBroadcast(unittest.TestCase):
         return events
 
     def test_two_clients_both_receive_event(self):
-        server = progress_server.ProgressServer(port=8813)
+        server = progress_server.ProgressServer(port=0)
         try:
             # Two concurrent SSE clients.
             r1 = urllib.request.urlopen(f"{server.url}/events", timeout=5)
@@ -181,7 +181,7 @@ class TestSSEBroadcast(unittest.TestCase):
             server.shutdown(delay=0)
 
     def test_late_client_replays_history(self):
-        server = progress_server.ProgressServer(port=8814)
+        server = progress_server.ProgressServer(port=0)
         try:
             # Event pushed BEFORE any client connects.
             server.push_event("auth_ok", {"message": "hi"})
@@ -202,7 +202,7 @@ class TestUploadedFromCallback(unittest.TestCase):
 
     def test_callback_with_uploaded_populates_server_uploaded(self):
         """A valid uploaded param is parsed and stored on the server."""
-        server = progress_server.ProgressServer(port=8821)
+        server = progress_server.ProgressServer(port=0)
         try:
             uploaded_data = [{"monthKey": "2025-11", "uploadedAt": 1700000000}]
             qs = urllib.parse.urlencode({
@@ -216,7 +216,7 @@ class TestUploadedFromCallback(unittest.TestCase):
 
     def test_callback_without_uploaded_gives_empty_list(self):
         """When uploaded is absent from the callback, server.uploaded is []."""
-        server = progress_server.ProgressServer(port=8822)
+        server = progress_server.ProgressServer(port=0)
         try:
             self._fetch_callback(server, "token=tok456")
             self.assertEqual(server.uploaded, [])
@@ -225,7 +225,7 @@ class TestUploadedFromCallback(unittest.TestCase):
 
     def test_callback_with_malformed_uploaded_gives_empty_list(self):
         """Malformed uploaded JSON does not raise — server.uploaded is [] and token is captured."""
-        server = progress_server.ProgressServer(port=8823)
+        server = progress_server.ProgressServer(port=0)
         try:
             qs = urllib.parse.urlencode({
                 "token": "tok789",
@@ -240,7 +240,7 @@ class TestUploadedFromCallback(unittest.TestCase):
             server.shutdown(delay=0)
 
     def test_callback_stores_explicit_valid_history_only_after_token(self):
-        server = progress_server.ProgressServer(port=8824)
+        server = progress_server.ProgressServer(port=0)
         history = {
             "outcome": "valid",
             "months": [
@@ -278,7 +278,7 @@ class TestUploadedFromCallback(unittest.TestCase):
             server.shutdown(delay=0)
 
     def test_callback_malformed_explicit_history_fails_closed_without_losing_token(self):
-        server = progress_server.ProgressServer(port=8825)
+        server = progress_server.ProgressServer(port=0)
         try:
             qs = urllib.parse.urlencode(
                 {"token": "tok-safe", "uploaded_history": '{"outcome":"valid","months":['}
